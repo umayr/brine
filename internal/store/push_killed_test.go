@@ -110,9 +110,9 @@ func TestKilledWhileAPushChangesFiles(t *testing.T) {
 		}},
 		{name: "files in a folder", gone: "conf/old.conf", made: "conf/new.conf", states: []string{
 			"old",
-			"cannot be kept: conf/old.conf is recorded as a file of this stack but cannot be read",
+			"cannot be kept: conf/old.conf is recorded as a file of this stack but is missing",
 			"neither: compose.pkl",
-			"cannot be kept: conf/new.conf is recorded as a file of this stack but cannot be read",
+			"cannot be kept: conf/new.conf is recorded as a file of this stack but is missing",
 			"new",
 		}},
 		{name: "modules", gone: "old.pkl", made: "new.pkl", states: []string{"old", "neither: compose.pkl", "new"}},

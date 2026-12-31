@@ -18,7 +18,7 @@
   <form class="ui-access" id="person-access" method="post" action="/settings/people/access" data-access{{if and .Owner (not .Error)}} hidden{{end}}>
     <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Who.Handle}}"><input type="hidden" name="subject" value="{{.Who.Subject}}">
     <div>{{template "ui/opens" (dict "ID" "access-levels" "Text" "Levels")}}
-      <dl class="ui-access-levels" id="access-levels" hidden><dt>View</dt><dd>Status, logs and history</dd><dt>Deploy</dt><dd>Also the files, plan, deploy, restart and stop</dd></dl></div>
+      <dl class="ui-access-levels" id="access-levels" hidden><dt>View</dt><dd>Status, logs and history</dd><dt>Deploy</dt><dd>Also the files, plan, deploy, restart and stop</dd><dt>Propose</dt><dd>Also suggest changes to files</dd><dt>Edit</dt><dd>Also save files and variables</dd></dl></div>
     <div class="ui-access-lines" data-access-lines>{{range .Rows}}{{template "access-line" (dict "Row" . "Page" $)}}{{end}}</div>
     <p class="ui-none" data-access-none{{if .Rows}} hidden{{end}}>No access</p>
     <button type="button" class="ui-button ui-button-outline ui-button-sm" data-access-add>{{icon "plus"}}<span>Add</span></button>
@@ -31,9 +31,10 @@
 </div></div>
 {{end}}
 {{define "access-line"}}{{$row := .Row}}{{$t := .Page.Targets}}<div class="ui-access-line" data-line>
-  <select class="ui-select" name="target" aria-label="Stacks"><option value="all"{{if eq $row.Target "all"}} selected{{end}}>All stacks</option>
-    {{if $t.Groups}}<optgroup label="Groups">{{range $t.Groups}}<option value="{{.Value}}" data-reaches="{{toJSON .Reaches}}"{{if eq $row.Target .Value}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
-    {{if $t.Stacks}}<optgroup label="Stacks">{{range $t.Stacks}}<option value="{{.Value}}" data-reaches="{{toJSON .Reaches}}"{{if eq $row.Target .Value}} selected{{end}}>{{.Name}}{{with .Host}} · {{.}}{{end}}</option>{{end}}</optgroup>{{end}}</select>
+  <select class="ui-select" name="target" aria-label="Stacks"><option value="all" data-warns="{{$t.EditWarns}}"{{if eq $row.Target "all"}} selected{{end}}>All stacks</option>
+    {{if $t.Groups}}<optgroup label="Groups">{{range $t.Groups}}<option value="{{.Value}}" data-warns="{{.Warns}}" data-reaches="{{toJSON .Reaches}}"{{if eq $row.Target .Value}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}
+    {{if $t.Stacks}}<optgroup label="Stacks">{{range $t.Stacks}}<option value="{{.Value}}" data-warns="{{.Warns}}" data-reaches="{{toJSON .Reaches}}"{{if eq $row.Target .Value}} selected{{end}}>{{.Name}}{{with .Host}} · {{.}}{{end}}</option>{{end}}</optgroup>{{end}}</select>
   <select class="ui-select" name="level" aria-label="Level">{{range .Page.Levels}}<option value="{{.Value}}"{{if eq $row.Level .Value}} selected{{end}}>{{.Name}}</option>{{end}}</select>
   <button type="button" class="ui-button ui-button-ghost" aria-label="Remove line" title="Remove" data-access-remove>{{icon "x"}}</button>
+  <p class="ui-note ui-access-warns" data-access-warns role="status"{{if ne $row.Level "edit"}} hidden{{end}}>{{$t.Warns $row.Target}}</p>
 </div>{{end}}

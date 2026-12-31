@@ -111,6 +111,10 @@ func (h *accountPages) saveAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := agents.Settings{On: r.PostForm.Get("on") == "on", Tools: r.PostForm["tool"]}
+	if !agents.KnownTools(next.Tools) {
+		h.agentSettings(w, r, http.StatusBadRequest, &agentSettingsData{Error: "There is no such tool. Nothing was changed."})
+		return
+	}
 	more := err != nil || (next.On && !now.On) || slices.ContainsFunc(next.Tools, func(t string) bool { return !now.Has(t) })
 	if more {
 		if err := h.Auth.Confirm(r, r.PostForm.Get("password")); err != nil {

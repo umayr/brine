@@ -32,20 +32,20 @@ func TestPeopleFileLines(t *testing.T) {
 		return `{"people":[{"handle":"` + personPrefix + `a","issuer":"https://id.test","sub":"a",` + role + `"lines":[` + lines + `],"seen":"2026-01-02T03:04:05Z"}],"tokens":[]}`
 	}
 	stack := `{"stack":{"id":"web","name":"web","made":"2026-01-02T03:04:05Z"},"level":"deploy"}`
-	for _, good := range []string{`{"all_stacks":true,"level":"view"}`, `{"group":"g1","level":"deploy"}`, `{"all_stacks":true,"level":"propose"}`, stack} {
+	for _, good := range []string{`{"all_stacks":true,"level":"view"}`, `{"group":"g1","level":"deploy"}`, `{"all_stacks":true,"level":"propose"}`, `{"all_stacks":true,"level":"edit"}`, stack} {
 		if _, err := parsePeople([]byte(file("", good))); err != nil {
 			t.Errorf("%s is refused: %v", good, err)
 		}
 	}
 	many := strings.TrimSuffix(strings.Repeat(`{"all_stacks":true,"level":"view"},`, maxLines+1), ",")
 	for name, bad := range map[string]string{
-		"a level kept for later": `{"all_stacks":true,"level":"edit"}`,
-		"another":                `{"all_stacks":true,"level":"own"}`,
-		"no level":               `{"all_stacks":true}`,
-		"no target":              `{"level":"view"}`,
-		"two targets":            `{"all_stacks":true,"group":"g1","level":"view"}`,
-		"an unknown field":       `{"all_stacks":true,"level":"view","host":"nas"}`,
-		"too many":               many,
+		"another":          `{"all_stacks":true,"level":"own"}`,
+		"a role's name":    `{"all_stacks":true,"level":"owner"}`,
+		"no level":         `{"all_stacks":true}`,
+		"no target":        `{"level":"view"}`,
+		"two targets":      `{"all_stacks":true,"group":"g1","level":"view"}`,
+		"an unknown field": `{"all_stacks":true,"level":"view","host":"nas"}`,
+		"too many":         many,
 	} {
 		if _, err := parsePeople([]byte(file("", bad))); err == nil {
 			t.Errorf("%s is read", name)
@@ -72,12 +72,13 @@ func TestMayProposeSaysWhenItCannotTell(t *testing.T) {
 	ask("with the people unreadable")
 }
 
-// A level above propose saves the files itself, and is not offered Propose.
-func TestOnlyTheLevelProposeIsOfferedIt(t *testing.T) {
-	for level, want := range map[Level]bool{LevelDeploy: false, LevelPropose: true, LevelPropose + 1: false} {
+// Below propose there is nothing of it. The level says whether it is offered, at
+// propose, or the person saves the files instead.
+func TestProposingPersonSaysTheLevel(t *testing.T) {
+	for level, want := range map[Level]Level{LevelDeploy: 0, LevelPropose: LevelPropose, LevelEdit: LevelEdit} {
 		info := requestInfo{method: "cookie", person: personPrefix + "a", held: &access{all: level}}
-		if _, ok := ProposingPerson(context.WithValue(context.Background(), ctxKey{}, info), "web", time.Time{}); ok != want {
-			t.Errorf("level %d: %v", level, ok)
+		if _, got := ProposingPerson(context.WithValue(context.Background(), ctxKey{}, info), "web", time.Time{}); got != want {
+			t.Errorf("level %d: %d", level, got)
 		}
 	}
 }

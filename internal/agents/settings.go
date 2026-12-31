@@ -57,13 +57,14 @@ func (s SettingsStore) saved() (Settings, error) {
 	if err == nil && !found {
 		return defaultSettings(), nil
 	}
-	if err != nil || doc.Version != 1 || !knownTools(doc.Tools) {
+	if err != nil || doc.Version != 1 || !KnownTools(doc.Tools) {
 		return Settings{}, ErrSettings
 	}
 	return Settings{On: doc.On, Tools: doc.Tools}, nil
 }
 
-func knownTools(names []string) bool {
+// KnownTools says whether each name is a tool's, and none is there twice.
+func KnownTools(names []string) bool {
 	seen := map[string]bool{}
 	for _, name := range names {
 		if toolNamed(name) == nil || seen[name] {
@@ -79,7 +80,7 @@ func knownTools(names []string) bool {
 func (s SettingsStore) Save(in Settings) error {
 	tools := slices.Clone(in.Tools)
 	slices.Sort(tools)
-	if !knownTools(tools) {
+	if !KnownTools(tools) {
 		return errors.New("there is no such tool")
 	}
 	// What the file names is never written over what is saved.

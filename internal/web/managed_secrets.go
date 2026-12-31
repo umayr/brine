@@ -65,8 +65,9 @@ type managedSecretsData struct {
 	Conflict string
 	// NameRefused is why the stack can have no secret files, or "".
 	NameRefused string
-	// CanType offers the field to type a value in.
-	CanType bool
+	// CanType offers the field to type a value in, and CanBind the bindings to a
+	// provider, which only an owner sees or changes.
+	CanType, CanBind bool
 	// Notice answers a typed value's save, in the tone Tone.
 	Notice, Tone string
 }
@@ -147,7 +148,8 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 	name := stack.Name
 	d := managedSecretsData{Ref: h.at(stack), Name: name, Where: h.machineName(r.Context()), NameRefused: secretsNameRefused(name)}
 	d.CSRF = h.Auth.CSRFFor(r)
-	if h.Secrets.Providers != nil {
+	d.CanBind = mayOf(r).CanOwn()
+	if d.CanBind && h.Secrets.Providers != nil {
 		d.Connections = h.Secrets.Providers.ManagedConnections()
 	}
 	snapshot, err := h.Secrets.Store.Load(stack.ID)
@@ -182,7 +184,10 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 	for secret, b := range snapshot.Bindings {
 		row := row(secret)
 		if !b.Typed() {
-			row.Managed, row.Connection, row.Reference, row.Binding = true, b.Connection, bindingReference(b), b
+			row.Managed = true
+			if d.CanBind {
+				row.Connection, row.Reference, row.Binding = b.Connection, bindingReference(b), b
+			}
 			continue
 		}
 		row.Typed, row.By, row.At = true, b.Actor, b.UpdatedAt

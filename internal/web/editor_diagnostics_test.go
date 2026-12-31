@@ -129,7 +129,7 @@ func TestEditorVariableNamesAreAsARecipeAsksForThem(t *testing.T) {
 	runner := dill.New()
 	runner.Variables = v
 	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})
-	if got := h.editor.variableNames("app"); !slices.Equal(got, []string{"REGION", "TOKEN"}) {
+	if got := h.editor.variableNames(context.Background(), "app"); !slices.Equal(got, []string{"REGION", "TOKEN"}) {
 		t.Fatalf("got %v", got)
 	}
 }

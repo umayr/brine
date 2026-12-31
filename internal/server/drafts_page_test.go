@@ -389,6 +389,13 @@ func TestSwitchingAgentsOnNeedsThePassword(t *testing.T) {
 	post(403, true, "")
 	post(403, true, "wrong")
 	state(false)
+	// A name that is no tool's, or one given twice, is wrong use.
+	for _, tools := range [][]string{{"nothing"}, {"list_stacks", "list_stacks"}} {
+		if body := post(400, true, rig.password, tools...); !strings.Contains(body, "There is no such tool. Nothing was changed.") {
+			t.Error(body)
+		}
+	}
+	state(false)
 	if !strings.Contains(post(200, true, rig.password, "list_stacks"), "YOUR_TOKEN") {
 		t.Error("the page does not say how to connect")
 	}
@@ -399,7 +406,7 @@ func TestSwitchingAgentsOnNeedsThePassword(t *testing.T) {
 	if got, _ := store.Load(); got.Has("read_logs") {
 		t.Fatal("a tool was switched on without the password")
 	}
-	post(500, true, rig.password, "deploy")
+	post(400, true, rig.password, "deploy")
 	state(true, "list_stacks")
 	post(200, true, "") // fewer tools
 	post(200, false, "")

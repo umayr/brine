@@ -1,6 +1,7 @@
 // Package cli is brinectl, Brine's command-line tool. It asks a running Brine
-// over its API and holds no state but that Brine's address and a token. It
-// imports nothing else of Brine: see the test in cmd/brinectl.
+// over its API, has the user's git clone, fetch and push a stack's files, and
+// holds no state but that Brine's address and a token. It imports nothing else
+// of Brine: see the test in cmd/brinectl.
 package cli
 
 import (
@@ -44,6 +45,10 @@ type Env struct {
 	// Browse opens an address in the browser. It is nil where there is none to
 	// open.
 	Browse func(address string) error
+	// Self is the path of brinectl, which Git runs for the token, "" where it is
+	// not known. Environ is git's environment, nil for the process's own.
+	Self    string
+	Environ []string
 }
 
 // failure is how a command ends when it does not succeed.
@@ -69,7 +74,7 @@ type call struct {
 	follow, wait    bool
 	noRollback      bool
 	yes, all        bool
-	to              string
+	to, message     string
 	timeout         time.Duration
 	tail            int
 	stack, id, verb string
@@ -83,7 +88,8 @@ type takes int
 const (
 	noStack takes = iota
 	oneStack
-	// stackOrAll is of one stack where one is meant, and else of all.
+	// stackOrAll is of one stack where one is meant, and else of all, or what
+	// the command says it is of.
 	stackOrAll
 )
 
@@ -94,8 +100,10 @@ type command struct {
 	least, most int
 	// local asks no Brine with the saved login.
 	local bool
-	flags func(*flag.FlagSet, *call)
-	run   func(context.Context, *call) (code int, err error)
+	// hidden is run by a program and not by a person, and not listed.
+	hidden bool
+	flags  func(*flag.FlagSet, *call)
+	run    func(context.Context, *call) (code int, err error)
 }
 
 func waits(f *flag.FlagSet, c *call) {
@@ -111,6 +119,15 @@ var commands = []command{
 	{name: "login", args: "[ADDRESS]", most: 1, local: true, run: login,
 		does: "save the address of Brine and a token; asks for the token, or reads it from stdin"},
 	{name: "logout", local: true, run: logout, does: "remove the saved address and token"},
+	{name: "git-credential", args: "OPERATION", least: 1, most: 1, local: true, hidden: true, run: gitCredential, does: "give Git the token, as its credential helper"},
+
+	{name: "clone", args: "[FOLDER]", most: 1, run: clone, flags: limits, does: "clone the stacks into FOLDER, or bring a folder of them forward"},
+	{name: "diff", args: "[STACK]", stack: stackOrAll, run: diff, flags: limits, does: "show what a deploy of the files in a stack's folder would change"},
+	{name: "deploy", args: "[STACK]", stack: stackOrAll, run: deploy, does: "push a stack's folder, then plan, ask and apply", flags: func(f *flag.FlagSet, c *call) {
+		limits(f, c)
+		f.StringVar(&c.message, "m", "", "commit every change in the folder with this message first")
+		f.BoolVar(&c.yes, "yes", false, "do not ask")
+	}},
 
 	{name: "attention", run: attention, does: "show what needs attention; exit code 6 when something does"},
 	{name: "stacks", run: stacks, does: "list the stacks"},
@@ -173,18 +190,23 @@ func isStack(s string) bool {
 func usage(w io.Writer) {
 	fmt.Fprint(w, "Usage: brinectl COMMAND [flags]\n\n")
 	for _, c := range commands {
+		if c.hidden {
+			continue
+		}
 		fmt.Fprintf(w, "  %-26s %s\n", strings.TrimSpace(c.name+" "+c.args), c.does)
 	}
 	fmt.Fprintf(w, `
 STACK is host/name, as "brinectl stacks" lists it; "local" is Brine's own machine.
 In a folder whose Git origin is Brine's address of a stack, it can be left out.
+clone, diff and a push of deploy need git, and access with Git turned on in Brine.
 
 Every command takes --json and --insecure-http; "brinectl COMMAND --help" lists the rest.
 The address and token come from BRINE_URL and BRINE_TOKEN_FILE (or BRINE_TOKEN),
 or from ~/%s, which "brinectl login" writes.
 
 Exit codes: 0 done, 1 failed, 2 wrong use, 3 refused, 4 unknown,
-5 nothing to change (plan), 6 something needs attention (attention).
+5 nothing to change (plan, diff), 6 something needs attention (attention).
+clone fails when a stack could not be cloned or brought forward.
 `, configFile)
 }
 

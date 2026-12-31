@@ -149,8 +149,11 @@ backupJob: dill.Job = job(shell(backupScript))
 /// makes one.
 initJob: dill.Job = job(prelude + initScript)
 
-/// Puts the program into [tools]. Hook it `beforeUp` of the service with the
-/// snapshot block, or run it once by hand.
+/// Puts the program into [tools]. Run it by hand once before the first save,
+/// and again after changing [image]. A hook does it too, but a deployment that
+/// runs a `beforeUp` hook cannot be rolled back, so hook it `beforeUp` of the
+/// service with the snapshot block only with `onChange = "create"`, which
+/// leaves updates of the service able to roll back.
 toolsJob: dill.Job = new {
   image = module.image
   entrypoint { "sh"; "-c" }

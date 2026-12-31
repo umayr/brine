@@ -150,7 +150,7 @@ func (h *bringPages) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
 		case versions[i] != running.Version:
 			one.Why = bringChanged
 		default:
-			made, one.Why = h.makeBrought(r, bringTarget(on), app.Name, string(running.Result.Pkl), running, start)
+			made, one.Why = h.makeBrought(r, bringTarget(on), app, string(running.Result.Pkl), running, start)
 		}
 		if made {
 			one.Href = broughtLink(h.atOf(on, app.Name), app, dill.Running{})

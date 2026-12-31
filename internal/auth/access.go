@@ -22,7 +22,7 @@ import (
 // that their level for that stack gives.
 
 // Level is what a line gives on the stacks it covers. Each may do what the ones
-// below it may. "edit" is kept for later and refused.
+// below it may, but for taking over containers: see MayTakeOver.
 type Level int
 
 const (
@@ -31,9 +31,10 @@ const (
 	// LevelPropose also suggests changes to the files, which an owner accepts.
 	// On every route it is a deployer's: see [ProposingPerson].
 	LevelPropose
+	LevelEdit // saves the files and variables: see editRoutes
 )
 
-var levelNames = map[Level]string{LevelView: "view", LevelDeploy: "deploy", LevelPropose: "propose"}
+var levelNames = map[Level]string{LevelView: "view", LevelDeploy: "deploy", LevelPropose: "propose", LevelEdit: "edit"}
 
 func (l Level) String() string { return levelNames[l] }
 
@@ -49,12 +50,13 @@ func (l *Level) UnmarshalText(text []byte) error {
 	return errors.New("unknown level")
 }
 
-// role is the role whose view and checks a stack of this level gets.
+// role is the role whose view and checks a stack of this level gets. No level
+// is the owner's: what Edit adds is in editRoutes alone.
 func (l Level) role() Role {
 	switch l {
 	case LevelView:
 		return RoleViewer
-	case LevelDeploy, LevelPropose:
+	case LevelDeploy, LevelPropose, LevelEdit:
 		return RoleDeployer
 	}
 	return 0
@@ -223,15 +225,19 @@ func LinesDeploy(ctx context.Context) bool {
 }
 
 // ProposingPerson is the person signed in with ctx's browser session whose
-// level on this very stack is propose, and so is offered Propose: one with a
-// level above saves the files. A token is never one.
-func ProposingPerson(ctx context.Context, id store.StackID, made time.Time) (handle string, ok bool) {
+// level on this very stack is propose or above, and that level. At propose they
+// are offered Propose. Above it they save the files instead, and have only a
+// proposal from before, to take back. A token is never one.
+func ProposingPerson(ctx context.Context, id store.StackID, made time.Time) (handle string, level Level) {
 	info, _ := ctx.Value(ctxKey{}).(requestInfo)
 	lines := cmp.Or(info.held, info.raised)
-	if info.method != "cookie" || info.person == "" || lines == nil || lines.level(id, made) != LevelPropose {
-		return "", false
+	if info.method != "cookie" || info.person == "" || lines == nil {
+		return "", 0
 	}
-	return info.person, true
+	if level = lines.level(id, made); level < LevelPropose {
+		return "", 0
+	}
+	return info.person, level
 }
 
 // ErrAccessUnread: what a person may do cannot be told right now. It permits
@@ -281,10 +287,18 @@ func (a *Authenticator) MayPropose(handle string, id store.StackID, made time.Ti
 
 // MayTakeOver reports whether ctx's request may have a deploy take over
 // containers that Dill did not make, which are of no stack. Someone whose right
-// to deploy is from lines for chosen stacks may not.
+// to deploy is from lines for chosen stacks may not. Nor may someone with Edit
+// on the stack, who could write a recipe that names any of them.
 func MayTakeOver(ctx context.Context) bool {
 	info, _ := ctx.Value(ctxKey{}).(requestInfo)
-	return info.held == nil && (info.raised == nil || info.raised.all >= LevelDeploy)
+	lines := cmp.Or(info.held, info.raised)
+	if lines == nil {
+		return true
+	}
+	if info.heldStack != nil && lines.level(info.heldStack.ID, info.heldStack.Made) >= LevelEdit {
+		return false
+	}
+	return info.held == nil && info.raised.all >= LevelDeploy && info.raised.all < LevelEdit
 }
 
 // lined is info with what the lines of its person cover, most being the highest
@@ -308,14 +322,16 @@ func (a *Authenticator) raise(r *http.Request, info requestInfo) requestInfo {
 	if host, name, inPath := a.routeStack(r); inPath {
 		if level, stack := info.raised.levelAt(host, name); level > 0 {
 			info.role, info.heldStack = max(info.role, min(info.most, level.role())), &stack
+			info.edits = level >= LevelEdit && info.method == "cookie"
 		}
 	}
 	return info
 }
 
-// heldRoutes are the only routes a held person and their tokens reach. Any
-// other is refused. The stack in an address is checked before the handler runs;
-// a route without one has to leave out what [MayStack] refuses. A route goes
+// heldRoutes are the only routes a held person and their tokens reach, but for
+// those that editRoutes adds for the browser of one with Edit. Any other is
+// refused. The stack in an address is checked before the handler runs; a route
+// without one has to leave out what [MayStack] refuses. A route goes
 // here only when its handler shows nothing of a stack that is not the person's:
 // no name, count, container, port, image, host reading or error text.
 var heldRoutes = map[string]bool{
@@ -440,7 +456,7 @@ func (a *Authenticator) admitHeld(r *http.Request, info requestInfo, most Role) 
 		return info, 0
 	}
 	route, ok := a.route(r)
-	if !ok || !heldRoutes[route] {
+	if !ok || !heldRoutes[route] && !editable(info, route) {
 		return info, http.StatusForbidden
 	}
 	if personRoutes[route] {
@@ -455,8 +471,9 @@ func (a *Authenticator) admitHeld(r *http.Request, info requestInfo, most Role) 
 			return info, http.StatusNotFound
 		}
 		info.role, info.heldStack = min(most, level.role()), &stack
+		info.edits = level >= LevelEdit && info.method == "cookie"
 	}
-	if need, listed := routeRoles[route]; !listed || info.role < need {
+	if need, listed := routeRoles[route]; (!listed || info.role < need) && !a.admitEdit(&info, route) {
 		return info, http.StatusForbidden
 	}
 	return info, 0
@@ -494,24 +511,29 @@ func Opens(ctx context.Context, address string) bool {
 	a := info.held.of
 	r := (&http.Request{Method: http.MethodGet, URL: u}).WithContext(context.Background())
 	route, ok := a.route(r)
-	if !ok || !heldRoutes[route] {
+	if !ok || !heldRoutes[route] && !editable(info, route) {
 		return false
 	}
 	if host, name, inPath := a.routeStack(r); inPath {
-		level, _ := info.held.levelAt(host, name)
-		return level > 0
+		level, stack := info.held.levelAt(host, name)
+		if level == 0 {
+			return false
+		}
+		info.edits, info.heldStack = level >= LevelEdit, &stack
+		return heldRoutes[route] || a.admitEdit(&info, route)
 	}
 	return true
 }
 
 var (
-	ErrLines     = errors.New("choose up to 50 stacks or groups, each to view, deploy or propose")
+	ErrLines     = errors.New("choose up to 50 stacks or groups, each to view, deploy, propose or edit")
 	ErrOwnAccess = errors.New("you cannot change your own access")
 )
 
 // SetAccess gives a person these lines in place of their role, or none, which
-// leaves them no access. Lines for all stacks alone, to view or to deploy, are
-// that role, and are kept as it, so that saving it unchanged changes nothing. Where the provider's groups give their role, that role
+// leaves them no access. Lines for all stacks alone that are a role are that
+// role, and are kept as it, so that saving it unchanged changes nothing. Where
+// the provider's groups give their role, that role
 // wins and there is nothing to set. It ends what they have open.
 func (a *Authenticator) SetAccess(r *http.Request, handle string, lines []Line) error {
 	sess, ok := a.cookieSession(r)

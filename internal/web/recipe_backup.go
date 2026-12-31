@@ -59,6 +59,9 @@ type recipeBackup struct {
 	Single bool
 	// BackedUp says that one of them is not paused.
 	BackedUp bool
+	// Following says that a run of one of them waits or runs, so the page reads
+	// them again.
+	Following bool
 	// Jobs are the jobs that the last deploy gave a schedule, and Chosen the
 	// stack's backup job, which ChosenName says in words. ChosenState says why it
 	// backs nothing up.
@@ -126,6 +129,7 @@ func (h *backupPages) readRecipeBackup(ctx context.Context, stack *store.Stack) 
 		p.Jobs = append(p.Jobs, backupChoice{p.Chosen, p.Chosen})
 	}
 	p.BackedUp = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return !l.Paused })
+	p.Following = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return l.Tone == "waiting" || l.Tone == "running" })
 	return p
 }
 

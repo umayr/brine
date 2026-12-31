@@ -82,6 +82,10 @@ func TestSecretFilesCLI(t *testing.T) {
 		}
 	}
 
+	// The stack's folder went with its last file; whoever puts one there makes it.
+	if err := os.Mkdir(filepath.Join(root, "app"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "app", "db"), []byte(secretFileSentinel), 0400); err != nil {
 		t.Fatal(err)
 	}

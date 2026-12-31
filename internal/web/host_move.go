@@ -230,6 +230,9 @@ func (h *movePages) moveProblem(err error) string {
 	if exists := (*store.ExistsError)(nil); errors.As(err, &exists) {
 		return "That host already has a stack named " + exists.Name + "."
 	}
+	if since := (*moves.SinceError)(nil); errors.As(err, &since) {
+		return sentence(since.Error()) + "."
+	}
 	for _, known := range []error{moves.ErrNotFound, moves.ErrActive, moves.ErrTooLate, moves.ErrNotReview, moves.ErrRefused, moves.ErrConfirm,
 		moves.ErrNotWaiting, moves.ErrNoReturn, moves.ErrLeft, moves.ErrNoMark, errMoveHost} {
 		if errors.Is(err, known) {

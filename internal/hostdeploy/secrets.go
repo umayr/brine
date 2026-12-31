@@ -188,7 +188,7 @@ func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
 // TypeSecret writes a value the owner typed to the file of one secret the
 // stack's recipe grants, on the host it deploys to. Nothing is planned or
 // started. See [secretfiles.Manager.Type] for what its errors say.
-func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, revision int64, actor string, value []byte) error {
+func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, revision int64, actor string, value []byte, allowed func() error) error {
 	if err := s.named(&in); err != nil {
 		return err
 	}
@@ -214,7 +214,7 @@ func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, rev
 	if err := s.keptForOldCopy(ctx, c, in.Stack, in.name, in.Host); err != nil {
 		return err
 	}
-	return s.Secrets.Type(ctx, in.Stack, in.name, secretTarget(in.Host), name, revision, actor, required, hostWriter{c}, value)
+	return s.Secrets.Type(ctx, in.Stack, in.name, secretTarget(in.Host), name, revision, actor, required, hostWriter{c}, value, allowed)
 }
 
 // SecretTarget names a host in the records of secret files.

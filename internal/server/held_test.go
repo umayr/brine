@@ -508,25 +508,41 @@ func TestAHeldPersonIsNotToldAHostsWords(t *testing.T) {
 	}
 }
 
-var pageAddress = regexp.MustCompile(`\s(href|hx-get|hx-post|action)="(/[^"#]*)`)
+var pageAddress = regexp.MustCompile(`\s(href|hx-get|hx-post|hx-put|hx-delete|action)="(/[^"#]*)`)
+
+var addressMethod = map[string]string{"href": http.MethodGet, "hx-get": http.MethodGet, "hx-post": http.MethodPost, "hx-put": http.MethodPut, "hx-delete": http.MethodDelete, "action": http.MethodPost}
 
 // No page of a held person links or sends to an address that would refuse them.
 func TestAHeldPersonIsOfferedNothingClosed(t *testing.T) {
 	f := newHeldFixture(t)
 	there := f.pairHosts(t)
-	p := f.held(t, "dora", stackLine(f.mine, auth.LevelDeploy), stackLine(there, auth.LevelDeploy))
+	for name, level := range map[string]auth.Level{"dora": auth.LevelDeploy, "edie": auth.LevelEdit} {
+		p := f.held(t, name, stackLine(f.mine, level), stackLine(there, level))
+		f.offersNothingClosed(t, p, level, there.Host)
+	}
+}
+
+func (f *heldFixture) offersNothingClosed(t *testing.T, p principal, level auth.Level, there string) {
+	t.Helper()
 	pages := []string{"/", "/web/dashboard", "/stacks", "/web/stacks", "/attention", "/settings", "/settings/live-updates", "/settings/logs", "/settings/tokens"}
-	for _, ref := range []string{"local/" + heldMine, there.Host + "/mineremote"} {
+	for _, ref := range []string{"local/" + heldMine, there + "/mineremote"} {
 		page := "/stacks/" + ref
 		at := strings.TrimPrefix(page, "/stacks/")
 		pages = append(pages, page)
 		for _, part := range []string{"containers", "backups", "host/history", "host/snapshots", "job-tab", "usage", "used-by"} {
 			pages = append(pages, "/web/stacks/"+at+"/"+part)
 		}
+		if level >= auth.LevelEdit {
+			pages = append(pages, page+"/edit", page+"/restore?version=1")
+			for _, part := range []string{"variables", "managed-secrets", "needed-secrets"} {
+				pages = append(pages, "/web/stacks/"+at+"/"+part)
+			}
+		}
 	}
 	for _, path := range pages {
 		w := f.get(path, &p)
-		if w.Code >= 400 {
+		// A stack with no kept version has no review.
+		if w.Code >= 400 && !strings.Contains(path, "/restore") {
 			t.Errorf("%s: %d", path, w.Code)
 		}
 		for _, found := range pageAddress.FindAllStringSubmatch(w.Body.String(), -1) {
@@ -534,12 +550,9 @@ func TestAHeldPersonIsOfferedNothingClosed(t *testing.T) {
 			if strings.HasPrefix(address, "/static/") || strings.HasPrefix(address, "//") {
 				continue
 			}
-			method := http.MethodGet
-			if found[1] == "hx-post" || found[1] == "action" {
-				method = http.MethodPost
-			}
+			method := addressMethod[found[1]]
 			if !f.admits(f.as(p, true, method, address)) {
-				t.Errorf("%s offers %s %s, which is closed", path, method, address)
+				t.Errorf("%s offers %s %s to %s, which is closed", path, method, address, level)
 			}
 		}
 	}

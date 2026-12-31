@@ -380,12 +380,20 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		log.Printf("restore version %d of %s: %v", number, name, err)
 		h.showRestore(w, r, stack, http.StatusInternalServerError, note)
 	}
+	// What follows writes before changing asks again.
+	if !h.stillEdits(w, r, id) {
+		return
+	}
 	now, left, missing, err := h.Versions.Left(stack)
 	if err == nil {
 		_, err = h.Versions.Keep(ctx, stack, history.Version{How: history.Outside, Entrypoint: now.Entrypoint}, left)
 	}
 	if err != nil {
 		failed("The files as they are now could not be kept as a version, so nothing was restored.", err)
+		return
+	}
+	// Keeping them waited for the history, so it is asked again.
+	if !h.stillEdits(w, r, id) {
 		return
 	}
 	// Of files of which some are missing there is no digest: whoever deploys

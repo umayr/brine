@@ -1,14 +1,20 @@
 // Helpers shared by the server-rendered pages and their regression tests.
 
 // A page whose script finds the session gone goes to sign-in and comes back.
-// htmx requests and forms are redirected by the server itself.
+// htmx requests and forms are redirected by the server itself. A page that holds
+// typed text takes the event brine:signed-out instead: it says so and stays.
 (function (root) {
+  const leaves = () => root.document?.dispatchEvent(new CustomEvent('brine:signed-out', { cancelable: true })) ?? true;
+  root.document?.addEventListener('htmx:beforeOnLoad', event => {
+    const { xhr } = event.detail;
+    if (xhr.status === 401 && xhr.getResponseHeader('HX-Redirect') && !leaves()) event.preventDefault();
+  });
   if (!root.fetch || !root.location) return;
   const send = root.fetch.bind(root);
   root.fetch = async (input, init) => {
     const response = await send(input, init);
     const followed = response.redirected && new URL(response.url).pathname === '/login';
-    if (followed || response.headers?.get('Brine-Sign-In')) {
+    if ((followed || response.headers?.get('Brine-Sign-In')) && leaves()) {
       const { pathname, search, hash } = root.location;
       root.location.assign('/login?signedout=1&next=' + encodeURIComponent(pathname + search + hash));
     }
@@ -229,11 +235,11 @@ if (globalThis.htmx) globalThis.htmx.config.defaultSettleDelay = 0;
     });
   }
 
-  // data-poll-seen is not read again while the page is hidden or a part of it
-  // is open.
+  // data-poll-seen is not read again while the page or what holds it is hidden,
+  // or a part of it is open.
   document.addEventListener('htmx:beforeRequest', event => {
     const polls = event.detail.elt;
-    if (polls.hasAttribute('data-poll-seen') && (document.hidden || polls.querySelector('details[open]'))) event.preventDefault();
+    if (polls.hasAttribute('data-poll-seen') && (document.hidden || polls.closest('[hidden]') || polls.querySelector('details[open]'))) event.preventDefault();
   });
 
   // A new schedule starts with the browser's time zone. An input that asks for it

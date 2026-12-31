@@ -298,7 +298,7 @@ func TestTypedSecretIsOfOneTarget(t *testing.T) {
 	f := typedServer(t)
 	f.log(t)
 	if err := f.s.secrets.Type(context.Background(), "example", "example", secretfiles.RemoteTarget("elsewhere"), "db-password", 0, "admin",
-		[]secretfiles.Requirement{{Name: "db-password", UID: 7, GID: 8, Mode: "0440"}}, stubWriter{}, []byte("x")); err != nil {
+		[]secretfiles.Requirement{{Name: "db-password", UID: 7, GID: 8, Mode: "0440"}}, stubWriter{}, []byte("x"), nil); err != nil {
 		t.Fatal(err)
 	}
 	result := f.webhook(t, "deploy", "req_moved")

@@ -26,7 +26,7 @@
     {{if .CanRun}}<button type="button" id="tab-Compose" role="tab" aria-controls="panel-Compose" aria-selected="{{not $overview}}" tabindex="{{if $overview}}-1{{else}}0{{end}}" data-stack-tab="Compose" data-key="c" data-tip="Compose (c)">Compose</button>{{end}}
     <button type="button" id="tab-Logs" role="tab" aria-controls="panel-Logs" aria-selected="false" tabindex="-1" data-stack-tab="Logs" data-key="l" data-tip="Logs (l)">Logs</button>
     {{if .JobTab}}<button type="button" id="tab-Jobs" role="tab" aria-controls="panel-Jobs" aria-selected="false" tabindex="-1" data-stack-tab="Jobs" data-palette-action="Run job">Jobs</button>{{end}}
-    {{if .CanOwn}}<button type="button" id="tab-Variables" role="tab" aria-controls="panel-Variables" aria-selected="false" tabindex="-1" data-stack-tab="Variables" data-behind>Variables</button>{{end}}
+    {{if .CanEdit}}<button type="button" id="tab-Variables" role="tab" aria-controls="panel-Variables" aria-selected="false" tabindex="-1" data-stack-tab="Variables" data-behind>Variables</button>{{end}}
     {{if .DataFiles}}<button type="button" id="tab-Files" role="tab" aria-controls="panel-Files" aria-selected="false" tabindex="-1" data-stack-tab="Files" data-behind>Files</button>{{end}}
     <button type="button" id="tab-History" role="tab" aria-controls="panel-History" aria-selected="false" tabindex="-1" data-stack-tab="History" data-behind>History</button>
     <button type="button" id="tab-Backups" role="tab" aria-controls="panel-Backups" aria-selected="false" tabindex="-1" data-stack-tab="Backups" data-behind>Backups</button>
@@ -34,7 +34,7 @@
   </div>
   <details class="stack-more-tabs">
     <summary><span data-more-label>More</span> {{icon "chevron-down"}}</summary>
-    <div>{{if .CanOwn}}<button type="button" data-more-tab="Variables">Variables</button>{{end}}{{if .DataFiles}}<button type="button" data-more-tab="Files">Files</button>{{end}}<button type="button" data-more-tab="History">History</button><button type="button" data-more-tab="Backups">Backups</button></div>
+    <div>{{if .CanEdit}}<button type="button" data-more-tab="Variables">Variables</button>{{end}}{{if .DataFiles}}<button type="button" data-more-tab="Files">Files</button>{{end}}<button type="button" data-more-tab="History">History</button><button type="button" data-more-tab="Backups">Backups</button></div>
   </details>
   <button type="button" hx-get="/web/stacks/{{$ref}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-live" id="stack-containers-refresh"{{if ne .DefaultTab "Overview"}} hidden{{end}}>{{icon "refresh-cw"}}<span>Refresh</span></button>
   {{if .JobTab}}<button type="button" hx-get="/web/stacks/{{$ref}}/job-tab" hx-target="[data-job-tab]" hx-swap="innerHTML" hx-sync="[data-job-tab]:replace" class="ui-live" id="stack-jobs-refresh" hidden>{{icon "refresh-cw"}}<span>Refresh</span></button>{{end}}
@@ -46,14 +46,15 @@
   </section>
   {{if .CanRun}}
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section"{{if ne .DefaultTab "Compose"}} hidden{{end}}>
-    {{if .Propose}}{{template "ui/propose" .Propose}}{{else}}
+    {{if and .Propose (not .Propose.Saves)}}{{template "ui/propose" .Propose}}{{else}}
     <div id="stack-source" class="stack-contents" data-modes="{{static "vendor/modes.js"}}">
+    {{with .Propose}}{{with .Problem}}{{template "ui/alert" (dict "Level" "unknown" "Text" .)}}{{end}}{{template "ui/proposed" .}}{{end}}
     {{template "ui/line-count-ask" (dict "Ref" $ref "On" "intersect once")}}
     <div class="nf-bar">
       <div class="nf-tabs" role="group" aria-label="Stack files">{{range .Files}}<button type="button" class="nf-tab pk-tab" data-file="{{.}}" aria-pressed="false">{{.}}{{if and (eq . $.Stack.EffectiveEntrypoint) (gt (len $.Files) 1)}} <small>entrypoint</small>{{end}}<span id="{{$.LineSlot .}}"></span></button>{{end}}</div>
       <span class="ui-grow"></span>
       {{if .CanRun}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" id="compose-validate" hx-post="/web/stacks/{{$ref}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
-      {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$ref}}/edit" class="ui-button ui-button-outline ui-button-sm" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
+      {{if and (or .CanOwn (and .CanEdit (not .Stack.Git))) (not $readOnly)}}<a href="/stacks/{{$ref}}/edit" class="ui-button ui-button-outline ui-button-sm" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
     </div>
     {{if .FilesUnlisted}}{{template "ui/alert" (dict "Level" "unknown" "Subject" "Files not listed")}}{{end}}
     {{if .MoreFiles}}<p class="ui-note" id="files-more">More files not listed.</p>{{end}}
@@ -171,7 +172,7 @@
   </section>
   {{end}}
 
-  {{if .CanOwn}}
+  {{if .CanEdit}}
   <section id="panel-Variables" role="tabpanel" aria-labelledby="tab-Variables" tabindex="0" class="stack-section" hidden>
     {{template "ui/stack-variables" .}}
   </section>
@@ -235,7 +236,7 @@
 <script src="{{static "stack-page.js"}}" defer></script>
 <script src="{{static "stack-workspace.js"}}" defer></script>
 {{if .JobTab}}<script src="{{static "stack-jobs-tab.js"}}" defer></script>{{end}}
-{{if .CanOwn}}<script src="{{static "stack-variables.js"}}" defer></script>{{end}}
+{{if .CanEdit}}<script src="{{static "stack-variables.js"}}" defer></script>{{end}}
 {{if .Stack.Git}}<script src="{{static "stack-push.js"}}" defer></script>{{end}}
 {{if or .Stack.Host .LocalDeploy}}<script src="{{static "host-deploy.js"}}" defer></script>{{end}}
 {{if and .HostDeploy .CanRun}}{{template "network-slot"}}{{end}}

@@ -534,7 +534,7 @@ func (h *deployPages) stackMessage(ctx context.Context, stack *store.Stack, err 
 	if !errors.As(err, &refused) {
 		return n
 	}
-	if refused.Reason() == "secret_file_unavailable" {
+	if refused.Reason() == "secret_file_unavailable" && !onlyConflicting(refused.Refusal) {
 		n.SecretsOf = h.at(stack)
 	}
 	if refused.Reason() == hostdeploy.ReasonDataUnknown {
@@ -601,7 +601,8 @@ func (h *Handler) hostMessage(ctx context.Context, err error) hostNoticeData {
 			n.Title = "Data would be left behind"
 			n.Text = "Nothing was changed. Move the data to the new path on the host, then try again"
 		}
-		if files := refusedSecretFiles(refused.Refusal); files != "" {
+		conflicting := onlyConflicting(refused.Refusal)
+		if files := refusedSecretFiles(refused.Refusal); files != "" && !conflicting {
 			n.Text += ". Secret files the host cannot use: " + files
 		}
 		for _, d := range refused.Refusal.GetDiagnostics() {
@@ -609,6 +610,10 @@ func (h *Handler) hostMessage(ctx context.Context, err error) hostNoticeData {
 		}
 		n.Diagnostics = append(n.Diagnostics, findings.CheckLines(refused.Refusal.GetChecks())...)
 		n.Detail, n.Job = refused.Refusal.GetDetail(), refused.Refusal.GetJob()
+		// Dill's detail says who grants what and what to do.
+		if conflicting && n.Detail != "" {
+			n.Text, n.Detail = strings.TrimSuffix(n.Detail, ".")+". Nothing was sent", ""
+		}
 		// Which image is gone, what holds a container's name, what the engine could
 		// not do, or what the request got wrong is in Dill's words alone, so they are
 		// not folded away.

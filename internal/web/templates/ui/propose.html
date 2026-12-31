@@ -1,12 +1,7 @@
 {{/* ui/propose: the Compose tab of a person who may propose, as web.proposeView: the editor, with Propose where an owner has Save. */ -}}
 {{define "ui/propose"}}<div id="propose" class="nf-editor" data-editor="{{static "vendor/editor.js"}}" data-schema="{{dillSchema}}">
 {{- if .Problem}}{{template "ui/alert" (dict "Level" "unknown" "Text" .Problem)}}{{else}}
-  {{with .Mine}}<div id="propose-state" class="nf-actions">
-    <span class="ui-word ui-word-{{.Level}}" data-propose-word>{{.Word}}</span>
-    <span class="ui-cell-sub">{{template "stack-time" .Saved}}</span>
-    <span class="ui-grow"></span>
-    <button type="button" id="propose-withdraw" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{$.Ref}}/propose/withdraw" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:drop" data-ask="Take back" hx-confirm="Take back your proposal? Its text is lost.">Take back</button>
-  </div>{{end}}
+  {{template "ui/proposed" .}}
   {{if .Outdated}}<div id="propose-since">
     <p class="set-note">The stack's files changed since you proposed.</p>
     {{template "ui/file-diffs" .Since}}
@@ -34,3 +29,11 @@
 {{- end}}
 </div>
 <script src="{{static "propose.js"}}" defer></script>{{end}}
+
+{{/* ui/proposed: the state of their own proposal, and taking it back. */ -}}
+{{define "ui/proposed"}}{{with .Mine}}<div id="propose-state" class="nf-actions">
+    <span class="ui-word ui-word-{{.Level}}" data-propose-word>{{.Word}}</span>
+    <span class="ui-cell-sub">{{template "stack-time" .Saved}}</span>
+    <span class="ui-grow"></span>
+    <button type="button" id="propose-withdraw" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{$.Ref}}/propose/withdraw" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:drop" data-ask="Take back" hx-confirm="Take back your proposal? Its text is lost.">Take back</button>
+  </div>{{end}}{{end}}

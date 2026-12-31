@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { asOwner, asPerson } = require('./people');
 const root = process.env.BRINE_PROPOSE_BASE_URL;
 const stack = '/stacks/local/homepage';
 
@@ -14,26 +15,8 @@ async function fitsEverywhere(page, name) {
   await page.setViewportSize({ width: 1440, height: 1000 });
 }
 
-async function owner(browser) {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto(`${root}/login?next=/stacks`);
-  // Where a provider is on, the password stands behind it.
-  const more = page.locator('.login-more:not([open]) > summary');
-  if (await more.count()) await more.click();
-  await page.locator('#user').fill('admin');
-  await page.locator('#password').fill('fixture-only-not-a-secret');
-  await page.locator('#password').press('Enter');
-  await page.waitForURL(url => url.pathname !== '/login');
-  return page;
-}
-
-// The fixture's provider signs in whom the cookie names.
 async function signedIn(browser, name) {
-  const context = await browser.newContext();
-  await context.addCookies([{ name: 'fixture-person', value: name, url: root }]);
-  const page = await context.newPage();
-  await page.goto(`${root}/login/oidc?next=${encodeURIComponent(stack)}`);
-  await page.waitForURL(`${root}${stack}**`);
+  const page = await asPerson(browser, root, name);
   await page.goto(`${root}${stack}?tab=compose`);
   return page;
 }
@@ -59,8 +42,13 @@ async function write(page, line) {
 
 test('A person proposes a change and an owner accepts it', async ({ browser }) => {
   test.setTimeout(120_000);
-  const admin = await owner(browser);
+  const admin = await asOwner(browser, root);
   await give(admin, 'sam');
+  // The page names all four levels.
+  await admin.locator('[aria-controls="access-levels"]').click();
+  await expect(admin.locator('#access-levels dt')).toHaveText(['View', 'Deploy', 'Propose', 'Edit']);
+  await expect(admin.locator('[data-access-lines] [name="level"] option')).toHaveText(['View', 'Deploy', 'Propose', 'Edit']);
+  await fitsEverywhere(admin, 'person');
 
   const page = await signedIn(browser, 'sam');
   await expect(page.locator('#propose-form')).toBeVisible();
@@ -144,4 +132,20 @@ test('A person proposes a change and an owner accepts it', async ({ browser }) =
   await page.locator('#propose-save').press('Enter');
   await expect(page.locator('[data-propose-word]')).toHaveText('Waiting');
   await expect(page.locator('#propose-since')).toHaveCount(0);
+
+  // Raised to Edit, sam saves the files and can only take the proposal back.
+  await admin.goto(`${root}/settings/people/access?handle=sso%3Asam`);
+  const level = admin.locator('[data-access-lines] [data-line]').first().locator('[name="level"]');
+  await level.selectOption('edit');
+  await admin.locator('#person-access button[type="submit"]').first().click();
+  await expect(level).toHaveValue('edit');
+  const raised = await signedIn(browser, 'sam');
+  await expect(raised.locator('[data-propose-word]')).toHaveText('Waiting');
+  await expect(raised.locator('#propose-form')).toHaveCount(0);
+  await expect(raised.locator(`a[href="${stack}/edit"]`).first()).toBeVisible();
+  await fitsEverywhere(raised, 'raised');
+  await raised.locator('#propose-withdraw').press('Enter');
+  await raised.getByRole('dialog').getByRole('button', { name: 'Take back' }).click();
+  await expect(raised.locator('#stack-source')).toBeVisible();
+  await expect(raised.locator('#propose-state')).toHaveCount(0);
 });

@@ -27,6 +27,9 @@ const filePrefix = "file:"
 
 type proposeView struct {
 	Ref string // the stack's "host/name"
+	// Saves is set for a person who saves the files: they are offered no editor
+	// here, and only have the proposal they made before.
+	Saves bool
 	// Problem says why there is no editor.
 	Problem string
 	// Base names the files the editor was filled from.
@@ -54,14 +57,15 @@ type proposeMine struct {
 	Saved       time.Time
 }
 
-// proposeView is the editor, or nil for whoever may not propose and for a stack
-// whose files are not Brine's to change.
+// proposeView is the editor of a person at Propose, or what is left of an
+// earlier proposal for one who now saves the files. It is nil for everyone else
+// and for a stack whose files are not Brine's to change.
 func (h *accountPages) proposeView(r *http.Request, stack *store.Stack) *proposeView {
-	handle, ok := auth.ProposingPerson(r.Context(), stack.ID, stack.CreatedAt)
-	if !ok || stack.Git != nil {
+	handle, level := auth.ProposingPerson(r.Context(), stack.ID, stack.CreatedAt)
+	if level == 0 || stack.Git != nil {
 		return nil
 	}
-	view := &proposeView{Ref: h.at(stack)}
+	view := &proposeView{Ref: h.at(stack), Saves: level > auth.LevelPropose}
 	source, err := h.Agents.PersonSource(r.Context(), stack.ID)
 	if err != nil {
 		view.Problem = "The files cannot be read"
@@ -80,6 +84,16 @@ func (h *accountPages) proposeView(r *http.Request, stack *store.Stack) *propose
 		files = mine.Over(files)
 		if mine.Base != source.Digest {
 			view.Mine.Word, view.Mine.Level = "Outdated", "unknown"
+		}
+	}
+	if view.Saves {
+		if mine == nil {
+			return nil
+		}
+		return view
+	}
+	if mine != nil {
+		if mine.Base != source.Digest {
 			view.Outdated, view.Since = true, draftFiles(source.Files, files)
 			// Proposed again over the new base, their text takes back what was
 			// changed since. So only a page that shows the difference carries it.
@@ -111,9 +125,9 @@ func (h *accountPages) proposeView(r *http.Request, stack *store.Stack) *propose
 	return view
 }
 
-// proposer is the stack of the address and the person who may propose for it.
-// Everyone else is refused, an owner and every token too.
-func (h *accountPages) proposer(w http.ResponseWriter, r *http.Request) (string, *store.Stack, bool) {
+// proposer is the stack of the address and the person there whose level is from
+// propose to most. Everyone else is refused, an owner and every token too.
+func (h *accountPages) proposer(w http.ResponseWriter, r *http.Request, most auth.Level) (string, *store.Stack, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, ok := h.stackAt(w, r)
 	if !ok {
@@ -124,8 +138,9 @@ func (h *accountPages) proposer(w http.ResponseWriter, r *http.Request) (string,
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return "", nil, false
 	}
-	handle, ok := auth.ProposingPerson(r.Context(), stack.ID, stack.CreatedAt)
-	if !ok && auth.ProposeUnread(r.Context()) {
+	handle, level := auth.ProposingPerson(r.Context(), stack.ID, stack.CreatedAt)
+	ok = level != 0 && level <= most
+	if !ok && level == 0 && auth.ProposeUnread(r.Context()) {
 		http.Error(w, sentence(agents.ErrAccessUnread.Why)+".", agents.ErrAccessUnread.Status)
 		return "", nil, false
 	}
@@ -162,7 +177,7 @@ func (h *accountPages) refuseProposal(w http.ResponseWriter, err error) {
 
 // propose keeps what the person wrote as their draft for the stack.
 func (h *accountPages) propose(w http.ResponseWriter, r *http.Request) {
-	handle, stack, ok := h.proposer(w, r)
+	handle, stack, ok := h.proposer(w, r, auth.LevelPropose)
 	if !ok {
 		return
 	}
@@ -179,7 +194,7 @@ func (h *accountPages) propose(w http.ResponseWriter, r *http.Request) {
 
 // proposeCheck says what is wrong with what the person wrote, and keeps nothing.
 func (h *accountPages) proposeCheck(w http.ResponseWriter, r *http.Request) {
-	handle, stack, ok := h.proposer(w, r)
+	handle, stack, ok := h.proposer(w, r, auth.LevelPropose)
 	if !ok {
 		return
 	}
@@ -210,7 +225,7 @@ func (h *accountPages) proposeCheck(w http.ResponseWriter, r *http.Request) {
 
 // proposeWithdraw takes the person's own draft back.
 func (h *accountPages) proposeWithdraw(w http.ResponseWriter, r *http.Request) {
-	handle, stack, ok := h.proposer(w, r)
+	handle, stack, ok := h.proposer(w, r, auth.LevelEdit)
 	if !ok {
 		return
 	}

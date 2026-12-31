@@ -525,6 +525,54 @@ func TestTheDraftOfAPersonWhoLostTheLevelCanOnlyBeDiscarded(t *testing.T) {
 }
 
 // Not knowing is its own answer: nothing is changed, and nobody is told that the
+// Raised to Edit they save the files and are offered Propose no more, and the
+// proposal from before can still be accepted, taken back or discarded.
+func TestAPersonRaisedToEditKeepsTheirProposal(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(*levelRig, principal, drafts.Draft) bool{
+		"accepted": func(rig *levelRig, _ principal, d drafts.Draft) bool {
+			_, page := rig.read(rig.owner, "/drafts/"+d.ID)
+			w := rig.accept(d.ID)
+			return !strings.Contains(page, "no longer have") && w.Code == 303 && strings.Contains(rig.source("app", "compose.pkl"), "example.test/web:2")
+		},
+		"taken back": func(rig *levelRig, ola principal, _ drafts.Draft) bool {
+			return rig.proposes(ola, "app", "withdraw", nil).Header().Get("HX-Redirect") != ""
+		},
+		"discarded": func(rig *levelRig, _ principal, d drafts.Draft) bool {
+			return rig.page("POST", "/drafts/"+d.ID+"/discard", url.Values{}).Code == 303
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newLevelRig(t)
+			d := rig.proposed(rig.with("ola", "app", auth.LevelPropose), "from before", `"example.test/web:2"`)
+			ola := rig.with("ola", "app", auth.LevelEdit)
+			_, page := rig.read(ola, "/stacks/local/app?tab=compose")
+			for _, want := range []string{`id="propose-state"`, `id="propose-withdraw"`, `href="/stacks/local/app/edit"`} {
+				if !strings.Contains(page, want) {
+					t.Error("the Compose tab lacks", want)
+				}
+			}
+			for _, not := range []string{`id="propose-form"`, `id="propose-save"`, `id="propose-since"`} {
+				if strings.Contains(page, not) {
+					t.Error("the Compose tab has", not)
+				}
+			}
+			form := rig.form("app", "again", map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:3"`)})
+			for _, action := range []string{"", "check"} {
+				if w := rig.proposes(ola, "app", action, form); w.Code != http.StatusForbidden {
+					t.Errorf("%q: %d %.200s", action, w.Code, w.Body)
+				}
+			}
+			if !end(rig, ola, d) || len(rig.open()) != 0 {
+				t.Error("the draft is not ended")
+			}
+			if _, page := rig.read(ola, "/stacks/local/app?tab=compose"); strings.Contains(page, `id="propose`) {
+				t.Error("something of Propose is left")
+			}
+		})
+	}
+}
+
 // level is gone or to discard.
 func TestAccessThatCannotBeReadIsSaidToBeUnknown(t *testing.T) {
 	t.Parallel()
@@ -674,6 +722,11 @@ func TestAPersonSeesTheErrorsBeforeProposing(t *testing.T) {
 		t.Error("the message of a failure is shown:", got)
 	}
 	check(`throw(read("env:DILL_VAR_UNREAD"))`)
+	// A file that is not Pkl names no variable to check with, as for Edit.
+	testutil.OK(t, rig.stacks.WriteFile("app", "NOTES.md", `read("env:DILL_VAR_UNREAD")`+"\n"))
+	if got := check(`if (read?("env:DILL_VAR_UNREAD") == null) "example.test/web:2" else throw("given")`); !strings.Contains(got, "No problems") {
+		t.Error("given a variable that no Pkl file reads:", got)
+	}
 	if len(rig.open()) != 0 || len(rig.host.sent) != 0 {
 		t.Fatal("a check kept or planned something")
 	}

@@ -95,7 +95,6 @@ func TestLinesThatAreRefusedChangeNothing(t *testing.T) {
 		"no such group":   {accessForm(sam, "group:nothing view"), http.StatusBadRequest},
 		"no such target":  {accessForm(sam, "everything view"), http.StatusBadRequest},
 		"no such level":   {accessForm(sam, "all owner"), http.StatusBadRequest},
-		"a level kept":    {accessForm(sam, "all edit"), http.StatusBadRequest},
 		"one level short": {uneven, http.StatusBadRequest},
 		"nobody":          {url.Values{"handle": {"sso:nobody"}}, http.StatusNotFound},
 	} {

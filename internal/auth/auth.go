@@ -62,6 +62,7 @@ type Authenticator struct {
 	tokenDays   int                                                       // of the settings file, or 0
 	stackNamed  func(host, name string) (store.StackID, time.Time, error) // see SetStacks
 	groups      func() (map[string]Group, error)                          // see SetGroups
+	stackFiles  func(id store.StackID) (time.Time, bool, error)           // see SetStackFiles
 	granted     map[string]map[grant]bool                                 // by group ID, see GroupsChanged
 	factors     *factors                                                  // nil: no second factors
 	oidc        *provider                                                 // nil: no sign-in through a provider
@@ -143,6 +144,10 @@ type requestInfo struct {
 	// most the highest role the credential may have on a stack.
 	raised *access
 	most   Role
+	// edits is set on a stack's route for a browser whose person has Edit on
+	// that stack, and byEdit when only that admitted the request, to a route of
+	// the stack's files when editFiles.
+	edits, byEdit, editFiles bool
 }
 
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
@@ -237,7 +242,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			}
 			if info.held != nil {
 				info, refused = a.admitHeld(r, info, RoleDeployer)
-			} else if info = a.raise(r, info); !a.permits(r, info.role) && !(sess.person != "" && personRoutes[route]) {
+			} else if info = a.raise(r, info); !a.permits(r, info.role) && !(sess.person != "" && personRoutes[route]) && !a.admitEdit(&info, route) {
 				refused = http.StatusForbidden
 			}
 			if refused != 0 {

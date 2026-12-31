@@ -166,6 +166,9 @@ func run(args []string) (retErr error) {
 		}
 		return usageError{msg}
 	}
+	if opts.DryRun && cmd.noDryRun {
+		return usageError{name + " takes no --dry-run: it cannot say what it would do without doing it"}
+	}
 	if cmd.secretFiles {
 		opts.secretFiles = &secretFileState{}
 	}

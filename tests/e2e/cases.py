@@ -1715,6 +1715,21 @@ def move_review(brine, at, ask):
     return wait_for(reviewed, 180, "a review that both hosts answer")
 
 
+def move_start(brine, stack, ask):
+    """Reviews a move and starts it, both again while an engine is too busy to answer"""
+    def started():
+        page = move_review(brine, stack.at, ask)
+        review = re.search(r'name="review" value="([^"]+)"', page)
+        ensure(review, "the review offers to move", page_text(page)[:1500])
+        status, body, _ = brine.post(f"/web/stacks/{stack.at}/move/start", {"review": review.group(1), "confirm": stack.name})
+        said = page_text(body)
+        if status == 409 and "review the move again once it does" in said:
+            return False
+        ensure(status == 200, "start is accepted", (status, said[said.find("to another host"):][:900]))
+        return True
+    wait_for(started, 180, "the move to start")
+
+
 def move(case):
     """a database moves to the paired host and back, with Brine killed while it copies"""
     # Secret files need a rootful engine.
@@ -1784,10 +1799,8 @@ services {{
     old.in_volume("bak", "head -c 400000000 /dev/urandom > /d/blob", write=True)
     blob = old.checksums("bak")
 
-    page = move_review(brine, old.at, lambda: post("review", host=host.host))
-    review = re.search(r'name="review" value="([^"]+)"', page)
-    ensure(review, "the review offers to move", page_text(page)[:1500])
-    post("start", review=review.group(1), confirm=old.name)
+    move_start(brine, old, lambda: post("review", host=host.host))
+
     def copies(now):  # the survey before it reports bytes too
         return now["state"] != "moving" or now["step"] == "copy" and now.get("bytes")
 
@@ -1885,10 +1898,7 @@ services {{
     def review(at):
         return move_review(brine, at, lambda: post(at, "review", host=host.host))
 
-    page = review(moved.at)
-    reviewed = re.search(r'name="review" value="([^"]+)"', page)
-    ensure(reviewed, "the review offers to move", page_text(page)[:1500])
-    post(moved.at, "start", review=reviewed.group(1), confirm=moved.name)
+    move_start(brine, moved, lambda: post(moved.at, "review", host=host.host))
 
     def last():
         return json.loads(brine.api("GET", f"/api/stacks/{moved.at}/move")[1])
