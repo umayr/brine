@@ -271,3 +271,17 @@ test('at 320 px the tabs of a stack scroll in one line, with the chosen one in v
   await expect.poll(() => inView('tab-Overview')).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
+
+test('the heading Hidden stands clear of the queue above it', async ({ page }) => {
+  await page.goto(root + '/attention');
+  const row = page.locator('#attention-queue [data-stacks]');
+  await row.locator('[aria-expanded]').first().click();
+  await row.locator('li [data-hide]').first().click();
+  await page.locator('[data-hide-for="keep"]:visible').click();
+  const heading = page.locator('#hidden-heading');
+  await expect(heading).toBeVisible();
+  const gap = await heading.evaluate(h => h.getBoundingClientRect().top - document.querySelector('[aria-label="Needs attention"]').getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(32);
+  await page.locator('.hidden-list [data-show]').click();
+  await expect(heading).toHaveCount(0);
+});
