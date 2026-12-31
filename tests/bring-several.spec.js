@@ -46,56 +46,16 @@ test('Settings hold what a stack brought in starts with', async ({ page }) => {
   await expect(section.getByLabel('Wait, in days')).toHaveValue('3');
 });
 
-for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
+// An app that was brought in whole is not offered again. So each pass first takes
+// part of "shop", which leaves it offered, and only the last one makes the
+// stacks of several apps.
+for (const [theme, width, make] of [['dark', 1440, false], ['light', 390, true]]) {
   test.describe(`${theme}, ${width}px`, () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(value => localStorage.setItem('theme', value), theme);
     });
     const shot = (page, name) => page.screenshot({ path: `.shots/bring-${name}-${theme}-${width}.png`, fullPage: true });
-
-    test('several apps are chosen, reviewed and made by keyboard', async ({ page }) => {
-      await open(page, '/stacks/new');
-      await page.getByRole('button', { name: /^Bring in .*running$/ }).press('Enter');
-      const what = page.getByRole('region', { name: 'Bring in what runs' });
-      for (const app of ['blog', 'lab', 'media', 'shop']) await expect(what.getByRole('checkbox', { name: app })).toBeChecked();
-      expect(await fits(page)).toBe(true);
-      await shot(page, 'list');
-      await what.getByRole('button', { name: 'Review 4' }).press('Enter');
-
-      const shop = page.getByRole('region', { name: 'shop', exact: true });
-      const lab = page.getByRole('region', { name: 'lab Blocked' });
-      const media = page.getByRole('region', { name: 'media', exact: true });
-      await expect(lab).toContainText('adds every capability');
-      await expect(media).toContainText('A stack named media exists. Choose another name.');
-      await expect(shop).toContainText('POSTGRES_PASSWORD');
-      await expect(page.locator('body')).not.toContainText('synthetic-fixture-password');
-      await expect(shop.locator('pre')).toBeHidden();
-      await shop.getByRole('button', { name: 'compose.pkl' }).press('Enter');
-      await expect(shop.locator('pre')).toContainText('name = "shop"');
-      // What Settings hold is offered here.
-      await expect(page.getByLabel('Update by itself')).toBeChecked();
-      await expect(page.getByLabel('Time zone')).toHaveValue('Europe/London');
-      expect(await fits(page)).toBe(true);
-      await shot(page, 'review');
-
-      await page.getByRole('region', { name: 'blog', exact: true }).getByLabel('Stack name').fill(`blog-${width}`);
-      await shop.getByLabel('Stack name').fill(`shop-${width}`);
-      await page.getByRole('button', { name: 'Make 3 stacks' }).press('Enter');
-      const made = page.getByRole('list', { name: 'What became of each app' });
-      await expect(made.getByRole('listitem')).toHaveCount(4);
-      await expect(made).toContainText('A stack named media exists.');
-      await expect(made.getByRole('link', { name: `shop-${width}` })).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Review rest' })).toHaveAttribute('href', /project=lab&project=media/);
-      expect(await fits(page)).toBe(true);
-      await shot(page, 'made');
-
-      await made.getByRole('link', { name: `blog-${width}` }).press('Enter');
-      await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('tick Take over');
-      await page.goto(`${base}${stackPath(`blog-${width}`)}`);
-      await expect(page.locator('[data-update-rule-text]')).toContainText('Europe/London');
-      await expect(page.locator('[data-update-rule-text]')).toContainText('waits 3 days');
-    });
 
     test('part of an app is chosen by keyboard, and says what it shares', async ({ page }) => {
       await open(page, '/containers');
@@ -128,6 +88,53 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await expect(page).toHaveURL(new RegExp(`${stackPath(`data-${width}`)}\\?brought=shop&service=db&service=worker$`));
       await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('Take these services out of the Compose file');
       await shot(page, 'next');
+    });
+
+    test('several apps are chosen, reviewed and made by keyboard', async ({ page }) => {
+      await open(page, '/stacks/new');
+      await page.getByRole('button', { name: /^Bring in .*running$/ }).press('Enter');
+      const what = page.getByRole('region', { name: 'Bring in what runs' });
+      for (const app of ['blog', 'lab', 'media', 'shop']) await expect(what.getByRole('checkbox', { name: app })).toBeChecked();
+      expect(await fits(page)).toBe(true);
+      await shot(page, 'list');
+      await what.getByRole('button', { name: 'Review 4' }).press('Enter');
+
+      const shop = page.getByRole('region', { name: 'shop', exact: true });
+      const lab = page.getByRole('region', { name: 'lab Blocked' });
+      const media = page.getByRole('region', { name: 'media', exact: true });
+      await expect(lab).toContainText('adds every capability');
+      await expect(media).toContainText('A stack named media exists. Choose another name.');
+      await expect(shop).toContainText('POSTGRES_PASSWORD');
+      await expect(page.locator('body')).not.toContainText('synthetic-fixture-password');
+      await expect(shop.locator('pre')).toBeHidden();
+      await shop.getByRole('button', { name: 'compose.pkl' }).press('Enter');
+      await expect(shop.locator('pre')).toContainText('name = "shop"');
+      // What Settings hold is offered here.
+      await expect(page.getByLabel('Update by itself')).toBeChecked();
+      await expect(page.getByLabel('Time zone')).toHaveValue('Europe/London');
+      expect(await fits(page)).toBe(true);
+      await shot(page, 'review');
+      if (!make) return;
+
+      await page.getByRole('region', { name: 'blog', exact: true }).getByLabel('Stack name').fill(`blog-${width}`);
+      await shop.getByLabel('Stack name').fill(`shop-${width}`);
+      await page.getByRole('button', { name: 'Make 3 stacks' }).press('Enter');
+      const made = page.getByRole('list', { name: 'What became of each app' });
+      await expect(made.getByRole('listitem')).toHaveCount(4);
+      await expect(made).toContainText('A stack named media exists.');
+      await expect(made.getByRole('link', { name: `shop-${width}` })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Review rest' })).toHaveAttribute('href', /project=lab&project=media/);
+      expect(await fits(page)).toBe(true);
+      await shot(page, 'made');
+
+      await made.getByRole('link', { name: `blog-${width}` }).press('Enter');
+      await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('tick Take over');
+      await page.goto(`${base}${stackPath(`blog-${width}`)}`);
+      await expect(page.locator('[data-update-rule-text]')).toContainText('Europe/London');
+      await expect(page.locator('[data-update-rule-text]')).toContainText('waits 3 days');
+      await page.goto(`${base}/containers`);
+      await expect(page.locator('#containers-body').getByRole('button', { name: /^shop/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Bring shop into Brine' })).toHaveCount(0);
     });
   });
 }

@@ -19,6 +19,25 @@ import (
 
 const composeProjectLabel = "com.docker.compose.project"
 
+// broughtIn says whether the stacks of a host were made from all that these
+// containers of a Compose project are.
+func broughtIn(host, project string, members []engine.ContainerInfo, stacks []*store.Stack) bool {
+	taken := map[string]bool{}
+	for _, s := range stacks {
+		from := s.BroughtFrom
+		if from == nil || from.Project != project || cmp.Or(s.Host, localGroupID) != host {
+			continue
+		}
+		if len(from.Services) == 0 {
+			return true
+		}
+		for _, service := range from.Services {
+			taken[service] = true
+		}
+	}
+	return !slices.ContainsFunc(members, func(c engine.ContainerInfo) bool { return !taken[c.Labels["com.docker.compose.service"]] })
+}
+
 // brineStacks are the stacks Brine knows, on every host. Without them, every
 // container is listed as another tool's, which claims nothing for Brine.
 func (h *containerPages) brineStacks() []*store.Stack {
@@ -105,7 +124,9 @@ func containerTree(host, hostName, address string, list []engine.ContainerInfo, 
 		}
 		g := ctrGroupOf(host, k.name, k.other, members, stale)
 		if k.other {
-			g.Bring = bringLink(host, k.name, members, stale)
+			if !broughtIn(host, k.name, members, stacks) {
+				g.Bring = bringLink(host, k.name, members, stale)
+			}
 			tree.Others = append(tree.Others, g)
 		} else {
 			g.Href = stackHref(address + "/" + k.name)

@@ -921,6 +921,21 @@ func (s *FSStore) SetBackupJob(id StackID, job string) error {
 	return s.writeMeta(stack)
 }
 
+// SetBroughtFrom sets Stack.BroughtFrom.
+func (s *FSStore) SetBroughtFrom(id StackID, from ComposeApp) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackID(id); err != nil {
+		return err
+	}
+	stack, err := s.readMeta(id)
+	if err != nil {
+		return errors.New("stack not found")
+	}
+	stack.BroughtFrom = &from
+	return s.writeMeta(stack)
+}
+
 // CreateFromGit registers a new git-backed stack. The repo must already be
 // cloned at RepoDir(id) by the caller.
 func (s *FSStore) CreateFromGit(id StackID, host, name string, src *GitSource, entrypoint string) (*Stack, error) {

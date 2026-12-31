@@ -129,15 +129,25 @@ func TestBringingAnAppInShowsNamesAndSavesValues(t *testing.T) {
 	if w := f.send(f.submit(owner, "/web/compose/running/stacks", bringForm("shop"))); w.Header().Get("HX-Redirect") != "" || !strings.Contains(w.Body.String(), "Read it again") {
 		t.Fatal("an app that was not reviewed was made", w.Body)
 	}
-	form := bringForm("shop")
-	form.Set("version", versionIn(t, preview.Body.String()))
+	// The stack may have another name than the project it is brought in from.
+	offered := func() string { return f.send(f.as(owner, false, http.MethodGet, "/stacks/new")).Body.String() }
+	contains(t, offered(), `id="new-bring"`)
+	form := bringForm("store")
+	form.Set("version", versionIn(t, f.send(f.submit(owner, "/web/compose/running", form)).Body.String()))
 	created := f.send(f.submit(owner, "/web/compose/running/stacks", form))
-	if got := created.Header().Get("HX-Redirect"); got != "/stacks/synthetic/shop?brought=shop" || strings.Contains(created.Body.String(), appSentinel) {
+	if got := created.Header().Get("HX-Redirect"); got != "/stacks/synthetic/store?brought=shop" || strings.Contains(created.Body.String(), appSentinel) {
 		t.Fatalf("%q: %s", got, created.Body)
 	}
-	values, err := f.s.Agent.Dill().Variables.Values("shop")
+	values, err := f.s.Agent.Dill().Variables.Values("store")
 	if err != nil || values["API_TOKEN"] != appSentinel {
 		t.Fatal(values, err)
+	}
+	// Its containers run under Compose until the stack is deployed.
+	if body := offered(); strings.Contains(body, `id="new-bring"`) {
+		t.Error("New stack offers what was brought in")
+	}
+	if strings.Contains(f.send(f.as(owner, false, http.MethodGet, "/web/containers")).Body.String(), "Bring shop into Brine") {
+		t.Error("Containers offers what was brought in")
 	}
 	f.private(t)
 }

@@ -82,6 +82,15 @@ type Stack struct {
 	SameFiles *SameFiles `json:"same_files,omitempty"`
 	// Agent is set once a draft of an agent was accepted. See AgentUnseen.
 	Agent *AgentSource `json:"agent,omitempty"`
+	// BroughtFrom is what ran under Compose that the stack was made from, nil
+	// for a stack made any other way.
+	BroughtFrom *ComposeApp `json:"brought_from,omitempty"`
+}
+
+// ComposeApp is a Compose project, or the Services of it, none for all.
+type ComposeApp struct {
+	Project  string   `json:"project"`
+	Services []string `json:"services,omitempty"`
 }
 
 // SameFiles names commits, as deploy records do, that have exactly the files of
