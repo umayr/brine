@@ -14,7 +14,7 @@
 {{else}}
 <p class="set-lead">Saved as a new version. Nothing is deployed; data, variables and secrets stay.</p>
 {{if .Outside}}<p class="ui-note" id="restore-outside">The files as they are now are not a version yet. They are kept as one first.</p>{{end}}
-{{if .Missing}}<p class="ui-note stack-break" id="restore-missing">Missing now:{{range .Missing}} <code>{{.}}</code>{{end}}. Restoring writes what this version has of them and forgets the rest.</p>{{end}}
+{{if .Missing}}<p class="ui-note stack-break" id="restore-missing">Missing now:{{range $at, $name := .Missing}}{{if $at}},{{end}} <code>{{$name}}</code>{{end}}. Restoring writes what this version has of them and forgets the rest.</p>{{end}}
 <section aria-labelledby="restore-changes">
   <h2 id="restore-changes" class="ui-section-title">What changes</h2>
   {{if ne .From .To}}<p class="ui-note stack-break" id="restore-entrypoint">Entrypoint: <code>{{.From}}</code> → <code>{{.To}}</code></p>{{end}}
