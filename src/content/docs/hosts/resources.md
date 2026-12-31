@@ -5,7 +5,7 @@ description: Free disk space, make a network that several stacks share, and see 
 
 Free disk space, and let several stacks share a network.
 
-![The Resources page: networks and volumes](shot:resources)
+![The volumes on the Resources page](shot:resources)
 
 ## Free disk space
 

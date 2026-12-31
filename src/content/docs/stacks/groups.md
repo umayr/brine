@@ -15,7 +15,7 @@ A run stops at a step that fails, is refused, needs a second person or ends unkn
 2. Add a group and choose its stacks.
 3. Move them into order.
 
-![A group of stacks](shot:groups)
+![Settings, Groups with two groups](shot:groups)
 
 ## Act on a group
 

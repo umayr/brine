@@ -13,7 +13,7 @@ Every save, and every [push with Git](/stacks/git-access/), keeps a version of t
 4. Read what changes and press **Restore**.
 5. Press **Plan** on the stack's page and apply it.
 
-![The versions of a stack's files with the difference and Restore](shot:files-restore)
+![One version of a stack's files with its difference and Restore](shot:files-restore)
 
 Only an owner signed in with a browser can restore. Until you apply, Brine refuses the stack's schedules, webhook triggers, runs, backups and API calls.
 
