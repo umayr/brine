@@ -147,7 +147,7 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 			}
 		}
 		if len(actions) > 0 {
-			out = append(out, web.WebhookOption{StackID: sid, StackName: st.Name, TargetID: tid, TargetName: "Local / " + d.s.Config.Engine, Actions: actions})
+			out = append(out, web.WebhookOption{StackID: sid, StackName: st.Name, TargetID: tid, TargetName: d.s.web.HostName("local"), Actions: actions})
 		}
 	}
 	// Local inventory is evaluated before network probes so an unavailable remote

@@ -6,7 +6,7 @@
   {{with .NoSecrets}}{{template "ui/alert" (dict "Level" (or (and $.Refused "wrong") "waiting") "Text" "Cannot store secrets" "Why" . "Role" "status")}}{{end}}
   {{if not .Refused}}
   {{range .First}}{{template "ui/catalog-input" .}}{{end}}
-  {{template "ui/host-field" (dict "ID" .ID "Hosts" .Hosts "HereWhy" .HereWhy)}}
+  {{template "ui/host-field" (dict "ID" .ID "Hosts" .Hosts "Here" .Here "HereWhy" .HereWhy)}}
   <button type="submit" data-create-submit class="ui-button ui-button-primary">Create</button>
   <div id="{{.ID}}-result" role="status" aria-live="polite"></div>
   {{template "ui/opens" (dict "ID" (printf "%s-more" .ID) "Text" .MoreLabel)}}

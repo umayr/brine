@@ -47,7 +47,9 @@ type newStackData struct {
 	Way        string
 	DefaultPkl string
 	// Hosts are the paired ones a new stack can be on beside this machine.
-	Hosts              []catalogHostChoice
+	Hosts []catalogHostChoice
+	// Here is the name of Brine's own host.
+	Here               string
 	Snippets           map[string][]*store.Recipe
 	SnippetCompletions []map[string]string
 	// LocalDeploys is set when local stacks deploy through Brine's own agent, so
@@ -106,6 +108,7 @@ func (h *stackPages) newStack(r *http.Request, head pageData) (*newStackData, *h
 		LocalDeploys:       h.Deploys.LocalOn(),
 		Defaults:           h.gitDefaults(),
 		Hosts:              h.catalogHostChoices(false),
+		Here:               h.machineName(r.Context()),
 	}
 	shelves, unreadable := h.catalog.catalogShelves()
 	apps, unread := listedApps(shelves)
@@ -208,9 +211,10 @@ type appForm struct {
 	// also names secret files.
 	Name       string
 	StrictName bool
-	// Hosts are the paired ones, and HereWhy why this machine cannot be chosen.
-	Hosts   []catalogHostChoice
-	HereWhy string
+	// Hosts are the paired ones, Here the name of Brine's own, and HereWhy why
+	// it cannot be chosen.
+	Hosts         []catalogHostChoice
+	Here, HereWhy string
 	// First is what a person has to say, and More what can stay as it is.
 	First, More []appField
 	// NoSecrets is why Brine cannot store this app's secrets, and Refused is

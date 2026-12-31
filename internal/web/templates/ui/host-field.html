@@ -1,7 +1,7 @@
 {{/* Where a new stack is to be, asked only where a host is paired. */}}
 {{define "ui/host-field"}}{{if .Hosts}}{{template "ui/row" (dict "For" (printf "%s-host" .ID) "Label" "Host")}}
     <select id="{{.ID}}-host" name="host" class="ui-input">
-      <option value=""{{if .HereWhy}} disabled{{end}}>This machine{{if .HereWhy}} (cannot store secrets){{end}}</option>
+      <option value=""{{if .HereWhy}} disabled{{end}}>{{.Here}}{{if .HereWhy}} (cannot store secrets){{end}}</option>
       {{range .Hosts}}<option value="{{.ID}}"{{if .Why}} disabled{{end}}>{{.Name}}{{with .Why}} ({{.}}){{end}}</option>{{end}}
     </select>
   {{template "ui/row-end"}}{{end}}{{end}}
