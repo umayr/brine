@@ -227,27 +227,26 @@ func (h *backupPages) chooseBackupJob(w http.ResponseWriter, r *http.Request) {
 // chosen job where it has one, else a save of the stack's data. It answers what
 // was started, or why nothing was.
 func (h *backupPages) backUpByRecipe(r *http.Request, stack *store.Stack) (map[string]string, int, string) {
-	if h.Deploys.SchedulesUnread() != nil {
+	job, backed, err := h.Deploys.RecipeBackup(stack)
+	switch {
+	case err != nil:
 		return nil, http.StatusServiceUnavailable, "The saved schedules cannot be read."
-	}
-	jobs, saves := h.Deploys.Schedules(stack)
-	if _, ok := jobs[stack.BackupJob]; ok {
+	case !backed:
+		return nil, http.StatusConflict, "This stack has no backup."
+	case job != "":
 		if h.StackJobs == nil {
 			return nil, http.StatusServiceUnavailable, "Jobs are not available."
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), jobsActTimeout)
 		defer cancel()
-		if err := h.StackJobs.Run(ctx, stack, stack.BackupJob, auth.Identity(r)); err != nil {
+		if err := h.StackJobs.Run(ctx, stack, job, auth.Identity(r)); err != nil {
 			var refusal JobRefusal
 			if errors.As(err, &refusal) {
 				return nil, http.StatusConflict, string(refusal)
 			}
 			return nil, http.StatusBadGateway, "Whether it was started is not known."
 		}
-		return map[string]string{"backup_job": stack.BackupJob}, http.StatusAccepted, ""
-	}
-	if len(saves) == 0 {
-		return nil, http.StatusConflict, "This stack has no backup."
+		return map[string]string{"backup_job": job}, http.StatusAccepted, ""
 	}
 	out, err := h.Deploys.SaveDataNow(r.Context(), stack.ID, auth.Identity(r))
 	switch {

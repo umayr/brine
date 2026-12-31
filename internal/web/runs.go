@@ -127,8 +127,16 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 		}
 		if run.Schedule != nil {
 			if run.Action == runs.Backup {
-				if t, err := h.Webhooks.BackupTrigger(ctx, m.Identity); err != nil || t == nil {
-					return run, runs.Invalid(st.Name + " has no backup scheduled on its Backups tab.")
+				t, err := h.Webhooks.BackupTrigger(ctx, m.Identity)
+				backed := t != nil
+				if err == nil && !backed {
+					_, backed, err = h.Deploys.RecipeBackup(st)
+				}
+				if err != nil {
+					return run, runs.Invalid("The backup of " + st.Name + " cannot be read.")
+				}
+				if !backed {
+					return run, runs.Invalid(st.Name + " has no backup. Set one on its Backups tab.")
 				}
 			} else if h.Triggers == nil || h.Triggers.Validate(ctx, webhooks.Trigger{StackID: m.Identity, TargetID: m.TargetID, Action: run.Action}) != nil {
 				return run, runs.Invalid(st.Name + " does not take a scheduled " + run.Action + ".")
@@ -183,9 +191,9 @@ func stateWords[S ~string](table map[S][2]string, state S) (string, string) {
 var runReasons = map[string]string{
 	"stack_gone":             "The stack was deleted. Edit the run.",
 	"not_allowed":            "Whoever started the run was signed out or may no longer do this.",
-	"no_backup_schedule":     "No backup is scheduled on the stack's Backups tab.",
+	"no_backup":              "The stack has no backup. Set one on its Backups tab.",
 	"backup_schedule_off":    "The stack's backup schedule is off.",
-	"backup_unreadable":      "The stack's backup schedule cannot be read.",
+	"backup_unreadable":      "The stack's backup cannot be read.",
 	"schedules_off":          "Backups and schedules are not available here. Brine's log says why.",
 	"files_changed":          "The stack's files changed since the plan.",
 	"bindings_changed":       "The stack's secret bindings changed since the plan.",
