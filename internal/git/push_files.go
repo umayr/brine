@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // ErrConflict means a file changed in the repository since a change of it was
@@ -175,8 +177,8 @@ func (r *Runner) reviewFiles(ctx context.Context, repoDir, dir string, changes [
 	review := &FilesReview{head: head}
 	named := sha256.New()
 	for _, c := range changes {
-		if looksSecret(c.Path) {
-			return nil, fmt.Errorf("%s: the name says it holds keys or passwords, so it is not committed", c.Path)
+		if store.LooksSecret(c.Path) {
+			return nil, store.SecretName(c.Path)
 		}
 		mode, now, err := r.blobAt(ctx, repoDir, head, c.Path)
 		if err != nil {

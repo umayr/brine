@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -40,7 +41,9 @@ func (h *stackPages) routes(r router) {
 	r.Post("/web/stacks/git", h.stackGitCreate)
 	r.short.Get("/stacks/{host}/{name}", h.stackDetail)
 	r.short.Get("/web/stacks/{host}/{name}/containers", h.stackContainers)
+	r.short.Get("/web/stacks/{host}/{name}/line-counts", h.stackLineCounts)
 	r.short.Get("/web/stacks/{host}/{name}/usage", h.stackUsage)
+	r.short.Get("/web/stacks/{host}/{name}/used-by", h.stackUsedBy)
 	r.short.Post("/web/stacks/{host}/{name}/auto-rollback", h.stackAutoRollback)
 }
 
@@ -141,22 +144,27 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		return
 	}
 
-	files, err := h.Stacks.Files(id)
+	listed, added, err := h.pageFiles(r, stack)
 	if err != nil {
 		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
 		return
 	}
 	activeFile := stack.EffectiveEntrypoint()
-	files = entrypointFirst(files, activeFile)
-
 	// A viewer is given no source, and only an owner variables or Git changes.
 	role := mayOf(r)
+	files := listed.Names
 	if !role.CanRun() {
 		files, activeFile = nil, ""
 	}
 	fileContents := make(map[string]string, len(files))
 	for _, f := range files {
-		content, err := h.Stacks.ReadFile(id, f)
+		content, typed := added[f]
+		if !typed {
+			content, err = h.Stacks.ReadFile(id, f)
+		}
+		if stack.Git != nil && !store.IsPklFile(path.Base(f)) && store.IsBinary([]byte(content)) {
+			content = fmt.Sprintf("%d bytes, not text", len(content))
+		}
 		if err != nil {
 			http.Error(w, "Unable to read stack file", http.StatusInternalServerError)
 			return
@@ -208,12 +216,16 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		pageData:        h.head(r, "stacks").under("/stacks"),
 		Stack:           stack,
 		Files:           files,
+		MoreFiles:       role.CanRun() && listed.More,
+		FilesUnlisted:   role.CanRun() && listed.Unlisted,
 		ActiveFile:      activeFile,
 		FileContents:    fileContents,
 		EngineAlignment: h.engineAlignmentFor(stack, fileContents),
 	}
 	if role.CanOwn() {
-		detail.Variables = h.secrets.stackVariables(r.Context(), id, variableError)
+		if variableError != "" {
+			detail.Variables = h.secrets.stackVariables(r.Context(), id, variableError)
+		}
 		detail.ManagedSecrets = true
 		detail.NewerRecipe = h.newerRecipe(r, stack)
 	}
@@ -250,6 +262,28 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	h.fillStackPage(r, detail, on, failure)
 	detail.pageData = detail.pageData.showing(detail.Ref, id)
 	h.render(w, "stacks/detail.html", detail)
+}
+
+// pageFiles are the files of the stack's Compose tab: those of the stack, and
+// for an owner the new ones of its pending change, with what was typed of them
+// in added. Of the others the repository's text is shown, which is what deploys
+// use. Unlisted is also set when the change cannot be read.
+func (h *stackPages) pageFiles(r *http.Request, stack *store.Stack) (listed gitpkg.Files, added map[string]string, err error) {
+	if listed, err = h.Git.StackFiles(r.Context(), h.Stacks, stack); err != nil {
+		return listed, nil, err
+	}
+	change, _, changeErr := h.repositories.pending(stack)
+	listed.Unlisted = listed.Unlisted || changeErr != nil
+	if !mayOf(r).CanOwn() {
+		return listed, nil, nil
+	}
+	added = map[string]string{}
+	for name, f := range change.Files {
+		if !f.Deleted && !slices.Contains(listed.Names, name) {
+			added[name], listed.Names = f.Text, append(listed.Names, name)
+		}
+	}
+	return listed, added, nil
 }
 
 // unpushed says what a Git stack's checkout holds that its remote does not.
@@ -503,21 +537,24 @@ type stackDetailData struct {
 	// BroughtServices names the services when it was a part of it.
 	BroughtProject, BroughtServices string
 	// Updates is nil for a stack never deployed.
-	Updates         *updateView
-	UpdateRule      updateRuleView
-	Reliability     *stackReliability
-	GitRevision     string
-	GitModules      submodulesView
-	GitState        string
-	GitStateDetail  string
-	GitUnpushed     string
-	GitCanCommit    bool
-	ReadOnly        bool // nothing of the stack's files is edited here
-	Stack           *store.Stack
-	Files           []string
-	ActiveFile      string
-	FileContents    map[string]string
-	EngineAlignment engineAlignment
+	Updates        *updateView
+	UpdateRule     updateRuleView
+	Reliability    *stackReliability
+	GitRevision    string
+	GitModules     submodulesView
+	GitState       string
+	GitStateDetail string
+	GitUnpushed    string
+	GitCanCommit   bool
+	ReadOnly       bool // nothing of the stack's files is edited here
+	Stack          *store.Stack
+	Files          []string
+	// MoreFiles says that the stack has more files than are listed, and
+	// FilesUnlisted that some could not be listed.
+	MoreFiles, FilesUnlisted bool
+	ActiveFile               string
+	FileContents             map[string]string
+	EngineAlignment          engineAlignment
 	// Overview is the head and the services as read when the page was built;
 	// the Overview tab reads them again.
 	Overview stackOverview

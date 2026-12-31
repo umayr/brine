@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/stacklock"
+	"github.com/umayr/brine/dill/internal/takeover"
 )
 
 // A move takes a stack and its data to another host. The caller has both hosts
@@ -575,6 +576,17 @@ func (c *moveCall) end(ctx context.Context, state string) (MoveState, error) {
 // what the move wrote, unless the move is finished. On the old host it deletes
 // nothing, and the stack can start there again. Repeating it is safe.
 func (h *Host) CancelMove(ctx context.Context, stack, id string) (MoveState, error) {
+	return h.cancelMove(ctx, stack, id, false)
+}
+
+// CancelMoveForAnother is [Host.CancelMove] on the old host where the stack that
+// starts next is another one of the same name. The containers that take-overs
+// kept of the one that moved away stay, stopped, and are no longer listed.
+func (h *Host) CancelMoveForAnother(ctx context.Context, stack, id string) (MoveState, error) {
+	return h.cancelMove(ctx, stack, id, true)
+}
+
+func (h *Host) cancelMove(ctx context.Context, stack, id string, another bool) (MoveState, error) {
 	c, err := h.openMove(ctx, stack, true, true)
 	if err != nil {
 		return MoveState{}, err
@@ -616,6 +628,12 @@ func (h *Host) CancelMove(ctx context.Context, stack, id string) (MoveState, err
 					return MoveState{}, err
 				}
 			}
+		}
+	}
+	// Before the mark goes: a failure here leaves it to be tried again.
+	if another && r.Role == MoveSource {
+		if err := takeover.Forget(h.stateDir, c.engineID, stack); err != nil {
+			return MoveState{}, keptError(err)
 		}
 	}
 	return c.end(ctx, MoveCancelled)

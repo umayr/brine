@@ -2,12 +2,13 @@ const { test, expect } = require('@playwright/test');
 const { stackPath, webStackPath } = require('./helpers/stack.cjs');
 
 // The rollback fixture's "library" stack has been deployed, and its synthetic
-// agent says a newer image exists. No registry is asked.
-const base = process.env.BRINE_ROLLBACK_BASE_URL;
+// agent says a newer image exists. No registry is asked. The fixture is this
+// file's own: a deploy forgets what a check found, and other specs deploy the
+// stack.
+const base = process.env.BRINE_IMAGE_UPDATES_BASE_URL;
 const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
-// One sign-in for the file: the fixture limits them, and other specs sign in to
-// it too.
+// One sign-in for the file: the fixture limits them.
 let cookies;
 async function open(page, path) {
   if (cookies) {
@@ -154,7 +155,11 @@ test('a rule that waits lists what waits, with Update now', async ({ page }, inf
   await page.goto(`${base}${stackPath('library')}`);
   await facts(page).click();
   await change(page).click();
+  // The test before turned checks off, which forgets what they found, and the
+  // reloads below end a request still under way: the check is waited for.
+  const checked = page.waitForResponse(response => response.url().endsWith('/library/updates') && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Check now' }).click();
+  await checked;
   const line = page.locator('#stack-update-rule');
   const form = page.locator('#stack-update-rule-form');
   await expect(form.getByLabel('Wait, in days')).toHaveAttribute('placeholder', 'as in Settings (3)');

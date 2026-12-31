@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -87,8 +88,9 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 		}
 	}
 	page := f.send(accounts[auth.RoleOwner][0]("/stacks/local/web")).Body.String()
-	if !strings.Contains(page, sourceSentinel) || !strings.Contains(page, valueSentinel) {
-		t.Fatal("the owner's stack page shows neither: this test would prove nothing")
+	values := f.send(accounts[auth.RoleOwner][0]("/web/stacks/local/web/variables")).Body.String()
+	if !strings.Contains(page, sourceSentinel) || !strings.Contains(values, valueSentinel) {
+		t.Fatal("the owner is shown neither: this test would prove nothing")
 	}
 	var paths []string
 	for _, route := range walkRoutes(t, f.s) {
@@ -126,6 +128,59 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 		if strings.Contains(deployer, control) {
 			t.Errorf("deployer's stack page has %s", control)
 		}
+	}
+}
+
+// The Variables tab reads its values when it is opened, from an address that is
+// the owner's, as the tab is. A save that fails answers with the page that says
+// why, the values on it.
+func TestTheVariablesTabIsReadByTheOwnerAlone(t *testing.T) {
+	logs := captureLog(t)
+	f := withStack(t)
+	const address = "/web/stacks/local/web/variables"
+	page := f.send(f.as(f.owner, false, http.MethodGet, "/stacks/local/web")).Body.String()
+	if !strings.Contains(page, `hx-get="`+address+`"`) || strings.Contains(page, valueSentinel) {
+		t.Fatal("the page does not leave the values for the tab to read")
+	}
+
+	anonymous := fixtureRequest(http.MethodGet, address, "")
+	anonymous.Header.Set("Accept", "application/json")
+	refused := map[string]*http.Request{
+		"propose token":                   withToken(f.proposeToken(t, "agent", "web"), http.MethodGet, address),
+		"propose token for another stack": withToken(f.proposeToken(t, "another-agent", "other"), http.MethodGet, address),
+	}
+	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer} {
+		refused[role.String()+" session"] = f.as(f.session(t, "sso:"+role.String(), role), false, http.MethodGet, address)
+		refused[role.String()+" token"] = withToken(f.token(t, role.String()+"-token", role), http.MethodGet, address)
+	}
+	for who, r := range refused {
+		if w := f.send(r); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), valueSentinel) {
+			t.Errorf("%s: %d %s", who, w.Code, w.Body.String())
+		}
+	}
+	if w := f.send(anonymous); w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), valueSentinel) {
+		t.Errorf("signed out: %d %s", w.Code, w.Body.String())
+	}
+
+	w := f.send(f.as(f.owner, false, http.MethodGet, address))
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), valueSentinel) || !strings.Contains(w.Body.String(), `value="`+f.owner.csrf+`"`) {
+		t.Errorf("owner: %d %v %s", w.Code, w.Header(), w.Body.String())
+	}
+	if w := f.send(f.as(f.owner, false, http.MethodGet, "/web/stacks/local/gone/variables")); w.Code != http.StatusNotFound {
+		t.Errorf("a stack that is not there: %d", w.Code)
+	}
+
+	save := f.as(f.owner, true, http.MethodPost, "/stacks/local/web/variables")
+	form := url.Values{"name": {"not a name"}, "value": {"1"}, "action": {"save"}}.Encode()
+	save.Body, save.ContentLength = io.NopCloser(strings.NewReader(form)), int64(len(form))
+	save.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	failed := f.send(save)
+	if body := failed.Body.String(); failed.Code != http.StatusBadRequest || !strings.Contains(body, `data-initial-tab="variables"`) || !strings.Contains(body, valueSentinel) || strings.Contains(body, `hx-get="`+address+`"`) {
+		t.Errorf("a save that failed: %d %s", failed.Code, body)
+	}
+
+	if strings.Contains(logs.String()+auditFile(t, f.s), valueSentinel) {
+		t.Error("a value reached a log")
 	}
 }
 

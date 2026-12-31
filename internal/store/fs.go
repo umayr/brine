@@ -181,18 +181,37 @@ func (s *FSStore) List() ([]*Stack, error) {
 // Find is the one place that turns what a person or an address says, a stack's
 // host ("" for this machine) and name, into the stack. Everything else is by ID.
 func (s *FSStore) Find(host, name string) (*Stack, error) {
-	notFound := fmt.Errorf("stack %q %w", name, ErrStackNotFound)
-	// No stack has a name that is none, such as a network's "proxy.internal".
-	// A folder whose name is lost goes by its ID, so that it can be deleted.
-	if ValidateStackID(StackID(name)) != nil {
-		return nil, notFound
+	return s.Finder()(host, name)
+}
+
+// Finder is Find for the many stacks of one list or form: the folders, which
+// are all read for each Find, are read once, when first asked. It answers from
+// that reading, so it is not to be kept, and not for use by several at once.
+func (s *FSStore) Finder() func(host, name string) (*Stack, error) {
+	var folders []stackFolder
+	var read bool
+	return func(host, name string) (*Stack, error) {
+		// No stack has a name that is none, such as a network's "proxy.internal".
+		// A folder whose name is lost goes by its ID, so that it can be deleted.
+		if ValidateStackID(StackID(name)) != nil {
+			return nil, notFoundStack(name)
+		}
+		if !read {
+			s.mu.RLock()
+			defer s.mu.RUnlock()
+			var err error
+			if folders, err = s.scan(); err != nil {
+				return nil, err
+			}
+			read = true
+		}
+		return oneNamed(folders, host, name)
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	folders, err := s.scan()
-	if err != nil {
-		return nil, err
-	}
+}
+
+func notFoundStack(name string) error { return fmt.Errorf("stack %q %w", name, ErrStackNotFound) }
+
+func oneNamed(folders []stackFolder, host, name string) (*Stack, error) {
 	// One that says it is on this host goes before one that may be on any.
 	var unsure error
 	for _, one := range folders {
@@ -204,7 +223,7 @@ func (s *FSStore) Find(host, name string) (*Stack, error) {
 			return one.stack, one.err
 		}
 	}
-	return nil, cmp.Or(unsure, notFound)
+	return nil, cmp.Or(unsure, notFoundStack(name))
 }
 
 // FolderOf is the ID of the stack Unreadable or List calls name on host, also of
@@ -395,7 +414,14 @@ func (s *FSStore) files(id StackID, strict, keepLinks bool, notes *[]string) ([]
 	}
 	var files []string
 	for _, e := range entries {
-		if !e.IsDir() && validateFilenameFor(stack, e.Name()) == nil && (stack.Git != nil || isPklName(e.Name()) || stack.kept(e.Name())) {
+		// Of a Git stack's folder, only Pkl files and the files its editor made are
+		// found here: what Git tracks is listed by Git, and the rest is not the
+		// stack's.
+		ours := isPklName(e.Name()) || stack.kept(e.Name())
+		if stack.Git != nil {
+			ours = validateFilename(e.Name()) == nil || stack.kept(e.Name())
+		}
+		if !e.IsDir() && validateFilenameFor(stack, e.Name()) == nil && ours {
 			if keepLinks && e.Type()&os.ModeSymlink != 0 {
 				files = append(files, e.Name())
 				continue
@@ -414,21 +440,20 @@ func (s *FSStore) files(id StackID, strict, keepLinks bool, notes *[]string) ([]
 	// Files the stack keeps below the top level are listed by the path it keeps
 	// them under. One that cannot be opened is an error when the list is for a
 	// deploy, and is left out of the editor's own list.
-	if stack.Git == nil {
-		for _, kept := range stack.SourceFiles {
-			if !strings.Contains(kept, "/") {
-				continue
-			}
-			f, err := openKeptFile(fd, kept, unix.O_RDONLY)
-			if err != nil {
-				if strict {
-					return nil, fmt.Errorf("%s is recorded as a file of this stack but cannot be read", kept)
-				}
-				continue
-			}
-			f.Close()
-			files = append(files, kept)
+	for _, kept := range stack.SourceFiles {
+		if !strings.Contains(kept, "/") {
+			continue
 		}
+		f, err := openKeptFile(fd, kept, unix.O_RDONLY)
+		if err != nil {
+			// A Git stack's may be gone with what was pulled.
+			if strict && !(stack.Git != nil && errors.Is(err, unix.ENOENT)) {
+				return nil, fmt.Errorf("%s is recorded as a file of this stack but cannot be read", kept)
+			}
+			continue
+		}
+		f.Close()
+		files = append(files, kept)
 	}
 	// A file the stack keeps that is gone, or that something replaced with a
 	// folder (an engine makes a missing bind source one), is not left out of what
@@ -585,19 +610,26 @@ func (s *FSStore) ReadGitFile(id StackID, filename string) ([]byte, error) {
 // WriteFile creates or overwrites a .pkl file within a stack, or a text file a
 // workspace stack binds.
 func (s *FSStore) WriteFile(id StackID, filename, content string) error {
-	return s.writeFile(id, filename, []byte(content), false)
+	return s.writeFile(id, filename, []byte(content), false, false)
+}
+
+// WriteTrackedFile is WriteFile for a file the caller knows Git tracks in a Git
+// stack's folder. WriteFile writes no other plain file there that exists and
+// that the editor did not make.
+func (s *FSStore) WriteTrackedFile(id StackID, filename, content string) error {
+	return s.writeFile(id, filename, []byte(content), false, true)
 }
 
 // WriteFileBytes is WriteFile for a plain file of a workspace stack that may
 // hold any bytes, such as a certificate or a keystore. Pkl is always text.
 func (s *FSStore) WriteFileBytes(id StackID, filename string, data []byte) error {
-	return s.writeFile(id, filename, data, true)
+	return s.writeFile(id, filename, data, true, false)
 }
 
 // IsBinary reports whether data is not text: not valid UTF-8, or holding a NUL.
 func IsBinary(data []byte) bool { return !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 }
 
-func (s *FSStore) writeFile(id StackID, filename string, content []byte, binary bool) (resultErr error) {
+func (s *FSStore) writeFile(id StackID, filename string, content []byte, binary, tracked bool) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ValidateStackID(id); err != nil {
@@ -646,11 +678,18 @@ func (s *FSStore) writeFile(id StackID, filename string, content []byte, binary 
 	// A Git stack records the files the editor made, the only untracked ones
 	// Commit and push takes.
 	if stack.Git != nil {
-		f, err := openWorkspaceFile(fd, filename, unix.O_RDONLY)
-		if errors.Is(err, unix.ENOENT) {
+		current, err := readGitFile(fd, filename)
+		switch {
+		case errors.Is(err, unix.ENOENT):
+			recordFirst = !stack.kept(filename)
 			stack.keep(filename)
-		} else if err == nil {
-			f.Close()
+		case validateFilename(filename) == nil: // a top-level Pkl file
+		case err != nil:
+			return fmt.Errorf("%s cannot be written", filename)
+		case !tracked && !stack.kept(filename):
+			return fmt.Errorf("%s already exists in this stack's folder and is not one of its files; Brine leaves it alone", filename)
+		case IsBinary(current) || IsBinary(content):
+			return fmt.Errorf("%s is not text", filename)
 		}
 	}
 	stack.UpdatedAt = time.Now()
@@ -684,7 +723,17 @@ func (s *FSStore) writeFile(id StackID, filename string, content []byte, binary 
 }
 
 // DeleteFile removes a .pkl file from a stack. Returns an error if it is the entrypoint or read-only.
-func (s *FSStore) DeleteFile(id StackID, filename string) (resultErr error) {
+func (s *FSStore) DeleteFile(id StackID, filename string) error {
+	return s.deleteFile(id, filename, false)
+}
+
+// DeleteTrackedFile is DeleteFile for a file the caller knows Git tracks in a
+// Git stack's folder.
+func (s *FSStore) DeleteTrackedFile(id StackID, filename string) error {
+	return s.deleteFile(id, filename, true)
+}
+
+func (s *FSStore) deleteFile(id StackID, filename string, tracked bool) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ValidateStackID(id); err != nil {
@@ -709,6 +758,9 @@ func (s *FSStore) DeleteFile(id StackID, filename string) (resultErr error) {
 	}
 	defer unix.Close(fd)
 	if stack.Git == nil && !isPklName(filename) && !stack.kept(filename) {
+		return errNotKept(filename)
+	}
+	if stack.Git != nil && !tracked && validateFilename(filename) != nil && !stack.kept(filename) {
 		return errNotKept(filename)
 	}
 	// A kept file that is already gone can still be forgotten.
@@ -1056,4 +1108,60 @@ func (s *FSStore) SwitchToGit(id StackID, src *GitSource, entrypoint string) err
 	stack.PklPath = filepath.Join(s.filesDir(id, src), entrypoint)
 	stack.UpdatedAt = time.Now()
 	return s.writeMeta(stack)
+}
+
+// readGitFile reads a file of a Git stack's folder, at any depth, never through
+// a link.
+func readGitFile(fd int, filename string) ([]byte, error) {
+	if strings.Contains(filename, "/") {
+		return readKeptFile(fd, filename)
+	}
+	return readWorkspaceFile(fd, filename)
+}
+
+// ShownGitFiles returns, of names, the files of a Git stack's folder that can be
+// shown: plain files that no link leads to. It stops at as many files and bytes
+// as a workspace stack keeps, and more then says so.
+func (s *FSStore) ShownGitFiles(id StackID, names []string) (shown []string, more bool, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := ValidateStackID(id); err != nil {
+		return nil, false, err
+	}
+	stack, err := s.readMeta(id)
+	if err != nil || stack.Git == nil {
+		return nil, false, errors.New("stack not found")
+	}
+	fd, err := s.workspaceFD(id, stack.Git)
+	if err != nil {
+		return nil, false, errors.New("unsafe workspace")
+	}
+	defer unix.Close(fd)
+	total := int64(0)
+	for _, name := range names {
+		if ValidateGitFile(name) != nil {
+			continue
+		}
+		var f *os.File
+		if strings.Contains(name, "/") {
+			f, err = openKeptFile(fd, name, unix.O_RDONLY)
+		} else {
+			f, err = openWorkspaceFile(fd, name, unix.O_RDONLY)
+		}
+		if err != nil {
+			continue
+		}
+		info, err := f.Stat()
+		f.Close()
+		if err != nil {
+			continue
+		}
+		if len(shown) == maxSourceFiles || total+info.Size() > maxSourceSize {
+			more = true
+			continue
+		}
+		total += info.Size()
+		shown = append(shown, name)
+	}
+	return shown, more, nil
 }

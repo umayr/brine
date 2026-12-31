@@ -14582,9 +14582,12 @@ func (x *FinishMoveResponse) GetAnswer() *MoveAnswer {
 }
 
 type CancelMoveRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Stack         string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
-	MoveId        string                 `protobuf:"bytes,2,opt,name=move_id,json=moveId,proto3" json:"move_id,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Stack  string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
+	MoveId string                 `protobuf:"bytes,2,opt,name=move_id,json=moveId,proto3" json:"move_id,omitempty"`
+	// On the old host: the stack that starts there next is another one of the
+	// same name. The containers kept of the one that moved stay, unlisted.
+	AnotherStack  bool `protobuf:"varint,3,opt,name=another_stack,json=anotherStack,proto3" json:"another_stack,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14631,6 +14634,13 @@ func (x *CancelMoveRequest) GetMoveId() string {
 		return x.MoveId
 	}
 	return ""
+}
+
+func (x *CancelMoveRequest) GetAnotherStack() bool {
+	if x != nil {
+		return x.AnotherStack
+	}
+	return false
 }
 
 type CancelMoveResponse struct {
@@ -16551,10 +16561,11 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x17\n" +
 	"\amove_id\x18\x02 \x01(\tR\x06moveId\"H\n" +
 	"\x12FinishMoveResponse\x122\n" +
-	"\x06answer\x18\x01 \x01(\v2\x1a.brine.agent.v1.MoveAnswerR\x06answer\"B\n" +
+	"\x06answer\x18\x01 \x01(\v2\x1a.brine.agent.v1.MoveAnswerR\x06answer\"g\n" +
 	"\x11CancelMoveRequest\x12\x14\n" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x17\n" +
-	"\amove_id\x18\x02 \x01(\tR\x06moveId\"H\n" +
+	"\amove_id\x18\x02 \x01(\tR\x06moveId\x12#\n" +
+	"\ranother_stack\x18\x03 \x01(\bR\fanotherStack\"H\n" +
 	"\x12CancelMoveResponse\x122\n" +
 	"\x06answer\x18\x01 \x01(\v2\x1a.brine.agent.v1.MoveAnswerR\x06answer\"\x98\x01\n" +
 	"\tFilePlace\x12\x12\n" +
