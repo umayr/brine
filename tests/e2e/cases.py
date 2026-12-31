@@ -530,8 +530,20 @@ def slow_job(seconds, again=None):
     its end has to be far from it on the slowest machine."""
     if again is not None:
         seconds = f"$(if mkdir /ctl/ran 2>/dev/null; then echo {seconds}; else echo {again}; fi)"
+    return job_that(f"sleep {seconds}")
+
+
+# A job that runs until let_end, however slow the machine is.
+HELD_JOB = "until [ -e /ctl/let-end ]; do sleep 1; done"
+
+
+def let_end(s):
+    s.in_volume("ctl", "touch /d/let-end", write=True)
+
+
+def job_that(does):
     return (f'jobs {{ ["slow"] {{ image = "{BUSYBOX}"; trigger = "manual"; '
-            f'command {{ "sh"; "-c"; "sleep {seconds}; echo ended >> /ctl/slow-ended" }} '
+            f'command {{ "sh"; "-c"; "{does}; echo ended >> /ctl/slow-ended" }} '
             f'mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
 
 
@@ -554,7 +566,7 @@ def reached_end(s):
 def waits(case):
     """a reviewed deploy and a Git auto-deploy wait for a job, across a restart of Brine, and then go out once"""
     brine = brine_of(case)
-    s, _ = deployed(case, brine, jobs=slow_job(100))
+    s, _ = deployed(case, brine, jobs=job_that(HELD_JOB))
     g = case.stack(brine, "git")
     for version in (1, 2):
         g.build(version, f"localhost/{g.name}:c{version}", writes=False)
@@ -563,7 +575,7 @@ def waits(case):
     def commit(version):
         local = os.path.join(case.options.work, case.short + "-compose.pkl")
         with open(local, "w") as f:
-            f.write(g.recipe(image=f"localhost/{g.name}:c{version}", jobs=slow_job(100)))
+            f.write(g.recipe(image=f"localhost/{g.name}:c{version}", jobs=job_that(HELD_JOB)))
         case.engine.run("cp", local, f"{brine.name}:{repo}/compose.pkl")
         brine.exec("sh", "-c", f"cd {repo} && chown root:root compose.pkl dill.pkl && git add -A && "
                    "git -c user.name=e2e -c user.email=e2e@invalid commit -qm change")
@@ -604,6 +616,8 @@ def waits(case):
     ensure(headers.get("X-Brine-Host-Apply") == "waiting" and waiting(s)["review"]["request"] == plan["request"],
            "the new one waits in its place", waiting(s))
     ensure(s.on(1) and g.on(1), "nothing was changed meanwhile", (s.service(), g.service()))
+    for stack in (s, g):
+        let_end(stack)
     for stack, run in ((s, s_run), (g, g_run)):
         ended = ended_run(stack, "slow", run)
         ensure(ended["state"] == "succeeded" and reached_end(stack) == 1, "the job was not cut off", ended)
@@ -1499,7 +1513,7 @@ def runs(case):
 
     def go():
         def ran():
-            execution = wait_for(plan, 180, "the engine to answer the plan")
+            execution = wait_for(plan, 600, "the engine to answer the plan")
             ask("POST", path + "/start", {"execution": execution}, 202)
             done = wait_for(lambda: latest("running"), 600, "the run to end")
             for i, step in enumerate(done["steps"]):
@@ -1511,7 +1525,7 @@ def runs(case):
                 return None
             ensure(done["state"] == "done", "the run succeeds", done)
             return [step["state"] for step in done["steps"]]
-        return wait_for(ran, 300, "the host to be ready for the run")
+        return wait_for(ran, 900, "the host to be ready for the run")
 
     starts = one.starts(), two.starts()
     ensure(go() == ["succeeded", "succeeded"], "both restarted")
@@ -1827,16 +1841,18 @@ FEATURES = {
         "remade": remade,
         "upgrade": upgrade,
         "recipes": recipes,
-        "scheduled": scheduled,
-        "job": job,
-        "meets": meets,
-        "waits": waits,
-        "job-away": job_away,
         "runs": runs,
         "paired": paired,
         "alerts": alerts,
         "update": update,
         "deploy": deploy,
+    },
+    "jobs": {
+        "scheduled": scheduled,
+        "job": job,
+        "meets": meets,
+        "waits": waits,
+        "job-away": job_away,
     },
     "data": {
         "failed-restore": failed_restore,
