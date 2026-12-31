@@ -237,8 +237,27 @@ func whereIs(ctx context.Context, engine orchestrator.Engine, id, name string) s
 	return "it is " + as + ", " + state
 }
 
+// movedAway says that the stack is marked here as moved to another host. The
+// containers kept of it are not those of a stack that is yet to start here under
+// its name.
+func (h *Host) movedAway(ctx context.Context, engine orchestrator.Engine, engineID, stack string) (bool, error) {
+	record, err := h.readMove(engineID, stack)
+	if err != nil {
+		return false, err
+	}
+	if record.blocks() {
+		return record.Role == MoveSource, nil
+	}
+	mark, err := orchestrator.ReadMoveMark(ctx, engine, stack)
+	if err != nil {
+		return false, &Error{Reason: ReasonEngineError, Detail: detail(err.Error(), nil)}
+	}
+	return mark != nil && mark.Role == string(MoveSource), nil
+}
+
 // KeptContainers lists the containers that take-overs of the stack left
-// stopped and are still there.
+// stopped and are still there. While the stack is marked as moved to another
+// host, there are none.
 func (h *Host) KeptContainers(ctx context.Context, stack string) ([]KeptContainer, error) {
 	engine, err := h.connect(ctx)
 	if err != nil {
@@ -247,6 +266,9 @@ func (h *Host) KeptContainers(ctx context.Context, stack string) ([]KeptContaine
 	defer engine.Close()
 	engineID, err := h.identify(ctx, engine)
 	if err != nil {
+		return nil, err
+	}
+	if away, err := h.movedAway(ctx, engine, engineID, stack); away || err != nil {
 		return nil, err
 	}
 	kept, err := takeover.ListKept(ctx, engine, h.stateDir, engineID, stack)
@@ -280,6 +302,9 @@ func (h *Host) RemoveKept(ctx context.Context, stack string, ids []string) ([]st
 		return nil, &Error{Reason: ReasonStackBusy}
 	}
 	defer lock.Release()
+	if away, err := h.movedAway(ctx, engine, engineID, stack); away || err != nil {
+		return nil, err
+	}
 	removed, err := takeover.RemoveKept(ctx, engine, h.stateDir, engineID, stack, ids)
 	if err != nil {
 		return removed, keptError(err)

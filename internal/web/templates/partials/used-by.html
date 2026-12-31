@@ -1,0 +1,1 @@
+{{range .}}<p data-used-file="{{.File}}" hidden>Used by {{range $i, $by := .By}}{{if $i}}, {{end}}{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}<b>{{.Name}}</b>{{end}}{{end}}</p>{{end}}

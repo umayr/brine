@@ -1,6 +1,7 @@
 package web
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/textdiff"
@@ -92,5 +93,16 @@ func TestDraftLinesLoseNothing(t *testing.T) {
 				t.Errorf("%s: %q is added and not shown", name, line)
 			}
 		}
+	}
+}
+
+// The counts beside a file's name are of compared lines, and none where the two
+// texts were not compared.
+func TestDraftFilesCountTheirLines(t *testing.T) {
+	t.Parallel()
+	big := func(word string) string { return strings.Repeat(word+"\n", 3000) }
+	files := draftFiles(map[string]string{"a": "one\ntwo\n", "b": big("old")}, map[string]string{"a": "one\n2\n3\n", "b": big("new")})
+	if files[0].Added != 2 || files[0].Removed != 1 || files[1].Added+files[1].Removed != 0 {
+		t.Fatalf("%+v %d %d", files[0], files[1].Added, files[1].Removed)
 	}
 }

@@ -176,7 +176,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		// The deployment goes on with the engine that was looked at.
 		deployOpen = func(context.Context, *config.DillConfig) (orchestrator.Engine, error) { return engine, nil }
 	}
-	err = core.Deploy(ctx, cfg, core.DeployOptions{
+	err = core.Deploy(held.recordedJobs(ctx, resolveStackNameWithOptions(cfg, opts)), cfg, core.DeployOptions{
 		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: deployOpen,
 		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun,
 		Selection:   core.Selection{Services: names, NoDeps: noDeps, NoPrune: opts.NoPrune},

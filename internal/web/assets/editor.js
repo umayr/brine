@@ -1,7 +1,7 @@
 import { Compartment, EditorState } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
-import { bracketMatching, foldGutter, foldKeymap, indentUnit } from '@codemirror/language';
+import { bracketMatching, foldGutter, foldKeymap, indentUnit, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import {
   EditorView,
@@ -18,7 +18,9 @@ import {
   rectangularSelection,
   tooltips,
 } from '@codemirror/view';
-import { pkl } from './editor/language.js';
+import { colours, pkl } from './editor/language.js';
+import { formatOf, tooLarge } from './editor/formats.js';
+import { MODES } from './editor/modes.js';
 import { isMac, suggestions, suggestKey } from './editor/complete.js';
 import { button, element } from './editor/dom.js';
 import { fileOf, fragment } from './editor/state.js';
@@ -116,6 +118,12 @@ function tooltipSpace(view) {
   return { top: 0, left: Math.max(0, left), right: Math.min(innerWidth, right), bottom: bar ? bar.getBoundingClientRect().top : innerHeight };
 }
 
+// A file that is not Pkl is coloured by what its name says it is.
+function plainLanguage(file = '', text) {
+  const mode = MODES[formatOf(file)];
+  return mode && !tooLarge(text) ? [StreamLanguage.define(mode), syntaxHighlighting(colours)] : [];
+}
+
 export function createBrinePklEditor(textarea, options = {}) {
   const snippets = options.snippets || [];
   const colorTheme = new Compartment();
@@ -203,7 +211,7 @@ export function createBrinePklEditor(textarea, options = {}) {
           ...historyKeymap,
           ...foldKeymap,
         ]),
-        options.plain ? [] : pkl(),
+        options.plain ? plainLanguage(options.file, textarea.value) : pkl(),
         colorTheme.of(EditorView.theme({}, { dark: document.documentElement.dataset.theme === 'dark' })),
         ViewPlugin.fromClass(class {
           constructor(view) {

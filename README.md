@@ -103,7 +103,7 @@ docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
-  ghcr.io/umayr/brine:v0.49.0 --bind 0.0.0.0 --data-dir /var/lib/brine
+  ghcr.io/umayr/brine:v0.50.0 --bind 0.0.0.0 --data-dir /var/lib/brine
 docker logs brine   # the password and API token, shown once
 ```
 

@@ -156,11 +156,14 @@ type view struct {
 	services  map[string]*config.Service
 	wants     map[string][]want
 	stores    map[string]store // of volumes, by engine name
+	// unread are the volumes whose read failed: where they keep their data is
+	// not known.
+	unread map[string]bool
 }
 
 // Reading a volume asks its driver, which can be down or slow. One that is not
-// read in time is known by its name only: it is no reason to plan nothing on the
-// host.
+// read, or not in time, is known by its name only, and said to be: it is no
+// reason to plan nothing on the host.
 const (
 	volumeRead  = 5 * time.Second
 	volumeReads = 20 * time.Second // all of them
@@ -176,7 +179,8 @@ func (s Scope) look(ctx context.Context, engine orchestrator.Engine, holding boo
 	if !slices.ContainsFunc(all, func(c orchestrator.HostContainer) bool { return !ofDill(c) }) {
 		return nil, nil
 	}
-	v := &view{Scope: s, all: all, services: s.selected(), wants: map[string][]want{}, stores: map[string]store{}}
+	v := &view{Scope: s, all: all, services: s.selected(), wants: map[string][]want{}, stores: map[string]store{},
+		unread: map[string]bool{}}
 	if holding && len(v.created()) == 0 {
 		return nil, nil
 	}
@@ -230,6 +234,9 @@ func (v *view) inspect(ctx context.Context, engine orchestrator.Engine, name str
 	options, mountpoint := declared, ""
 	if err == nil && info != nil {
 		options, mountpoint = info.Options, info.Mountpoint
+	}
+	if err != nil {
+		v.unread[name] = true
 	}
 	out := store{volume: name}
 	if device := options["device"]; path.IsAbs(device) && strings.Contains(options["o"], "bind") {
@@ -478,17 +485,25 @@ type Writer struct {
 	// For is the recipe's service, and Volume or Folder what both write.
 	For, Volume, Folder string
 	Running             bool
+	// Unread is a volume whose read failed, so that whether a container writes
+	// the data is not known. Without a Name it is the service's own, and no
+	// container is named. With one it is that container's, and Folder is what
+	// the service writes, which it may be.
+	Unread string
 }
 
 // Writers lists those that run, or that the engine starts again: any writer of
 // a named volume of a service's, and of its folders one of the same image, or
-// one that writes nothing but the service's data.
+// one that writes nothing but the service's data. Where the read of a volume
+// failed, so that there may be another, that is listed too, with
+// [Writer.Unread].
 func Writers(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Writer, error) {
 	v, err := s.look(ctx, engine, false)
 	if err != nil || v == nil {
 		return nil, err
 	}
-	var out []Writer
+	out := v.unreadWanted()
+	said := map[[2]string]bool{} // services and unread volumes beside them
 	for _, c := range v.all {
 		if ofDill(c) || !starts(c) {
 			continue
@@ -514,9 +529,50 @@ func Writers(ctx context.Context, engine orchestrator.Engine, s Scope) ([]Writer
 				}
 				out = append(out, item)
 			}
+			if item, ok := v.unreadBeside(c, service); ok && !said[[2]string{service, item.Unread}] {
+				said[[2]string{service, item.Unread}] = true
+				out = append(out, item)
+			}
 		}
 	}
 	return out, nil
+}
+
+// unreadWanted are the volumes of the services' own whose read failed: another
+// container may write where they keep their data.
+func (v *view) unreadWanted() (out []Writer) {
+	for _, service := range slices.Sorted(maps.Keys(v.services)) {
+		for _, w := range v.wants[service] {
+			if v.unread[w.volume] {
+				out = append(out, Writer{For: service, Volume: w.volume, Unread: w.volume})
+			}
+		}
+	}
+	return out
+}
+
+// unreadBeside is a volume a container writes whose read failed, and which may
+// be a folder of the host that the service writes.
+func (v *view) unreadBeside(c orchestrator.HostContainer, service string) (Writer, bool) {
+	for _, m := range c.Mounts {
+		if m.Type != "volume" || !writes(m) || !v.unread[m.Source] {
+			continue
+		}
+		for _, w := range v.wants[service] {
+			if !w.nests || w.system || w.volume == m.Source {
+				continue
+			}
+			out := Writer{ID: c.ID, Name: c.Name, Project: c.Labels[projectLabel], Unit: orchestrator.SystemdUnit(c.Labels),
+				For: service, Running: c.Running, Unread: m.Source}
+			if w.volume != "" {
+				out.Volume = w.volume
+			} else {
+				out.Folder = w.mount.Source
+			}
+			return out, true
+		}
+	}
+	return Writer{}, false
 }
 
 // runsBrine reports the container this program runs in, and any of Brine's.
@@ -585,6 +641,9 @@ func (v *view) refusal(c orchestrator.HostContainer, service string, held map[st
 		case there:
 		case elsewhere:
 			return fmt.Sprintf("it writes %s at %s, which service %s mounts at another path: stop it, or mount it at %s", what, had.Target, service, had.Target)
+		case v.unreadHere(had, service) != "":
+			return fmt.Sprintf("volume %s cannot be read, so whether its data in %s would be in the new container is not known: see to the volume's driver, then plan again",
+				v.unreadHere(had, service), what)
 		default:
 			return fmt.Sprintf("its data in %s would not be in the new container: mount that %s at %s in service %s of the recipe",
 				what, kindWord(had), had.Target, service)
@@ -597,6 +656,21 @@ func (v *view) refusal(c orchestrator.HostContainer, service string, held map[st
 			if jobs := config.MatchedJobs(created[name].Hooks, phase, "create"); len(jobs) > 0 {
 				return "service " + name + " runs job " + jobs[0] + ", whose effects would stay if the take-over failed"
 			}
+		}
+	}
+	return ""
+}
+
+// unreadHere is the volume whose failed read keeps it from being told whether
+// the service writes what a container's mount does, or "". Only a folder can be
+// behind another name.
+func (v *view) unreadHere(had config.VolumeMount, service string) string {
+	for _, w := range v.wants[service] {
+		switch {
+		case had.Type == "volume" && v.unread[had.Source] && w.nests:
+			return had.Source
+		case v.unread[w.volume] && had.Type == "bind":
+			return w.volume
 		}
 	}
 	return ""

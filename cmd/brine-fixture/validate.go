@@ -16,6 +16,10 @@ import (
 const fakePkl = `#!/bin/sh
 for last; do :; done
 if [ "$1" = format ]; then cat; exit 0; fi
+if [ "$1" = analyze ]; then
+	folder=${last%/*}
+	printf "$(cat "$0.imports-${folder##*/}")" "$folder"; exit 0
+fi
 case "$last" in
 */compose.pkl)
 	folder=${last%/compose.pkl}

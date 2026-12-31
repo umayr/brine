@@ -396,6 +396,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	// Records that cannot be read leave the IDs without their tags.
 	records, _ := h.Deploys.Records(rec.StackID)
 	d.planDiff = *h.deploys.planDiff(rec, plan, deploys.ImageRefs(records))
+	h.addPlanFiles(ctx, d, rec)
 	for _, c := range plan.GetChanges() {
 		// A deploy keeps, or with "Also remove" removes, only the containers of
 		// services that left the recipe.

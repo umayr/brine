@@ -25,6 +25,9 @@ type draftFile struct {
 	// Unshown is why Lines are not all there is. The draft cannot be accepted.
 	Unshown string
 	Hidden  bool // the new text holds characters that do not show
+	// Added and Removed count the changed lines, and are nothing where the two
+	// texts were not compared.
+	Added, Removed int
 }
 
 // How is what becomes of the file, in a word.
@@ -40,7 +43,7 @@ func (f draftFile) How() string {
 
 const (
 	// draftTable bounds the comparison of one file: lines before times after.
-	draftTable = 4 << 20
+	draftTable = textdiff.Table
 	// draftContext is how many unchanged lines stand beside a changed one.
 	draftContext = 3
 	// maxReviewLines and maxReviewBytes bound what one page shows. A browser
@@ -68,6 +71,13 @@ func draftFiles(before, after map[string]string) (out []draftFile) {
 		for _, l := range f.Lines {
 			lines++
 			size += len(l.Text)
+			switch {
+			case f.Whole || f.Unshown != "":
+			case l.Kind == "add":
+				f.Added++
+			case l.Kind == "remove":
+				f.Removed++
+			}
 		}
 		if lines > maxReviewLines || size > maxReviewBytes {
 			f.Lines, f.Unshown = nil, "There is too much text to show on one page. It has to be split."

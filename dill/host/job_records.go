@@ -72,7 +72,11 @@ type jobNotes struct {
 }
 
 func (h *Host) readJobs(engineID, stack string) (*jobFile, error) {
-	data, err := h.state.ReadJobs(engineID, stack)
+	return readJobFile(h.state.ReadJobs, engineID, stack)
+}
+
+func readJobFile(read func(engineID, stack string) ([]byte, error), engineID, stack string) (*jobFile, error) {
+	data, err := read(engineID, stack)
 	if err != nil {
 		return nil, journalError(err)
 	}

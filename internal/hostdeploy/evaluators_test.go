@@ -75,6 +75,7 @@ var evaluators = map[string]string{
 	"web.repositoryPages.draftCopy":  unevaluated + "; it holds the stack's pending change too, which a person typed",
 	"web.editorPages.stackLiveCheck": unevaluated,
 	"web.Handler.recipeJobs":         unevaluated,
+	"web.stackPages.fileUses":        "evaluates nothing: Runner.Copy refuses it, and the Compose tab leaves the line out",
 	"deploys.Service.checkSource":    "evaluates nothing; Service.upload refuses it if an agent writes just then",
 
 	// Secret files, which a stack needs before a person can plan it.
@@ -116,6 +117,7 @@ var evaluators = map[string]string{
 	"dill.Runner.validate":                 "goes through Runner.Copy",
 	"dill.Copy.Validate":                   "evaluates a copy that Runner.Copy gave",
 	"dill.Copy.CheckLive":                  "evaluates a copy that Runner.Copy gave",
+	"dill.Copy.Uses":                       "evaluates a copy that Runner.Copy gave",
 	"dill.Copy.evaluate":                   "evaluates a copy that Runner.Copy gave, or confined",
 	"dill.Runner.ConfinedSecrets":          confined,
 	"dill.Runner.Shared":                   "lists what it imports and evaluates nothing",

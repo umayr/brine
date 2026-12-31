@@ -59,6 +59,8 @@ func offeredVariables(files map[string]string, set func(name string) bool) []off
 }
 
 type stackVariablesData struct {
+	// Read says that the rest was read. A page leaves that to the tab.
+	Read        bool
 	Rows        []stackVariableRow
 	Offered     []offeredVariable
 	Unavailable bool
@@ -66,7 +68,7 @@ type stackVariablesData struct {
 }
 
 func (h *secretPages) stackVariables(ctx context.Context, id store.StackID, message string) stackVariablesData {
-	data := stackVariablesData{Error: message}
+	data := stackVariablesData{Read: true, Error: message}
 	shared, local, err := h.Agent.Dill().Variables.Snapshot(id)
 	if err != nil {
 		data.Unavailable = true
@@ -102,6 +104,17 @@ func (h *secretPages) stackVariables(ctx context.Context, id store.StackID, mess
 		return data.Rows[i].Name < data.Rows[j].Name
 	})
 	return data
+}
+
+// stackVariablesTab is what the Variables tab of a stack's page reads when it is
+// opened. It is the owner's, as the tab is.
+func (h *secretPages) stackVariablesTab(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	stack, err := h.stackNamed(r)
+	if !stackFound(w, err) {
+		return
+	}
+	h.render(w, "stack-variables", &stackDetailData{pageData: h.head(r, "stacks"), Ref: h.at(stack), Stack: stack, Variables: h.stackVariables(r.Context(), stack.ID, "")})
 }
 
 func (h *secretPages) variablesPage(w http.ResponseWriter, r *http.Request) {

@@ -86,9 +86,11 @@ func (s *Service) markOn(ctx context.Context, id string, in *agentapi.MarkMoveRe
 }
 
 // unmark ends a move's mark on a host. One that has none of it is as asked.
-func (s *Service) unmark(ctx context.Context, id, stack, move string) error {
+// another says that the stack which starts there next is not the one that the
+// move was of.
+func (s *Service) unmark(ctx context.Context, id, stack, move string, another bool) error {
 	err := s.ask(ctx, id, move, host.MoveCancelled, func(ctx context.Context, c agentapi.HostServiceClient) (answered, error) {
-		return c.CancelMove(ctx, &agentapi.CancelMoveRequest{Stack: stack, MoveId: move})
+		return c.CancelMove(ctx, &agentapi.CancelMoveRequest{Stack: stack, MoveId: move, AnotherStack: another})
 	})
 	var refused *hostdeploy.Refused
 	if errors.As(err, &refused) && refused.Refusal.GetReason() == "not_found" {

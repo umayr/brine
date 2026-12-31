@@ -96,6 +96,14 @@ func TestInstanceLockIsReleasedWhenItsHolderDies(t *testing.T) {
 	f.Close()
 }
 
+// buildBrine has no limit of its own: with nothing cached a build takes minutes.
+func buildBrine(t *testing.T, binary string) {
+	t.Helper()
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
+}
+
 // brine itself refuses before it reads or changes anything in the folder.
 func TestBrineRefusesADataFolderInUse(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
@@ -105,11 +113,9 @@ func TestBrineRefusesADataFolderInUse(t *testing.T) {
 	}
 	defer held.Close()
 	binary := filepath.Join(t.TempDir(), "brine")
+	buildBrine(t, binary)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
-	}
 	out, err := exec.CommandContext(ctx, binary, "--data-dir", dir, "--port", "0").CombinedOutput()
 	want := "the data folder is in use by another Brine (pid " + strconv.Itoa(os.Getpid()) + ")"
 	if err == nil || !strings.Contains(string(out), want) {

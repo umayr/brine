@@ -40,6 +40,7 @@ test.beforeAll(async ({ browser }) => {
   fs.mkdirSync(path.join(work, 'web'));
   fs.writeFileSync(path.join(work, 'web/compose.pkl'), recipe);
   fs.writeFileSync(path.join(work, 'web/ports.pkl'), 'http = 80\n');
+  fs.writeFileSync(path.join(work, 'web/prometheus.yml'), 'scrape_interval: 15s\n');
   git(work, 'add', '-A');
   git(work, 'commit', '-qm', 'first');
   execFileSync('git', ['clone', '-q', '--bare', work, bare]);
@@ -196,4 +197,39 @@ test('a change is discarded', async () => {
   await page.locator('#confirm-modal').getByRole('button', { name: 'Discard change' }).press('Enter');
   await page.waitForURL(base + stackPath('web'));
   await expect(page.locator('#stack-change')).toHaveCount(0);
+});
+
+test('plain files are edited, added, reviewed and pushed', async () => {
+  await page.goto(base + `${stackPath('web')}/edit`);
+  await page.locator('a.nf-tab[href$="file=prometheus.yml"]').press('Enter');
+  await page.waitForURL('**/edit?file=prometheus.yml');
+  await expect(page.locator('#validate-btn, #fmt-btn, [data-blocks-button]')).toHaveCount(0);
+  // Coloured by its name: the classes are CodeMirror's own.
+  await expect(page.locator('.cm-line span[class^="ͼ"]').first()).toBeVisible();
+  await fits('plain-edit');
+  await type('evaluation_interval: 30s\n');
+  await page.goto(base + `${stackPath('web')}/edit`);
+  await page.locator('[data-dialog-open="new-file-modal"]').press('Enter');
+  await page.locator('#new-file-name').fill('rules/disk.yml');
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/edit?file=rules%2Fdisk.yml');
+  await type('disk: 90');
+  await page.locator('[data-stack-tab="Compose"]').click();
+  await expect(page.locator('.pk-tab[data-file="rules/disk.yml"]')).toBeVisible();
+  await fits('plain-compose');
+  // On a phone the files have a row of their own, so more than the first is seen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const second = await page.locator('#stack-source .pk-tab').nth(1).boundingBox();
+  expect(second.x + 40).toBeLessThan(390);
+  expect((await page.locator('#compose-validate').boundingBox()).y).toBeGreaterThanOrEqual(second.y + second.height);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('[data-stack-tab="Overview"]').click();
+  await page.locator('#stack-change a[href$="/change"]').press('Enter');
+  await page.waitForURL(`**${stackPath('web')}/change`);
+  await fits('plain-review');
+  await page.locator('#change-push button[type="submit"]').press('Enter');
+  await page.waitForURL(base + stackPath('web'));
+  await expect(page.locator('#stack-change')).toHaveCount(0);
+  expect(git(bare, 'show', 'main:web/prometheus.yml')).toBe('scrape_interval: 15s\nevaluation_interval: 30s');
+  expect(git(bare, 'show', 'main:web/rules/disk.yml')).toBe('disk: 90');
 });
