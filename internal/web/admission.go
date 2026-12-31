@@ -13,6 +13,10 @@ import (
 // Admission is cancellable; only admitted operations may detach execution.
 func (h *Handler) admitStack(w http.ResponseWriter, r *http.Request, id store.StackID) (func(), bool) {
 	unlock, err := h.lockStack(r.Context(), id)
+	if err == nil && !h.stillEdits(w, r, id) {
+		unlock()
+		return nil, false
+	}
 	return admitted(w, unlock, err)
 }
 

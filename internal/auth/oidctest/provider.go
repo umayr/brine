@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -24,10 +23,19 @@ const (
 	ClientSecret = "synthetic-client-secret-0123456789"
 )
 
+// T is what the provider needs of a test, which the UI fixture gives it too.
+type T interface {
+	Helper()
+	Error(args ...any)
+	Fatal(args ...any)
+	Fatalf(format string, args ...any)
+	Cleanup(func())
+}
+
 // Provider is an OpenID Connect provider in a test. Its knobs each make
 // one thing wrong.
 type Provider struct {
-	t      *testing.T
+	t      T
 	server *httptest.Server
 	// URL is its issuer.
 	URL string
@@ -46,6 +54,9 @@ type Provider struct {
 	Sign      func(payload []byte) string
 	KeysDown  bool
 	TokenBody func(w http.ResponseWriter, r *http.Request) bool
+	// SignIn lets a browser sign in at /authorize, which is not there without
+	// it. It is called with Mu held, and may set Claims and UserInfo.
+	SignIn func(r *http.Request)
 	// Secrets is everything issued, none of which may reach a log.
 	Secrets []string
 }
@@ -55,7 +66,7 @@ func (p *Provider) Close() { p.server.Close() }
 
 // New starts a provider that knows one client and one person, alice, in the
 // group "owners".
-func New(t *testing.T) *Provider {
+func New(t T) *Provider {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -144,6 +155,13 @@ func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
 		access := "synthetic-access-token-" + r.PostForm.Get("code")
 		p.Secrets = append(p.Secrets, access, idToken, r.PostForm.Get("code_verifier"))
 		send(map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": 3600, "id_token": idToken})
+	case "/authorize":
+		if p.SignIn == nil {
+			http.NotFound(w, r)
+			return
+		}
+		p.SignIn(r)
+		http.Redirect(w, r, r.URL.Query().Get("redirect_uri")+"?"+p.codeLocked(r.URL.Query()).Encode(), http.StatusSeeOther)
 	default:
 		http.NotFound(w, r)
 	}
@@ -159,9 +177,14 @@ func (p *Provider) Authorize(location string) url.Values {
 	}
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
+	return p.codeLocked(u.Query())
+}
+
+func (p *Provider) codeLocked(asked url.Values) url.Values {
+	state := asked.Get("state")
 	p.n++
-	code := "synthetic-code-" + string(rune('a'+p.n%26)) + "-" + u.Query().Get("state")[:8]
-	p.Codes[code] = u.Query()
+	code := "synthetic-code-" + string(rune('a'+p.n%26)) + "-" + state[:min(8, len(state))]
+	p.Codes[code] = asked
 	p.Secrets = append(p.Secrets, code)
-	return url.Values{"code": {code}, "state": {u.Query().Get("state")}}
+	return url.Values{"code": {code}, "state": {state}}
 }

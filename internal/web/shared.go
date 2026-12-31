@@ -61,6 +61,9 @@ func htmlEscape(s string) string {
 // made when that fails, and what it returns once the change is made, so that a
 // plan which read what was there before does not count it as deployed.
 func (h *Handler) changing(w http.ResponseWriter, r *http.Request, id store.StackID) (made func(), ok bool) {
+	if !h.stillEdits(w, r, id) {
+		return nil, false
+	}
 	by := auth.By(r.Context())
 	record := func() error {
 		if id == "" {
@@ -79,6 +82,29 @@ func (h *Handler) changing(w http.ResponseWriter, r *http.Request, id store.Stac
 	}, true
 }
 
+// notStillEditing is what a save says that an Edit line admitted and no longer
+// does.
+const notStillEditing = "Not saved: your access to this stack changed."
+
+var errNotStillEditing = errors.New(notStillEditing)
+
+// stillEdits answers a request that only an Edit line admitted and that may not
+// change the stack any more. Nothing was changed.
+func (h *Handler) stillEdits(w http.ResponseWriter, r *http.Request, id store.StackID) bool {
+	if h.Auth.StillEdits(r, id) {
+		return true
+	}
+	audit.Failed(w)
+	// The editor shows a notice in place; a form of secrets keeps what was typed
+	// only when the answer is a refusal, as does a form without htmx.
+	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") != "stack-secrets-body" {
+		h.renderAlert(w, "error", notStillEditing)
+	} else {
+		http.Error(w, notStillEditing, http.StatusForbidden)
+	}
+	return false
+}
+
 // saving is changing for a save of a workspace stack's files, of which it keeps
 // the versions before and after.
 func (h *Handler) saving(w http.ResponseWriter, r *http.Request, id store.StackID) (made func(), ok bool) {
@@ -87,6 +113,10 @@ func (h *Handler) saving(w http.ResponseWriter, r *http.Request, id store.StackI
 		return nil, false
 	}
 	saved := h.Versions.Saving(r.Context(), id, auth.By(r.Context()), howOf(r))
+	// Saving waited for the history, so it is asked again.
+	if !h.stillEdits(w, r, id) {
+		return nil, false
+	}
 	return func() { changed(); saved() }, true
 }
 
@@ -293,9 +323,10 @@ func (h *Handler) credentialForm(w http.ResponseWriter, r *http.Request, signIn 
 	return release, true
 }
 
-// variableAuthority holds a browser session open while variables are saved, so
-// that signing out stops the write. It is nil for other requests.
-func (h *Handler) variableAuthority(r *http.Request) func(context.Context) (context.Context, func(), error) {
+// variableAuthority holds a browser session open while the variables of stack id,
+// or the shared ones, are saved, so that signing out stops the write. It is asked
+// after the wait for the variables. It is nil for other requests.
+func (h *Handler) variableAuthority(r *http.Request, id store.StackID) func(context.Context) (context.Context, func(), error) {
 	if !auth.CookieAuthenticated(r) {
 		return nil
 	}
@@ -303,6 +334,10 @@ func (h *Handler) variableAuthority(r *http.Request) func(context.Context) (cont
 		ctx, release, ok := h.Auth.SubmissionLease(r)
 		if !ok {
 			return nil, nil, errVariableSession
+		}
+		if !h.Auth.StillEdits(r, id) {
+			release()
+			return nil, nil, errNotStillEditing
 		}
 		return ctx, release, nil
 	}

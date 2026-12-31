@@ -9,6 +9,14 @@
   const reached = option => JSON.parse(option.dataset.reaches || '[]') || [];
 
   function tell() {
+    // What Edit reaches is said below the line that gives it.
+    for (const line of lines.querySelectorAll('[data-line]')) {
+      const warns = line.querySelector('[data-access-warns]');
+      const words = target(line).selectedOptions[0].dataset.warns;
+      // Said again only when it changes, so that it is read out once.
+      if (warns.textContent !== words) warns.textContent = words;
+      warns.hidden = line.querySelector('[name="level"]').value !== 'edit';
+    }
     const chosen = [...lines.querySelectorAll('[name="target"]')].map(select => select.selectedOptions[0]);
     const names = [...new Set(chosen.flatMap(reached))].sort();
     form.querySelector('[data-access-none]').hidden = chosen.length > 0;

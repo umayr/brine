@@ -1,3 +1,3 @@
 {{template "ui/stack-drift" .}}
 <div id="stack-drift-fact" hx-swap-oob="true">{{with .Quiet}}<dt>Compared</dt><dd>{{.}}</dd>{{end}}</div>
-{{if .CanOwn}}<div id="stack-variables-ahead" hx-swap-oob="true">{{if .VariablesAhead}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Changes not deployed</b>{{template "ui/alert-buttons"}}{{template "ui/stack-plan" (dict "Stack" .Stack "Ref" .Ref)}}{{template "ui/alert-end"}}{{end}}</div>{{end}}
+{{if .CanEdit}}<div id="stack-variables-ahead" hx-swap-oob="true">{{if .VariablesAhead}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Changes not deployed</b>{{template "ui/alert-buttons"}}{{template "ui/stack-plan" (dict "Stack" .Stack "Ref" .Ref)}}{{template "ui/alert-end"}}{{end}}</div>{{end}}

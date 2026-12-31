@@ -168,7 +168,7 @@ func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	made, err := h.Agent.Dill().Variables.CreateStack(r.Context(), host, name, "compose.pkl",
-		map[string]string{"compose.pkl": pkl.WithStackName(recipe, name)}, result.Values, h.variableAuthority(r))
+		map[string]string{"compose.pkl": pkl.WithStackName(recipe, name)}, result.Values, h.variableAuthority(r, ""))
 	if err != nil {
 		refuse(err.Error())
 		return

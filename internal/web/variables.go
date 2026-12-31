@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/pkl"
@@ -67,6 +68,27 @@ type stackVariablesData struct {
 	Error       string
 }
 
+// visibleVariable reports which of the stack's variables the request's person is
+// shown, by name. An owner is shown all. With Edit, shared variables: only those
+// the stack reads, and none where one of its files cannot be read.
+func (h *Handler) visibleVariable(ctx context.Context, id store.StackID) func(name string) bool {
+	if mayOfContext(ctx).CanOwn() {
+		return func(string) bool { return true }
+	}
+	_, local, err := h.Agent.Dill().Variables.Snapshot(id)
+	if err != nil {
+		return func(string) bool { return false }
+	}
+	var reads []string
+	if files, _, err := h.Deploys.RepositoryModules(ctx, id, h.Stacks.ReadEditorFile); err == nil {
+		reads, _ = pkl.Variables(strings.Join(slices.Collect(maps.Values(files)), "\n"))
+	}
+	return func(name string) bool {
+		_, own := local[name]
+		return own || slices.Contains(reads, name)
+	}
+}
+
 func (h *secretPages) stackVariables(ctx context.Context, id store.StackID, message string) stackVariablesData {
 	data := stackVariablesData{Read: true, Error: message}
 	shared, local, err := h.Agent.Dill().Variables.Snapshot(id)
@@ -74,6 +96,9 @@ func (h *secretPages) stackVariables(ctx context.Context, id store.StackID, mess
 		data.Unavailable = true
 		return data
 	}
+	visible := h.visibleVariable(ctx, id)
+	shared = maps.Clone(shared)
+	maps.DeleteFunc(shared, func(name, _ string) bool { return !visible(name) })
 	names := make(map[string]struct{}, len(shared)+len(local))
 	for id := range shared {
 		names[id] = struct{}{}
@@ -203,7 +228,7 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid action", http.StatusBadRequest)
 		return
 	}
-	authority := h.variableAuthority(r)
+	authority := h.variableAuthority(r, id)
 	// A global variable, with no stack named, is every stack's.
 	made, ok := h.changing(w, r, id)
 	if !ok {
@@ -217,6 +242,11 @@ func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 		}
 		if auth.CookieAuthenticated(r) && errors.Is(err, errVariableSession) {
 			http.Error(w, "Session unavailable", http.StatusUnauthorized)
+			return
+		}
+		if errors.Is(err, errNotStillEditing) {
+			audit.Failed(w)
+			http.Error(w, notStillEditing, http.StatusForbidden)
 			return
 		}
 		w.WriteHeader(http.StatusBadRequest)

@@ -51,7 +51,7 @@ func checkTyped(ctx context.Context, stack, target string, writer Writer, b Bind
 // saw. ErrUnknown and ErrUnrecorded say that the file may have changed; after
 // any other error nothing was written. The caller holds the stack's operation
 // lock.
-func (m *Manager) Type(ctx context.Context, id store.StackID, stack, target, name string, revision int64, actor string, required []Requirement, writer Writer, value []byte) error {
+func (m *Manager) Type(ctx context.Context, id store.StackID, stack, target, name string, revision int64, actor string, required []Requirement, writer Writer, value []byte, allowed func() error) error {
 	if !ValidName(stack) || !ValidName(name) || len(value) == 0 || len(value) > MaxValue {
 		return ErrInvalid
 	}
@@ -77,6 +77,12 @@ func (m *Manager) Type(ctx context.Context, id store.StackID, stack, target, nam
 	}
 	if status == statusPresent && !managed {
 		return ErrExternal
+	}
+	// Asked here, after the waits for the host and right before the first record.
+	if allowed != nil {
+		if err := allowed(); err != nil {
+			return err
+		}
 	}
 	written, err := m.Store.Written(id, target)
 	if err != nil || m.Store.markWritten(id, stack, target, name) != nil {
