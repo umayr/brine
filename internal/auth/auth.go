@@ -203,6 +203,10 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			a.serveGit(w, r, next)
 			return
 		}
+		if a.asksDiff(r) {
+			a.serveDiff(w, r, next)
+			return
+		}
 		if a == nil || a.noAuth {
 			next := a.inPages(next)
 			if !localDevRequest(r) {

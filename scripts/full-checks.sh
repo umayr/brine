@@ -66,6 +66,7 @@ step() {
   image-smoke) # of brine:ci, built with VERSION=ci
     docker run --rm brine:ci --version
     test "$(docker run --rm --entrypoint /usr/local/bin/dill brine:ci version)" = ci
+    test "$(docker run --rm --entrypoint /usr/local/bin/brinectl brine:ci version)" = ci
     docker run --rm --entrypoint /usr/local/bin/pkl brine:ci --version
     ;;
   image-browser) # packaged checks in Chromium, of brine:ci

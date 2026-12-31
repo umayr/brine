@@ -261,6 +261,7 @@ func (s *Server) route() error {
 	// Authentication guards every route except the login page, static assets,
 	// and the health endpoint.
 	r.Use(authn.Middleware)
+	r.Use(tellToken(cfg.Version))
 	r.Use(audit.Throttle)
 	r.Use(s.shownStack)
 	r.Use(web.SharedReads)
