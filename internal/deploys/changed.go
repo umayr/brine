@@ -203,7 +203,7 @@ func (s *Service) commitSource(ctx context.Context, st *store.Stack, repo, commi
 		return none, err
 	}
 	defer os.RemoveAll(dir)
-	if err := s.git.WriteCommit(ctx, repo, commit, st.Git.Folder, outside, dir, hostdeploy.MaxProject); err != nil {
+	if err := s.git.WriteCommit(ctx, repo, commit, st.Git.Folder, outside, dir, hostdeploy.MaxProjectRead); err != nil {
 		return none, err
 	}
 	root, err := os.OpenRoot(dir)
