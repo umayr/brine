@@ -59,7 +59,11 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	history := []alertAction{{Label: "History", Href: page + "?tab=history"}}
 	if stack.Host != "" && h.fleet != nil && d.Silent == "" {
 		if host, paired := h.fleet.dir.Get(stack.Host); paired && accessOf(host).ReadOnly {
-			add(stackAlert{Level: levelWaiting, Subject: host.Name, Href: "/hosts/" + url.PathEscape(stack.Host), Text: "is read-only", Why: textReadOnly(host.Name)})
+			href := "/hosts/" + url.PathEscape(stack.Host)
+			if !d.Opens(href) {
+				href = ""
+			}
+			add(stackAlert{Level: levelWaiting, Subject: host.Name, Href: href, Text: "is read-only", Why: textReadOnly(host.Name)})
 		}
 	}
 	if d.HostActionsUnknown && d.Silent == "" && d.CanRun() {

@@ -52,6 +52,8 @@ type tokenSettingsData struct {
 	// Holders is set for an owner where others have tokens. CanMake is whether
 	// this session may make one now, and Password whether it must give one.
 	Holders, CanMake, Password bool
+	// Runs is whether a token of theirs may plan and deploy something.
+	Runs bool
 	// Stacks are those a limited token, or one for an agent, can be for.
 	Stacks []tokenStack
 	// Days is how long a new token is offered to last, and Limited whether one
@@ -95,10 +97,11 @@ func (h *accountPages) tokenPage(w http.ResponseWriter, r *http.Request, status 
 		}
 		person, fresh := h.Auth.Person(r) != "", h.Auth.FreshSignIn(r)
 		// Someone without the owner password signs in again instead.
+		data.Runs = mayOf(r).CanRun() || auth.HeldDeploys(r.Context())
 		data.Password = !person || (!fresh && auth.RoleOf(r) == auth.RoleOwner)
 		data.CanMake = !person || fresh || data.Password
 		if data.CanMake {
-			data.Stacks = h.tokenStacks()
+			data.Stacks = h.tokenStacks(r.Context())
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")

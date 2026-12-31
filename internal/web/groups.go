@@ -543,6 +543,10 @@ func (h *groupPages) listGroupsOf(r *http.Request) listGroups {
 		}
 		return ""
 	}
+	// A group names stacks that need not be the person's.
+	if auth.Held(r.Context()) {
+		return out
+	}
 	var err error
 	if out.All, err = h.Groups.List(); err != nil {
 		out.Unreadable = true

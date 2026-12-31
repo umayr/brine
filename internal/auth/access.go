@@ -185,6 +185,13 @@ func Held(ctx context.Context) bool {
 	return info.held != nil
 }
 
+// HeldDeploys reports whether ctx's held person may deploy some stack, and so
+// may make a token that does.
+func HeldDeploys(ctx context.Context) bool {
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	return info.held != nil && (info.held.all >= LevelDeploy || slices.ContainsFunc(info.held.stacks, func(s leveled) bool { return s.level >= LevelDeploy }))
+}
+
 // heldRoutes are the only routes a held person and their tokens reach. Any
 // other is refused. The stack in an address is checked before the handler runs;
 // a route without one has to leave out what [MayStack] refuses. A route goes

@@ -61,9 +61,17 @@ func (h *stackPages) stackInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stacks, unreadable, err := h.Stacks.ListAll()
+	held := auth.Held(r.Context())
 	if err != nil {
-		h.render(w, "stack-inventory-error", err.Error())
+		words := err.Error()
+		if held {
+			words = heldWords
+		}
+		h.render(w, "stack-inventory-error", words)
 		return
+	}
+	if held {
+		stacks, unreadable = theirStacks(r.Context(), stacks), nil
 	}
 	stacks = slices.DeleteFunc(stacks, func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
 	ages := map[string]time.Duration{}
@@ -238,7 +246,10 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	detail.LocalName = h.machineName(r.Context())
 	detail.Updates = h.updates.updatesFor(r, stack)
 	if auth.IsAccount(r) {
-		detail.UpdateRule = h.updates.updateRuleView(r.Context(), stack)
+		// A rule may be a group's, which names stacks that need not be theirs.
+		if !auth.Held(r.Context()) {
+			detail.UpdateRule = h.updates.updateRuleView(r.Context(), stack)
+		}
 		reliability := h.updates.stackReliabilityOf(r.Context(), stack)
 		detail.Reliability = &reliability
 		detail.Backup = h.backups.recipeRuns(stack).Success

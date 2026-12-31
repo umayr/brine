@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -141,6 +142,10 @@ func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, sta
 	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.stacks.autoStatusOf(stack)
+	// Why it failed is in a host's or a Git server's words.
+	if d.GitAutoStatus != nil && auth.Held(ctx) {
+		d.GitAutoStatus.Reason = ""
+	}
 	if h.Deploys.TurnsOnWith(stack, d.GitRevision) {
 		d.GitAutoNext = d.GitRevision
 	}

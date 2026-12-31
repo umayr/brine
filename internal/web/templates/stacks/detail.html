@@ -73,6 +73,7 @@
           <span id="git-flags" class="stack-contents">{{if .Stack.Git.AutoDeploy}}{{if .GitAutoDeploys}}<span class="ui-word">auto-deploy on</span>{{else}}<span class="ui-word">auto-deploy paused</span>{{end}}{{end}}</span>
         </div>
         <div id="git-source-actions"><div class="git-source-actions">
+          {{if .Opens (printf "/api/stacks/%s/git" $ref)}}
           <button class="ui-button ui-button-ghost ui-button-xs"
             hx-post="/web/stacks/{{$ref}}/git/pull"
             hx-target="#git-result"
@@ -88,6 +89,7 @@
             {{icon "download"}}
             Pull latest
           </button>
+          {{end}}
           <span id="git-commit-slot" class="stack-contents">{{if .GitCanCommit}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" data-review-push>{{icon "upload"}}Push</button>{{end}}</span>
         </div></div>
       </div>

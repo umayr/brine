@@ -35,9 +35,9 @@
       <nav class="ui-shell-nav" aria-label="Main navigation">
         <a href="{{.At "/"}}" data-nav-to="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
         <a href="{{.At "/stacks"}}" data-nav-to="/stacks" title="Stacks (g s)" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
-        <a href="{{.At "/containers"}}" data-nav-to="/containers" title="Containers (g c)" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
-        <a href="{{.At "/resources"}}" data-nav-to="/resources" title="Resources (g i)" {{if eq .Section "resources"}}aria-current="page"{{end}}>Resources</a>
-        <a href="{{.At "/hosts"}}" data-nav-to="/hosts" data-nav="hosts" title="Hosts (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>
+        {{if .Opens "/containers"}}<a href="{{.At "/containers"}}" data-nav-to="/containers" title="Containers (g c)" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>{{end}}
+        {{if .Opens "/resources"}}<a href="{{.At "/resources"}}" data-nav-to="/resources" title="Resources (g i)" {{if eq .Section "resources"}}aria-current="page"{{end}}>Resources</a>{{end}}
+        {{if .Opens "/hosts"}}<a href="{{.At "/hosts"}}" data-nav-to="/hosts" data-nav="hosts" title="Hosts (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>{{end}}
         <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
         {{template "ui/more-pages" (dict "Of" . "Class" "")}}
       </nav>
@@ -125,10 +125,10 @@
       <div class="ui-keys-row"><span>Filter this list</span><span>{{template "ui/kbd" "/"}}</span></div>
       <div class="ui-keys-row"><span>Dashboard</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "d"}}</span></div>
       <div class="ui-keys-row"><span>Stacks</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "s"}}</span></div>
-      <div class="ui-keys-row"><span>Containers</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "c"}}</span></div>
-      <div class="ui-keys-row"><span>Resources</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "i"}}</span></div>
-      <div class="ui-keys-row"><span>Hosts</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "h"}}</span></div>
-      {{if .AuthEnabled}}<div class="ui-keys-row"><span>Activity</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "y"}}</span></div>{{end}}
+      {{if .Opens "/containers"}}<div class="ui-keys-row"><span>Containers</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "c"}}</span></div>{{end}}
+      {{if .Opens "/resources"}}<div class="ui-keys-row"><span>Resources</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "i"}}</span></div>{{end}}
+      {{if .Opens "/hosts"}}<div class="ui-keys-row"><span>Hosts</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "h"}}</span></div>{{end}}
+      {{if and .AuthEnabled (.Opens "/activity")}}<div class="ui-keys-row"><span>Activity</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "y"}}</span></div>{{end}}
       <div class="ui-keys-row"><span>Settings</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" ","}}</span></div>
       <h4 class="ui-keys-group">Lists</h4>
       <div class="ui-keys-row"><span>Next / previous row</span><span>{{template "ui/kbd" "j"}}{{template "ui/kbd" "k"}}</span></div>

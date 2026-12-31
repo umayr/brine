@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -35,8 +36,21 @@ func (h *Handler) scopeOf(r *http.Request) (s hostScope, known bool) {
 		return s, want == "" || want == localGroupID
 	}
 	names := h.hostNames(r.Context())
-	s.Choices = []scopeChoice{{Name: "All hosts"}, {ID: localGroupID, Name: names[localGroupID], Here: h.marksHere()}}
+	// A held person chooses among the hosts their stacks are on; another is not
+	// there.
+	held := auth.Held(r.Context())
+	var theirs map[string]map[string]bool
+	if held {
+		theirs = h.theirNames(r.Context())
+	}
+	s.Choices = []scopeChoice{{Name: "All hosts"}}
+	if !held || theirs[localGroupID] != nil {
+		s.Choices = append(s.Choices, scopeChoice{ID: localGroupID, Name: names[localGroupID], Here: h.marksHere()})
+	}
 	for _, host := range h.fleet.dir.List() {
+		if held && theirs[host.ID] == nil {
+			continue
+		}
 		s.Choices = append(s.Choices, scopeChoice{ID: host.ID, Name: names[host.ID]})
 	}
 	for i := range s.Choices {
