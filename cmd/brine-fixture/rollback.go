@@ -94,7 +94,7 @@ func (a fixtureAgent) Apply(in *agentapi.ApplyRequest, stream grpc.ServerStreami
 			Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "library-web", Service: "web"}, Verb: "recreate", State: "done", ImageId: req.GetImages()["web"]}, {Resource: &agentapi.DeployResource{Kind: "container", Name: "library-db", Service: "db"}, Verb: "none", State: "done", ImageId: "sha256:" + hexRun("a", 64)}},
 		}}})
 	}
-	if req.GetStack() == versionsStack {
+	if req.GetStack() == versionsStack || req.GetStack() == boundStack {
 		return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{
 			RequestId: in.GetRequestId(), Stack: req.GetStack(), Action: "up", EngineId: "docker:fixture", Outcome: "succeeded",
 			Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "fixture-web", Service: "fixture-web"}, Verb: "recreate", State: "done"}},

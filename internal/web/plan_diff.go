@@ -28,9 +28,12 @@ type hostField struct {
 type hostChange struct {
 	Verb, Kind, Name, Service string
 	External                  bool
-	// Detail is why a teardown keeps a volume or a network.
+	// Detail is why a teardown keeps a volume or a network, or the file a
+	// service is restarted for.
 	Detail string
 	Fields []hostField
+	// File is set on a review, for a file that it changes.
+	File *planFile
 	// Container is the container as it is now, which only a recover's plan has.
 	Container *hostContainer
 }
@@ -125,7 +128,12 @@ func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan
 			continue
 		}
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
+		// A restart for bound files names them in place of the reason.
+		named := ch.Kind == "container" && ch.Verb != "keep" && ch.Detail != ""
 		for _, f := range c.GetFields() {
+			if f.GetName() == "reason" && named {
+				continue
+			}
 			field := hostField{Name: fieldLabel(f.GetName()), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()}
 			if f.GetName() == "image_id" || f.GetName() == "image" {
 				field.nameImages(rec, func(id string) string { return refOf(ch.Service, id) })
