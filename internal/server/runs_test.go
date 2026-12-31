@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
@@ -170,7 +171,7 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := hostRun(t, s, tr, runs.Backup)
-	if e := planRun(t, s, run.ID); e.State != runs.Blocked || e.Steps[0].Reason != "no_backup_schedule" {
+	if e := planRun(t, s, run.ID); e.State != runs.Blocked || e.Steps[0].Reason != "no_backup" {
 		t.Fatalf("no schedule: %+v", e)
 	}
 	if _, _, err := s.webhooks.SaveTrigger(ctx, webhooks.Trigger{Name: "Backup of example", StackID: tr.StackID, TargetID: d.BackupTargetID(stack), Action: webhooks.ActionBackup, Job: "backup", Enabled: true, Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}}); err != nil {
@@ -221,6 +222,94 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 	moved := runs.Run{ID: "run_moved", Name: "moved", Action: runs.Restart, Stacks: []runs.Member{{Stack: "example", Identity: tr.StackID, TargetID: "local"}}}
 	if got := steps.Schedule(ctx, moved, moved.Stacks[0], func(string) {}); got.State != runs.Refused || host.applies != 3 {
 		t.Fatalf("moved: %+v applies=%d", got, host.applies)
+	}
+}
+
+// A stack without a backup schedule of Brine's is backed up by a run as "Backup"
+// does it: its chosen job, followed until that has ended, else a save of its data.
+func TestRunBacksUpByTheRecipe(t *testing.T) {
+	t.Parallel()
+	s, st, _, _ := dispatcherServer(t)
+	lab, err := hosttest.NewLab(t.TempDir())
+	testutil.OK(t, err)
+	t.Cleanup(lab.Close)
+	at := &agentapi.JobSchedule{At: "03:00", Zone: "UTC"}
+	h := &hosttest.DeployHost{Images: []*agentapi.PlannedImage{{Services: []string{"web"}, Jobs: []string{"backup"}, Snapshots: []string{"web"}}}}
+	s = remake(t, s, pairedWith(&hosttest.DeployDir{Host: h, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}, lab.Manager()))
+	testutil.OK(t, st.SetHost("example", "h1"))
+	if out, err := s.deploys.Run(t.Context(), "example", "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Final() {
+		t.Fatalf("%v %+v", err, out.Record)
+	}
+	deployed := records(t, s)[0]
+	h.Snapshots = []*agentapi.Snapshot{{SnapshotId: deployed.SnapshotID, Stack: "example", Digest: deployed.ArchiveDigest}}
+	stack, err := st.Get("example")
+	testutil.OK(t, err)
+	member := runs.Member{Stack: "example", Identity: webhookStackID(stack), TargetID: hostTargetID("h1")}
+	steps := runSteps{s}
+	plan := func() runs.Step { return steps.Plan(t.Context(), runner, runs.Backup, member) }
+	job := &agentapi.JobStatus{Name: "backup", Manual: true, Schedule: at}
+	h.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}}
+	// A resume of what is not known to have a schedule reads them.
+	testutil.OK(t, s.deploys.ResumeJob(t.Context(), "example", "backup"))
+	// A scheduled job that nobody chose is no backup.
+	if got := plan(); got.State != runs.Refused || got.Reason != "no_backup" {
+		t.Fatalf("not chosen: %+v", got)
+	}
+
+	testutil.OK(t, st.SetBackupJob("example", "backup"))
+	for state, want := range map[agentapi.JobRunState]runs.State{
+		agentapi.JobRunState_JOB_RUN_STATE_SUCCEEDED: runs.Succeeded, agentapi.JobRunState_JOB_RUN_STATE_FAILED: runs.Failed,
+		agentapi.JobRunState_JOB_RUN_STATE_STOPPED: runs.Failed, agentapi.JobRunState_JOB_RUN_STATE_UNKNOWN: runs.Unknown,
+	} {
+		for _, scheduled := range []bool{false, true} {
+			applies, sent := h.Applies, runs.Step{}
+			// Started is not ended: read meanwhile, as after a restart, it runs.
+			told := func(id string) {
+				sent = steps.Outcome(t.Context(), runs.Step{Stack: "example", ID: "example", State: runs.Running, RequestID: id})
+				h.Runs[0].State, h.Runs[0].Reason = state, map[bool]string{true: "exited"}[want == runs.Failed]
+			}
+			var got runs.Step
+			if scheduled {
+				got = steps.Schedule(t.Context(), runs.Run{Action: runs.Backup}, member, told)
+			} else {
+				planned := plan()
+				if planned.State != runs.Planned || planned.Job != "backup" || h.Applies != applies {
+					t.Fatalf("plan: %+v", planned)
+				}
+				got = steps.Apply(t.Context(), runner, runs.Backup, member, planned, told)
+			}
+			if got.State != want || sent.State != runs.Running || h.Applies != applies+1 || h.Applied.GetRequest().GetAction() != agentapi.DeployAction_DEPLOY_ACTION_JOB_START {
+				t.Fatalf("%v, scheduled %v: %+v, meanwhile %+v", state, scheduled, got, sent)
+			}
+			if later := steps.Outcome(t.Context(), runs.Step{Stack: "example", ID: "example", State: runs.Running, RequestID: got.RequestID}); later.State != want {
+				t.Fatalf("%v read later: %+v", state, later)
+			}
+		}
+	}
+
+	planned := plan()
+	testutil.OK(t, st.SetBackupJob("example", ""))
+	s.deploys.WaitForJobRuns()
+	h.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}, Saves: []*agentapi.DeployedSave{{Service: "web", Schedule: at}}}
+	testutil.OK(t, s.deploys.ResumeSave(t.Context(), "example", "web"))
+	applies := h.Applies
+	if got := steps.Apply(t.Context(), runner, runs.Backup, member, planned, func(string) {}); got.State != runs.Refused || got.Reason != webhooks.ReasonTriggerChanged || h.Applies != applies {
+		t.Fatalf("another backup than was planned: %+v", got)
+	}
+	if planned = plan(); planned.State != runs.Planned || !slices.Equal(planned.Changes, []string{"save the stack's data"}) {
+		t.Fatalf("plan of a save: %+v", planned)
+	}
+	// A stack that someone stopped is left so.
+	if got := steps.Apply(t.Context(), runner, runs.Backup, member, planned, func(string) {}); got.State != runs.Skipped || h.Applies != applies {
+		t.Fatalf("nothing runs: %+v", got)
+	}
+	h.Existing = []*agentapi.Container{exampleContainer("web", "running", "Up 1 hour")}
+	h.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
+	for _, outcome := range []string{"succeeded", "failed"} {
+		h.Outcome = hostdeploy.Outcome(outcome)
+		if got := steps.Apply(t.Context(), runner, runs.Backup, member, planned, func(string) {}); string(got.State) != outcome || h.Applied.GetRequest().GetAction() != agentapi.DeployAction_DEPLOY_ACTION_SAVE {
+			t.Fatalf("save that %s: %+v", outcome, got)
+		}
 	}
 }
 

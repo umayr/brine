@@ -1330,6 +1330,31 @@ def save_now(brine, s):
     return wait_for(ended, 180, "the save to end")
 
 
+def back_up_by_run(brine, s):
+    """a saved run that backs the stack up, planned and started, and its step once the run ended"""
+    def ask(method, path, body, want):
+        status, text = brine.api(method, path, body)
+        ensure(status == want, f"{method} {path}", (status, text))
+        return json.loads(text)
+
+    run = ask("POST", "/api/runs", {"name": "nightly", "action": "backup", "stacks": [s.at]}, 200)
+    path = "/api/runs/" + run["id"]
+
+    def latest(state):
+        found = ask("GET", path, None, 200)["executions"][0]
+        return found["state"] != state and found
+
+    def ran():
+        execution = ask("POST", path + "/plan", None, 202)["execution"]
+        planned = wait_for(lambda: latest("planning"), 60, "the run to be planned")
+        ensure(planned["state"] == "planned", "the backup is planned", planned)
+        ask("POST", path + "/start", {"execution": execution}, 202)
+        step = wait_for(lambda: latest("running"), 180, "the run to end")["steps"][0]
+        # A host that was not ready was sent nothing, so ask again.
+        return not step.get("reason", "").startswith("host_not_ready") and step
+    return wait_for(ran, 300, "the host to be ready for the run")
+
+
 def backup(case):
     """a stack's backup job, chosen on its tab: "Backup", a failure, and Brine restarted in the middle"""
     brine = BackupBrine(case, case.options.image)
@@ -1372,6 +1397,10 @@ def backup(case):
     ensure(run["state"] == "succeeded", "the backup succeeds", run)
     ensure(s.in_volume("ctl", "sha256sum < /d/backup") == s.in_volume("data", "sha256sum < /d/blob"),
            "the file holds the data")
+
+    s.in_volume("ctl", "rm /d/backup", write=True)
+    step = back_up_by_run(brine, s)
+    ensure(step["state"] == "succeeded" and s.in_volume("ctl", "ls /d/backup"), "a saved run waits for the job to end", step)
 
     s.in_volume("ctl", "rm /d/backup", write=True)
     s.mode("fail", "1")
@@ -1512,6 +1541,10 @@ def save(case):
     ensure(containers() == before, "the refusal stops nothing", (before, containers()))
     s.ok()
     saves()
+
+    had = set(scheduled())
+    step = back_up_by_run(brine, s)
+    ensure(step["state"] == "succeeded" and set(scheduled()) - had, "a saved run saves the data", (step, s.snapshots()))
 
     s.ok("stop")
     before = containers()

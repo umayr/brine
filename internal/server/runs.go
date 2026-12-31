@@ -2,8 +2,8 @@ package server
 
 // runSteps makes each step of a run an ordinary request of its stack. A step
 // started by hand is planned and applied as the stack's page does it; a
-// scheduled one is queued as the stack's own schedule would be. A backup is
-// "Back up now".
+// scheduled one is queued as the stack's own schedule would be. A backup is what
+// "Backup" on the stack's Backups tab runs.
 
 import (
 	"cmp"
@@ -14,6 +14,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -83,13 +84,25 @@ func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
 	return refusedStep(step, reason)
 }
 
-// backup is the stack's backup schedule, or why a run cannot use it.
+// backup is what backs the stack up, or why a run cannot use it: its backup
+// schedule, or for one without what its recipe's schedules do, which has no ID.
 func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigger, string) {
-	if r.s.webhooks == nil {
-		return nil, "schedules_off"
-	}
-	t, err := r.s.webhooks.BackupTrigger(ctx, webhookStackID(st))
 	d := &webhookDispatcher{s: r.s}
+	var t *webhooks.Trigger
+	var err error
+	if r.s.webhooks != nil {
+		t, err = r.s.webhooks.BackupTrigger(ctx, webhookStackID(st))
+	}
+	if t == nil && err == nil {
+		job, backed, err := r.s.deploys.RecipeBackup(st)
+		switch {
+		case err != nil:
+			return nil, "backup_unreadable"
+		case !backed:
+			return nil, "no_backup"
+		}
+		return &webhooks.Trigger{Job: job, TargetID: d.BackupTargetID(st), Action: webhooks.ActionBackup}, ""
+	}
 	// A job would be refused when it is sent; the plan says so already. A save
 	// reads nothing of the source.
 	if t == nil || !t.SavesData() {
@@ -100,8 +113,6 @@ func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigge
 	switch {
 	case err != nil:
 		return nil, "backup_unreadable"
-	case t == nil:
-		return nil, "no_backup_schedule"
 	case !t.Enabled:
 		return nil, "backup_schedule_off"
 	case t.TargetID != d.BackupTargetID(st):
@@ -234,7 +245,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 	done := r.audit(who, action, st)
 	var out runs.Step
 	if action == runs.Backup {
-		out = r.backUp(ctx, st, step, sent)
+		out = r.backUp(ctx, who, st, step, sent)
 	} else {
 		out = r.apply(ctx, who, action, st, step)
 	}
@@ -268,6 +279,83 @@ func deployAction(action string) hostdeploy.Action {
 	return hostdeploy.Action(action)
 }
 
+// backUpByRecipe runs what the recipe's schedules back the stack up with, named
+// by job as RecipeBackup has it, and follows it to its end. A scheduled one asks
+// a host that is not ready again, as a stack's schedule does.
+func (r runSteps) backUpByRecipe(ctx context.Context, by string, scheduled bool, st *store.Stack, job string, step runs.Step, sent func(string)) runs.Step {
+	send := func(ask func() (hostdeploy.AutomateResult, error)) (hostdeploy.AutomateResult, error) {
+		if scheduled {
+			return askAgain(ctx, hostPause, ask)
+		}
+		return ask()
+	}
+	if job != "" {
+		id, err := deploys.Started(send(func() (hostdeploy.AutomateResult, error) { return r.s.deploys.DeployedJob(ctx, st.ID, by, job) }))
+		// With ErrHostSilent there may be such a run, which the host is asked for.
+		if err != nil && !errors.Is(err, deploys.ErrHostSilent) {
+			return r.refusedBy(step, err)
+		}
+		step.RequestID = id
+		sent(id)
+		return r.awaitJob(r.s.workers.ctx, step, job)
+	}
+	out, err := send(func() (hostdeploy.AutomateResult, error) { return r.s.deploys.SaveDataNow(ctx, st.ID, by) })
+	switch {
+	case errors.Is(err, hostdeploy.ErrNothingRunning) && !out.Sent:
+		return step.As(runs.Skipped, webhooks.ReasonNothingRunning)
+	case err != nil && !out.Sent:
+		return r.refusedBy(step, err)
+	case out.Record == nil:
+		return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)
+	}
+	step.RequestID = out.Record.RequestID
+	sent(step.RequestID)
+	rec, err := r.s.deploys.Requests.Await(r.s.workers.ctx, st.ID, step.RequestID)
+	if err != nil {
+		return step.As(runs.Running, "")
+	}
+	return recordStep(step, rec)
+}
+
+// awaitJob asks the host for the step's run of the job until it has ended, less
+// often the longer it takes. A host that does not answer is asked again.
+func (r runSteps) awaitJob(ctx context.Context, step runs.Step, job string) runs.Step {
+	for pause := 200 * time.Millisecond; ; pause = min(2*pause, 5*time.Second) {
+		if _, err := r.s.Stacks.Get(step.Ref()); err != nil {
+			return step.As(runs.Unknown, "stack_gone")
+		}
+		if now := r.jobStep(ctx, step, job); now.State != runs.Running {
+			return now
+		}
+		select {
+		case <-ctx.Done():
+			return step.As(runs.Running, "")
+		case <-time.After(pause):
+		}
+	}
+}
+
+// jobStep is a step as its host has its run of the job now, and running where
+// the host does not say.
+func (r runSteps) jobStep(ctx context.Context, step runs.Step, job string) runs.Step {
+	run, err := r.s.deploys.JobRun(ctx, step.Ref(), job, step.RequestID)
+	switch {
+	case errors.Is(err, deploys.ErrNoRun):
+		return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)
+	case err != nil || !run.State.Ended():
+		return step.As(runs.Running, "")
+	case run.State == host.JobRunSucceeded:
+		return step.As(runs.Succeeded, "")
+	case run.State == host.JobRunFailed:
+		step.Words = "The job failed. See the stack's Jobs tab."
+		return step.As(runs.Failed, string(run.Reason))
+	case run.State == host.JobRunStopped:
+		step.Words = "The job was stopped. See the stack's Jobs tab."
+		return step.As(runs.Failed, "job_stopped")
+	}
+	return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)
+}
+
 // recordStep is a sent step as its deploy record has it.
 func recordStep(step runs.Step, rec *hostdeploy.Record) runs.Step {
 	result, _, _, _, _ := recordResult(rec)
@@ -292,13 +380,16 @@ func requestStep(step runs.Step, q webhooks.IncomingRequest) runs.Step {
 	return step.As(runs.Unknown, q.Reason)
 }
 
-func (r runSteps) backUp(ctx context.Context, st *store.Stack, step runs.Step, sent func(string)) runs.Step {
+func (r runSteps) backUp(ctx context.Context, who runs.Person, st *store.Stack, step runs.Step, sent func(string)) runs.Step {
 	t, why := r.backup(ctx, st)
 	if why != "" {
 		return noBackup(step, t, why)
 	}
 	if t.Version != step.Grant || t.Job != step.Job {
 		return refusedStep(step, webhooks.ReasonTriggerChanged)
+	}
+	if t.ID == "" {
+		return r.backUpByRecipe(ctx, who.Name, false, st, t.Job, step, sent)
 	}
 	d := &webhookDispatcher{s: r.s}
 	if d.Validate(ctx, *t) != nil {
@@ -366,6 +457,11 @@ func (r runSteps) Schedule(ctx context.Context, run runs.Run, m runs.Member, sen
 		if why != "" {
 			return noBackup(step, backup, why)
 		}
+		if backup.ID == "" {
+			sending, cancel := context.WithTimeout(ctx, r.s.Config.DeployTimeout)
+			defer cancel()
+			return r.backUpByRecipe(sending, deploys.BackupActor, true, st, backup.Job, step, sent)
+		}
 		t = *backup
 	}
 	q, err := r.s.webhooks.QueueStep(ctx, t)
@@ -390,6 +486,12 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 		case err != nil:
 		case rec.State == hostdeploy.StateReviewed:
 			return step.As(runs.NotRun, "")
+		case rec.ActionName() == hostdeploy.ActionJobStart:
+			// Its record ends once the job is started.
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			job, _ := rec.Job()
+			return r.jobStep(ctx, step, job)
 		case rec.Final():
 			return recordStep(step, rec)
 		}
