@@ -201,10 +201,10 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(page, "256 bytes") || !strings.Contains(page, "Download") || strings.Contains(page, "replace-file-form") || strings.Contains(page, "Delete file") || !strings.Contains(page, "Read only") {
 		t.Fatalf("editor of a tracked binary file: %d %s", w.Code, page)
 	}
-	// A tracked text file that is not Pkl is shown, read only, with no Save.
+	// A tracked text file that is not Pkl is edited.
 	w = r.do("GET", "/stacks/local/g/edit?file=certs%2Fnote.txt", r.session, nil)
 	page = w.Body.String()
-	if w.Code != 200 || !strings.Contains(page, "hello") || !strings.Contains(page, "readonly") || strings.Contains(page, "editor-form") || strings.Contains(page, ">Save<") || !strings.Contains(page, "Read only") {
+	if w.Code != 200 || !strings.Contains(page, "hello") || !strings.Contains(page, "editor-form") || !strings.Contains(page, "Delete file") || strings.Contains(page, "Read only") {
 		t.Fatalf("editor of a tracked text file: %d %s", w.Code, page)
 	}
 	if w := get("certs%2Fleak.bin"); w.Code != 404 {

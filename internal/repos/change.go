@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
@@ -160,8 +161,16 @@ func (s *Service) changeFile(ctx context.Context, st *store.Stack, file string, 
 		if to.Base, err = s.git.Blob(ctx, repo, path.Join(st.Git.Folder, file)); err != nil {
 			return err
 		}
-		if to.Base == "" && readErr == nil {
+		if _, err := os.Lstat(filepath.Join(repo, st.Git.Folder, file)); to.Base == "" && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			return fmt.Errorf("%s is in the stack's folder but not in the repository; Brine leaves it alone", file)
+		}
+		if readErr == nil && store.IsBinary([]byte(now)) && !to.Deleted {
+			return fmt.Errorf("%s is not text", file)
+		}
+	}
+	if !to.Deleted {
+		if err := s.fits(ctx, st, c, file); err != nil {
+			return err
 		}
 	}
 	if to.Deleted && to.Base == "" && !changed {
@@ -186,6 +195,42 @@ func (s *Service) changeFile(ctx context.Context, st *store.Stack, file string, 
 	}
 	c.At, c.Lost = time.Now().UTC(), false
 	return s.saveChange(st, c)
+}
+
+// fits refuses a file that the push could not commit: one below a file, a link
+// or a submodule, or where the change has a folder or a file in its way.
+func (s *Service) fits(ctx context.Context, st *store.Stack, c Change, file string) error {
+	for name, f := range c.Files {
+		if !f.Deleted && (strings.HasPrefix(name, file+"/") || strings.HasPrefix(file, name+"/")) {
+			return fmt.Errorf("%s cannot be beside %s, which the change holds", file, name)
+		}
+	}
+	repo, err := s.stacks.RepoDir(st.ID)
+	if err != nil {
+		return errors.New("the stack's files cannot be read")
+	}
+	for dir := path.Dir(file); dir != "."; dir = path.Dir(dir) {
+		if c.Files[dir].Deleted {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(repo, st.Git.Folder, dir))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || !info.IsDir() {
+			return fmt.Errorf("%s is not a folder, so %s cannot be written below it", dir, file)
+		}
+	}
+	modules, err := s.git.Submodules(repo, st.Git.Folder)
+	if err != nil {
+		return errors.New("the repository's submodules cannot be read")
+	}
+	for _, m := range modules {
+		if strings.HasPrefix(path.Join(st.Git.Folder, file), m.Path+"/") {
+			return fmt.Errorf("%s is in a submodule, which is changed in its own repository", file)
+		}
+	}
+	return nil
 }
 
 // Discard forgets the stack's change, also one that cannot be read.

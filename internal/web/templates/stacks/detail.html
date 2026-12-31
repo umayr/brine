@@ -53,6 +53,8 @@
       {{if .CanRun}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" id="compose-validate" hx-post="/web/stacks/{{$ref}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
       {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$ref}}/edit" class="ui-button ui-button-outline ui-button-sm" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
     </div>
+    {{if .FilesUnlisted}}{{template "ui/alert" (dict "Level" "unknown" "Subject" "Files not listed")}}{{end}}
+    {{if .MoreFiles}}<p class="ui-note" id="files-more">More files not listed.</p>{{end}}
     {{range .Files}}
     <pre class="pk-panel ui-code language-pkl"{{if ne . $.ActiveFile}} hidden{{end}} data-file="{{.}}"><code class="language-pkl">{{index $.FileContents .}}</code></pre>
     {{end}}
