@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -328,8 +329,10 @@ func applyEnd(ctx context.Context, result host.Result, err error) (*agentapi.App
 	if result.RequestID != "" {
 		message := resultMessage(result)
 		var declined *host.Error
-		if result.Outcome == host.OutcomeDeclined && errors.As(err, &declined) {
-			message.Detail, message.Checks = declined.Detail, checkMessages(declined.Checks)
+		// The same of one that failed in its checks: no resource says why.
+		inChecks := result.Outcome == host.OutcomeFailed && !slices.ContainsFunc(result.Resources, func(r host.ResourceResult) bool { return r.State != host.ResourceNotAttempted })
+		if (result.Outcome == host.OutcomeDeclined || inChecks) && errors.As(err, &declined) {
+			message.Detail, message.Checks, message.Job = declined.Detail, checkMessages(declined.Checks), declined.Job
 		}
 		return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: message}}, nil
 	}
@@ -472,7 +475,7 @@ func refusalOf(ctx context.Context, err error) (*agentapi.Refusal, error) {
 		}
 		return nil, agentapi.NewError(agentapi.ReasonInternal, "the agent could not complete this")
 	}
-	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID, MoveId: refusal.MoveID, Checks: checkMessages(refusal.Checks), DataUnknown: unknownMessages(refusal.DataUnknown), Held: heldMessages(refusal.Held)}
+	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID, MoveId: refusal.MoveID, Job: refusal.Job, Checks: checkMessages(refusal.Checks), DataUnknown: unknownMessages(refusal.DataUnknown), Held: heldMessages(refusal.Held)}
 	for _, secret := range refusal.Secrets {
 		out.Secrets = append(out.Secrets, secretStateMessage(secret))
 	}

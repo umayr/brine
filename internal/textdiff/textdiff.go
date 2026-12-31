@@ -14,6 +14,10 @@ type Line struct {
 	Text string // with its end, so that a last line without one is known
 }
 
+// Table bounds the comparison of one file that a page shows: lines before times
+// after.
+const Table = 4 << 20
+
 // Split cuts text into lines, each with its end.
 func Split(text string) []string {
 	s := strings.SplitAfter(text, "\n")

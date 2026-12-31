@@ -180,10 +180,12 @@ func DigestSource(src Source, entrypoint string) (Digests, error) {
 		return Digests{}, &SourceError{err}
 	}
 	defer archive.Close()
-	return digests(archive, entrypoint)
+	return digests(archive, entrypoint, nil)
 }
 
-func digests(archive io.Reader, entrypoint string) (Digests, error) {
+// digests reads an archive whole. each, when set, is given every entry but the
+// folders, with a reader of its content that it need not finish.
+func digests(archive io.Reader, entrypoint string, each func(*tar.Header, io.Reader) error) (Digests, error) {
 	whole, files := sha256.New(), sha256.New()
 	fmt.Fprintf(files, "%q\n", entrypoint)
 	read := io.TeeReader(archive, whole)
@@ -199,6 +201,11 @@ func digests(archive io.Reader, entrypoint string) (Digests, error) {
 			continue
 		}
 		content := sha256.New()
+		if each != nil {
+			if err := each(h, io.TeeReader(entries, content)); err != nil {
+				return Digests{}, &SourceError{err}
+			}
+		}
 		if _, err := io.Copy(content, entries); err != nil {
 			return Digests{}, &SourceError{err}
 		}
@@ -223,7 +230,7 @@ func (src Source) noting(entrypoint string, files *string) Source {
 		if err != nil || !ok {
 			return archive, err
 		}
-		d, _ := digests(file, entrypoint)
+		d, _ := digests(file, entrypoint, nil)
 		*files = d.Files
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
 			archive.Close()

@@ -90,6 +90,8 @@ type Service struct {
 	Logf func(format string, args ...any)
 	// memoryTotal is the engine's last answer for its host's memory.
 	memoryTotal atomic.Int64
+	// cores is its last answer for its host's CPU cores.
+	cores atomic.Int64
 
 	logStreams, metricStreams, pulls, consoles counter
 	limits                                     consoleLimits
@@ -177,11 +179,12 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	return out, nil
 }
 
-// hostDetails asks the engine about its host, remembering the memory figure.
+// hostDetails asks the engine about its host, remembering its memory and cores.
 func (s *Service) hostDetails(ctx context.Context) (engine.HostDetails, error) {
 	details, err := s.Engine.ReadHostDetails(ctx)
 	if err == nil {
 		s.memoryTotal.Store(details.MemoryTotal)
+		s.cores.Store(int64(details.CPUCount))
 	}
 	return details, err
 }

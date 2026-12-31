@@ -41,6 +41,7 @@ func (h *stackPages) routes(r router) {
 	r.Post("/web/stacks/git", h.stackGitCreate)
 	r.short.Get("/stacks/{host}/{name}", h.stackDetail)
 	r.short.Get("/web/stacks/{host}/{name}/containers", h.stackContainers)
+	r.short.Get("/web/stacks/{host}/{name}/line-counts", h.stackLineCounts)
 	r.short.Get("/web/stacks/{host}/{name}/usage", h.stackUsage)
 	r.short.Get("/web/stacks/{host}/{name}/used-by", h.stackUsedBy)
 	r.short.Post("/web/stacks/{host}/{name}/auto-rollback", h.stackAutoRollback)

@@ -337,7 +337,7 @@ func (d *DockerEngine) try(ctx context.Context, c *creation, settings *container
 	if err := finishProbe(ctx, c.name, c.svc, c.volumes, c.probe, err, d.removeProbe); err != nil {
 		return err
 	}
-	return d.tryDevices(ctx, c.name, c.image, c.svc, c.stack)
+	return d.tryStart(ctx, c.name, c.image, c.svc, c.stack)
 }
 
 func portBindings(ports []config.PortBinding) (nat.PortSet, nat.PortMap) {

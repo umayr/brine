@@ -108,7 +108,7 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 	r, err := core.ReviewRemoval(h.stoppingRuns(ctx, engineID, stack), engine, asked)
 	switch {
 	case errors.Is(err, core.ErrManualJobRequired):
-		return nil, &Error{Reason: ReasonJobRequired, Detail: detail(err.Error(), ev.values)}
+		return nil, &Error{Reason: ReasonJobRequired, Detail: detail(err.Error(), ev.values), Job: core.ManualJob(err)}
 	case errors.Is(err, core.ErrJobBlocked), errors.Is(err, core.ErrDownHooksUnavailable):
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: detail(err.Error(), ev.values)}
 	case err != nil:

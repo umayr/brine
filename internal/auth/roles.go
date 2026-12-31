@@ -151,6 +151,7 @@ var routeRoles = map[string]Role{
 	"GET /api/stacks/{host}/{name}/plan":              RoleDeployer,
 	"GET /api/stacks/{host}/{name}/validate":          RoleDeployer,
 	"GET /web/stacks/{host}/{name}/download":          RoleDeployer,
+	"GET /web/stacks/{host}/{name}/line-counts":       RoleDeployer,
 	"GET /web/stacks/{host}/{name}/jobs":              RoleDeployer,
 	// Who uses each file the Compose tab shows.
 	"GET /web/stacks/{host}/{name}/used-by":         RoleDeployer,

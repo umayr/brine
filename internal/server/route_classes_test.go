@@ -256,6 +256,7 @@ var routeClasses = map[string]string{
 	"GET /web/stacks":                                            "viewer",
 	"GET /web/stacks/{host}/{name}/containers":                   "viewer",
 	"GET /web/stacks/{host}/{name}/jobs":                         "deployer",
+	"GET /web/stacks/{host}/{name}/line-counts":                  "deployer",
 	"GET /web/stacks/{host}/{name}/volumes":                      "viewer",
 	"GET /web/stacks/{host}/{name}/drift":                        "viewer",
 	"GET /web/stacks/{host}/{name}/host/history":                 "viewer",

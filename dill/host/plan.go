@@ -91,7 +91,9 @@ type Change struct {
 	External bool
 	// Detail says why a teardown keeps a network or volume, or warns of what
 	// goes with a volume it removes. Of a container an up keeps, it says that
-	// the recipe no longer has its service and whether it runs.
+	// the recipe no longer has its service and whether it runs. Of a container
+	// restarted for bound files that change, it names up to three of them and how
+	// many more, as text to show.
 	Detail string `json:",omitempty"`
 	// Services and Jobs are those that run the image of a [VerbPull]. On a
 	// container an up keeps, Services are those that mount what it mounts.
