@@ -58,6 +58,14 @@ func (h hostStack) noteImages(ctx context.Context, stack string, cfg *config.Dil
 	return nil
 }
 
+// recordedJobs is ctx that knows what the state folder records of the stack's
+// jobs, as a deploy through the host package does. The folder is read only once
+// h holds one.
+func (h *hostStack) recordedJobs(ctx context.Context, stack string) context.Context {
+	return host.RecordedJobs(ctx, stack, func() string { return h.engineID },
+		func(engineID, stack string) ([]byte, error) { return h.state.ReadJobs(engineID, stack) })
+}
+
 // lockHostState is lockHostStack with the folder.
 func lockHostState(ctx context.Context, opts commandOptions, engine orchestrator.Engine, kind, stack string) (hostStack, error) {
 	none := hostStack{release: func() {}}

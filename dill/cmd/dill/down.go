@@ -53,14 +53,15 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	}
 	defer engine.Close()
 
-	release, err := lockHostStack(ctx, opts, engine, st.Engine, sn)
+	held, err := lockHostState(ctx, opts, engine, st.Engine, sn)
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer held.release()
 	if _, err := giveHostDefaults(ctx, opts, engine, st.Config); err != nil {
 		return err
 	}
+	ctx = held.recordedJobs(ctx, sn)
 
 	// Named services leave the rest of the stack, and the jobs' records.
 	removal, err := core.ReviewRemoval(ctx, engine, core.RemovalRequest{Action: core.RemovalDown, Stack: sn, Config: st.Config, Services: args})
@@ -147,6 +148,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		return err
 	}
 
+	ctx = held.recordedJobs(ctx, sn)
 	asked := core.RemovalRequest{Action: core.RemovalTeardown, Stack: sn, Config: cfg, DeleteVolumes: *deleteVolumes, ForceImages: *force}
 	if *deleteVolumes {
 		records := held
