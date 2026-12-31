@@ -201,9 +201,12 @@ var heldRoutes = map[string]bool{
 	"POST /logout": true,
 
 	// A stack's own routes, with the role their level for it gives. Not here,
-	// so refused: moving it, which is between hosts; Git, whose checkout other
-	// stacks can share; its update rule, which names groups; and the note on its
-	// volumes, which is for deleting it.
+	// so refused: moving it, which is between hosts; the Git checkout of a stack
+	// from Git, which other stacks can share; its update rule, which names
+	// groups; and the note on its volumes, which is for deleting it.
+	// Cloning a workspace stack's files, which gives its own versions.
+	"GET /git/{host}/{name}.git/info/refs":                       true,
+	"POST /git/{host}/{name}.git/git-upload-pack":                true,
 	"GET /stacks/{host}/{name}":                                  true,
 	"GET /api/stacks/{host}/{name}":                              true,
 	"GET /api/stacks/{host}/{name}/updates":                      true,

@@ -274,67 +274,82 @@ func (a *Authenticator) inPages(next http.Handler) http.Handler {
 
 // serveToken serves a request that carries a bearer token: the owner's API
 // token, a personal one or the metrics key.
-func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next http.Handler, token string) {
-	user, owner, metrics := a.tokenIdentity(token)
-	switch {
-	case owner:
-		if !a.permits(r, RoleOwner) {
-			refuseRole(w, r, "bearer", user, RoleOwner)
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "bearer", user: user, role: RoleOwner, ownerKey: true})))
-		return
-	// The metrics key reads that one page and nothing else.
-	case metrics:
-		if r.Method != http.MethodGet || r.URL.Path != "/metrics" || r.URL.RawPath != "" || r.URL.RawQuery != "" {
-			noteIdentity(r.Context(), "key", metricsActor)
-			writeJSONError(w, http.StatusForbidden, "the metrics key only reads /metrics")
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "key", user: metricsActor})))
-		return
-	}
-	if info, expires, revoked, ok := a.limitedToken(token); ok {
-		info, status, why := a.permitsLimited(r, info)
-		if status != 0 {
-			noteIdentity(r.Context(), "bearer", info.user)
-			noteRole(r.Context(), info.role)
-			noteRefusal(r.Context())
-			writeJSONError(w, status, why)
-			return
-		}
-		serveBearer(w, r, next, info, expires, revoked)
-		return
-	}
-	actor, holder, role, proposer, lines, expires, revoked, ok := a.personalToken(token)
+func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next http.Handler, secret string) {
+	info, expires, revoked, ok := a.whoseToken(secret)
 	if !ok {
 		noteRefusal(r.Context())
 		writeJSONError(w, http.StatusUnauthorized, "invalid API token")
 		return
 	}
-	if lines != nil {
-		info := requestInfo{method: "bearer", user: actor, role: role, holder: holder, token: a.tokenID(token), held: a.resolve(lines)}
-		info, status := a.admitHeld(r, info, role)
-		if status != 0 {
-			refuseHeld(w, r, info, status)
-			return
-		}
+	info, status, why := a.judgeToken(r, info)
+	switch {
+	case status == 0:
 		serveBearer(w, r, next, info, expires, revoked)
-		return
+	case why != "":
+		noteIdentity(r.Context(), info.method, info.user)
+		noteRole(r.Context(), info.role)
+		noteRefusal(r.Context())
+		writeJSONError(w, status, why)
+	case info.held != nil:
+		refuseHeld(w, r, info, status)
+	default:
+		refuseRole(w, r, info.method, info.user, info.role)
 	}
-	if !a.permits(r, role) && !(proposer != nil && a.permitsProposal(r, proposer)) {
-		refuseRole(w, r, "bearer", actor, role)
-		return
+}
+
+// whoseToken is whose secret is, of every kind of token there is, before what
+// it may do is judged. revoked is nil for a key that does not end.
+func (a *Authenticator) whoseToken(secret string) (info requestInfo, expires time.Time, revoked context.Context, ok bool) {
+	user, owner, metrics := a.tokenIdentity(secret)
+	switch {
+	case owner:
+		return requestInfo{method: "bearer", user: user, role: RoleOwner, ownerKey: true}, expires, nil, true
+	case metrics:
+		return requestInfo{method: "key", user: metricsActor}, expires, nil, true
 	}
-	serveBearer(w, r, next, requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer, token: a.tokenID(token)}, expires, revoked)
+	if info, expires, revoked, ok = a.limitedToken(secret); ok {
+		return info, expires, revoked, true
+	}
+	actor, holder, role, proposer, lines, expires, revoked, ok := a.personalToken(secret)
+	if !ok {
+		return requestInfo{}, expires, nil, false
+	}
+	info = requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer, token: a.tokenID(secret)}
+	if lines != nil {
+		info.held = a.resolve(lines)
+	}
+	return info, expires, revoked, true
+}
+
+// judgeToken is what the token behind info may do with r, by one rule for the
+// API, the pages a token reaches and Git. status is 0 where it may, and info is
+// then as the handler sees it. why is empty where the refusal is a role's or a
+// held person's, which the caller words.
+func (a *Authenticator) judgeToken(r *http.Request, info requestInfo) (requestInfo, int, string) {
+	switch {
+	// The metrics key reads that one page and nothing else.
+	case info.method == "key":
+		if r.Method != http.MethodGet || r.URL.Path != "/metrics" || r.URL.RawPath != "" || r.URL.RawQuery != "" {
+			return info, http.StatusForbidden, "the metrics key only reads /metrics"
+		}
+	case info.limit != nil:
+		return a.permitsLimited(r, info)
+	case info.held != nil:
+		info, status := a.admitHeld(r, info, info.role)
+		return info, status, ""
+	case !a.permits(r, info.role) && !(info.proposer != nil && a.permitsProposal(r, info.proposer)):
+		return info, http.StatusForbidden, ""
+	}
+	return info, 0, ""
 }
 
 // serveBearer serves an admitted request of a token that ends at expires, or
 // with revoked.
 func serveBearer(w http.ResponseWriter, r *http.Request, next http.Handler, info requestInfo, expires time.Time, revoked context.Context) {
 	ctx := withInfo(r.Context(), info)
-	// A stream ends with its token. A change that was admitted finishes.
-	if !requiresCSRF(r.Method) {
+	// A stream ends with its token. A change that was admitted finishes; what
+	// Git sends by POST is only read.
+	if revoked != nil && (!requiresCSRF(r.Method) || gitAddress(r)) {
 		ctx2, cancel := context.WithDeadline(ctx, expires)
 		defer cancel()
 		defer context.AfterFunc(revoked, cancel)()
