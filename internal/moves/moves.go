@@ -639,6 +639,10 @@ func (s *Service) Unmark(ctx context.Context, stack store.StackID, name, host, c
 	}
 	s.mu.Lock()
 	err := s.free(stack)
+	var own []string // the moves of this stack that leave a mark
+	if m := s.all[stack]; m != nil {
+		own = []string{m.ID, m.BackID}
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return err
@@ -650,7 +654,8 @@ func (s *Service) Unmark(ctx context.Context, stack store.StackID, name, host, c
 	if state == nil || !blocks(state) {
 		return ErrNoMark
 	}
-	if err := s.unmark(ctx, host, name, state.GetMoveId()); err != nil {
+	// A mark that no move of this stack left is that of one which had its name.
+	if err := s.unmark(ctx, host, name, state.GetMoveId(), !slices.Contains(own, state.GetMoveId())); err != nil {
 		return err
 	}
 	// Its stack may be there again already, set by hand as the new host was lost.

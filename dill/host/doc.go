@@ -954,7 +954,9 @@
 // [Host.VerifyMoveData] compares what arrived. [Host.FinishMove] on the new host
 // needs all of them verified. The old host stays marked until [Host.CancelMove],
 // which on the new host deletes what the move wrote and on the old one only the
-// mark. After a failure or a restart, ask [Host.MoveStatus] and repeat the call.
+// mark. While the old host is marked, [Host.KeptContainers] lists none there;
+// where the mark is ended for another stack of the same name,
+// [Host.CancelMoveForAnother] takes the moved one's off its record. After a failure or a restart, ask [Host.MoveStatus] and repeat the call.
 //
 // # Looking into a stack's data
 //

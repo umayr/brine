@@ -971,6 +971,23 @@ func unmark(t *testing.T, w *world) {
 	if v = w.now(); v.State != Returned || !w.hosts[oldHost].may() {
 		t.Fatalf("%+v", v)
 	}
+	if w.hosts[oldHost].Another {
+		t.Error("the stack that moved was taken for another one")
+	}
+}
+
+// A later stack of the same name has no record of the move whose mark is in its
+// way: the host is told that what it kept is not this stack's.
+func TestUnmarkForAnotherStack(t *testing.T) { inWorld(t, unmarkForAnother) }
+
+func unmarkForAnother(t *testing.T, w *world) {
+	w.begin()
+	w.rest()
+	w.hosts[newHost].Data = nil // the moved stack is gone from there
+	must(t, w.svc.Unmark(t.Context(), "_later", theStack, oldHost, theStack))
+	if !w.hosts[oldHost].Another || !w.hosts[oldHost].may() {
+		t.Fatalf("another %t", w.hosts[oldHost].Another)
+	}
 }
 
 func TestUnreadableRecordHoldsTheStack(t *testing.T) { inWorld(t, unreadableRecordHoldsTheStack) }
