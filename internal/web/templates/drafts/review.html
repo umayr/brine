@@ -22,7 +22,7 @@
   <form id="draft-discard" method="post" action="/drafts/{{.ID}}/discard" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>
   <div class="ui-actions ui-bar ui-bar-actions" role="group" aria-label="Draft actions">
     {{if and .Review (not .Blocked)}}<button data-bar type="submit" form="draft-accept" class="ui-button ui-button-primary" disabled autocomplete="off" aria-describedby="draft-accept-check draft-accept-note">Accept</button>{{end}}
-    <button data-bar type="submit" form="draft-discard" class="ui-button ui-button-outline" data-confirm-title="Discard draft" data-confirm="Discard this draft? It cannot be brought back.">Discard</button>
+    <button data-bar type="submit" form="draft-discard" class="ui-button ui-button-danger" data-confirm-title="Discard draft" data-confirm="Discard this draft? It cannot be brought back.">Discard</button>
     {{if and .Review (not .Blocked)}}<span class="ui-cell-sub" id="draft-accept-check" role="status">Accept waits for the check below.</span>{{end}}
   </div>
   {{if .Review}}

@@ -29,8 +29,10 @@
     get('confirmation-title').textContent = title;
     get('confirmation-message').textContent = message;
     submit.textContent = label;
-    submit.classList.toggle('ui-button-danger', action === 'regenerate');
-    submit.classList.toggle('ui-button-primary', action !== 'regenerate');
+    // Red where an old token or key stops for good.
+    const lost = action === 'regenerate' || action === 'revoke_metrics_key' || (action === 'create_metrics_key' && !get('revoke-key').hidden);
+    submit.classList.toggle('ui-button-danger', lost);
+    submit.classList.toggle('ui-button-primary', !lost);
     request = { action, ...fields };
     error.hidden = true;
     current.value = '';
@@ -84,7 +86,11 @@
   const createKey = get('create-key');
   const revokeKey = get('revoke-key');
   function setKey(value) {
-    if (createKey) createKey.textContent = value ? 'Replace key' : 'Create key';
+    if (createKey) {
+      createKey.textContent = value ? 'Replace key' : 'Create key';
+      createKey.classList.toggle('ui-button-danger', !!value);
+      createKey.classList.toggle('ui-button-outline', !value);
+    }
     revokeKey.hidden = !value;
     get('key-status').textContent = value ? 'Key created.' : 'Key revoked.';
     showKey(value || '');

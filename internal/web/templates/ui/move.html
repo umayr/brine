@@ -24,7 +24,7 @@
       <p>{{.To.Name}} cannot be asked whether it finished this move. Go on only if the stack does not run there: otherwise it may run on both hosts, with different data. Its copies are deleted once it is back.</p>
       <input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><input type="hidden" name="unasked" value="1">
       {{template "move-confirm" (dict "ID" "move-unasked-confirm" "Stack" $stack)}}
-      <button type="submit" class="ui-button ui-button-outline ui-button-danger">Cancel without it</button>
+      <button type="submit" class="ui-button ui-button-danger">Cancel without it</button>
     </form></details>{{end}}
   {{end}}
   {{if eq .State "done" "cancelled" "returned"}}<div class="ui-actions"><a class="ui-button {{if eq .State "done"}}ui-button-primary{{else}}ui-button-outline{{end}}" id="move-plan" href="/stacks/{{$ref}}">Open stack</a></div>{{end}}
@@ -56,7 +56,7 @@
     <p>The app is taken down on {{.To.Name}} and the stack goes back to {{.From.Name}}, with the data as it was{{if not .DownAt.IsZero}} {{template "stack-time" .DownAt}}{{end}}. <b>Everything written on {{.To.Name}} since then is lost to it</b>: it stays in the volumes there, and Brine does not bring it back.</p>
     <input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}">
     {{template "move-confirm" (dict "ID" "move-return-confirm" "Stack" $stack)}}
-    <button type="submit" class="ui-button ui-button-outline ui-button-danger">Move back</button>
+    <button type="submit" class="ui-button ui-button-danger">Move back</button>
   </form></details>
 {{end}}
 {{end}}
@@ -104,7 +104,7 @@
       <p data-move-old-data>If that move took a stack of this name off {{.Name}}, its data is still there: the stack here then uses it, a deploy changes it, and Teardown can delete it. Its secret files there are then removed or written over.</p>
       <input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="host" value="{{.ID}}">
       {{template "move-confirm" (dict "ID" (print "move-unmark-" .ID) "Stack" $stack)}}
-      <button type="submit" class="ui-button ui-button-outline ui-button-danger">End move</button>
+      <button type="submit" class="ui-button ui-button-danger">End move</button>
     </form></details>{{end}}
 </section>
 {{end}}

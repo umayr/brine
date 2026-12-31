@@ -24,7 +24,7 @@
       <dl class="ui-lines-facts">
         <div><dt>Updated</dt><dd>{{template "stack-time" .UpdatedAt}}</dd></div>
       </dl>
-      <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" aria-label="Delete {{.Name}}" data-delete-recipe="{{.Slug}}" data-name="{{.Name}}">{{icon "trash-2"}}<span>Delete</span></button>
+      <button type="button" class="ui-button ui-button-danger ui-button-sm" aria-label="Delete {{.Name}}" data-delete-recipe="{{.Slug}}" data-name="{{.Name}}">{{icon "trash-2"}}<span>Delete</span></button>
     </div>
   </li>
   {{end}}

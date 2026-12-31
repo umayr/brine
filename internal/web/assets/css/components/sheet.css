@@ -26,5 +26,4 @@
 .ui-app .ui-sheet [data-sheet-actions] > .ui-button > svg { grid-column: 1; grid-row: 1 / span 2; width: 1.125rem; height: 1.125rem; color: var(--text-dim); }
 .ui-app .ui-sheet [data-sheet-actions] > .ui-button > span { grid-column: 2; min-width: 0; }
 .ui-sheet .ui-action-does { display: block; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); overflow-wrap: anywhere; }
-.ui-app .ui-sheet [data-sheet-actions] > .ui-button-danger, .ui-app .ui-sheet [data-sheet-actions] > .ui-button-danger > svg { color: var(--status-err); }
 .ui-sheet .ui-kbd { display: none; }
