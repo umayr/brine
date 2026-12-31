@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -28,9 +29,12 @@ type hostField struct {
 type hostChange struct {
 	Verb, Kind, Name, Service string
 	External                  bool
-	// Detail is why a teardown keeps a volume or a network.
+	// Detail is why a teardown keeps a volume or a network, or the file a
+	// service is restarted for.
 	Detail string
 	Fields []hostField
+	// File is set on a review, for a file that it changes.
+	File *planFile
 	// Container is the container as it is now, which only a recover's plan has.
 	Container *hostContainer
 }
@@ -125,7 +129,20 @@ func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan
 			continue
 		}
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
+		// A restart for bound files names the first of them, not the reason.
+		files := []string(nil)
+		if c.GetResource().GetKind() == "container" && c.GetVerb() != "keep" && c.GetDetail() != "" &&
+			slices.ContainsFunc(c.GetFields(), func(f *agentapi.PlannedField) bool { return f.GetName() == "reason" }) {
+			files = strings.Split(c.GetDetail(), "\n")
+			ch.Detail = files[0]
+			if len(files) > 1 {
+				ch.Detail += fmt.Sprintf(" +%d", len(files)-1)
+			}
+		}
 		for _, f := range c.GetFields() {
+			if f.GetName() == "reason" && len(files) > 0 {
+				continue
+			}
 			field := hostField{Name: fieldLabel(f.GetName()), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()}
 			if f.GetName() == "image_id" || f.GetName() == "image" {
 				field.nameImages(rec, func(id string) string { return refOf(ch.Service, id) })

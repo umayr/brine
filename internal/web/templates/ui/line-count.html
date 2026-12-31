@@ -1,0 +1,6 @@
+{{/* ui/line-count: the lines a file gains and loses, as anything with Added and Removed. Nothing where it has neither.
+     Each side is said only where it has lines. */ -}}
+{{define "ui/line-count"}}{{if or .Added .Removed}}<span class="ui-line-count" data-line-count>
+  {{- if .Added}}<span class="ui-line-count-add" aria-hidden="true">+{{.Added}}</span>{{end}}
+  {{- if .Removed}}<span class="ui-line-count-del" aria-hidden="true">−{{.Removed}}</span>{{end -}}
+  <span class="sr-only">{{if .Added}}{{.Added}} added{{end}}{{if and .Added .Removed}}, {{end}}{{if .Removed}}{{.Removed}} removed{{end}}</span></span>{{end}}{{end}}
