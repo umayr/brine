@@ -39,6 +39,8 @@ The token stays in your shell history and client settings. Never paste it into a
 After **Accept**, schedules, triggers, runs, backups and the API are refused for the stack until your own **Apply** succeeds. A scheduled stop then leaves the app running.
 :::
 
+A [proposal from a person](/access/people/#propose-a-change) is reviewed the same way.
+
 1. As an owner, open the draft from the agent's link or the stack.
 2. Read **Look at this first**: lines that can behave differently later.
 3. Read the **Check** and every changed line under **Files**.
