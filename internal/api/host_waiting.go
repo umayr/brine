@@ -90,7 +90,6 @@ type waitEnded struct {
 type waitingAnswer struct {
 	Review *waitingReview `json:"review,omitempty"`
 	Deploy *waitingWork   `json:"deploy,omitempty"`
-	Save   *waitingWork   `json:"save,omitempty"`
 	Ended  *waitEnded     `json:"ended,omitempty"`
 }
 
@@ -118,7 +117,7 @@ func (h *stackHandler) waiting(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "what waits cannot be read (state_unavailable)")
 		return
 	}
-	out := waitingAnswer{Deploy: workShown(now.Deploy), Save: workShown(now.Save)}
+	out := waitingAnswer{Deploy: workShown(now.Deploy)}
 	if rec := now.Review; rec != nil {
 		out.Review = &waitingReview{Request: rec.RequestID, Action: string(rec.ActionName()), By: rec.Waits.By, Since: rec.Waits.Since, Runs: heldRuns(rec.Waits.Runs)}
 	}

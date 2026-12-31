@@ -50,7 +50,7 @@ func main() {
 	dev := flag.Bool("dev", false, "read templates and static files from the source tree on every request")
 	withAuth := flag.Bool("auth", false, "enable disposable admin login (fixture-only-not-a-secret)")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
-	syntheticStackJobs := flag.Bool("synthetic-stack-jobs", false, "with --synthetic-webhooks, recipes with several, one and no jobs, old backup schedules, scheduled jobs and saves, and stacks with snapshot blocks")
+	syntheticStackJobs := flag.Bool("synthetic-stack-jobs", false, "with --synthetic-webhooks, recipes with several, one and no jobs, and scheduled jobs and saves")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
@@ -136,7 +136,7 @@ func main() {
 		}
 	}
 	if *syntheticStackJobs {
-		for _, name := range []string{"notes", "ledger", "gallery", "vault", "mailbox", "ferry", "orchard", "lantern", "quarry", "meadow"} {
+		for _, name := range []string{"notes", "orchard", "lantern", "quarry", "meadow"} {
 			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", name)
 			if _, err := st.Create(name, pkl); err != nil {
 				log.Fatal(err)
@@ -230,14 +230,14 @@ func main() {
 			return found.ID, found.Name, nil
 		},
 	}
-	jobs, blocks := map[string][]string{}, []string(nil)
+	jobs := map[string][]string{}
 	if *withAuth {
 		jobs["homepage"] = []string{"migrate", "seed"}
 	}
 	if *syntheticStackJobs {
-		jobs, blocks = stackJobs, stackSnapshots
+		jobs = stackJobs
 	}
-	if runner.InProcess, err = fixtureValidateOptions(dir, jobs, blocks); err != nil {
+	if runner.InProcess, err = fixtureValidateOptions(dir, jobs); err != nil {
 		log.Fatal(err)
 	}
 	if *syntheticUsedBy {
@@ -264,12 +264,10 @@ func main() {
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			loginOnly := *withAuth && r.Method == http.MethodPost && (r.URL.Path == "/login" || r.URL.Path == "/logout")
-			// A backup schedule changes only the fixture's own webhook store.
+			// Webhooks, and a stack's backups, change only the fixture's own files.
 			hooksOnly := *syntheticWebhooks && (strings.HasPrefix(r.URL.Path, "/api/webhooks/") ||
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost) ||
-				*syntheticStackJobs && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/ledger/backups" ||
-					strings.HasPrefix(r.URL.Path, "/web/stacks/local/gallery/backups") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/vault/backups") ||
-					strings.HasPrefix(r.URL.Path, "/web/stacks/local/orchard/backups") ||
+				*syntheticStackJobs && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/stacks/local/orchard/backups") ||
 					// The switch of the warning of a stack with no backup.
 					r.URL.Path == "/settings/switches/warn-no-backup"))
 			// Hiding a message changes only the fixture's own file.
@@ -400,9 +398,6 @@ func main() {
 		pages.Triggers = fixtureHookDispatcher{st}
 		if *syntheticStackJobs {
 			pages.Switches = switches.Open(filepath.Join(dir, switches.File), switches.Start{})
-			if err := seedOldBackups(pages.Webhooks, st); err != nil {
-				log.Fatal(err)
-			}
 			if err := seedStackDeploys(dir); err != nil {
 				log.Fatal(err)
 			}
@@ -453,9 +448,6 @@ func main() {
 		}
 		go service.RunWaits(context.Background())
 		pages.StackJobs = newFixtureJobs(time.Now())
-		if err := seedNightlyRuns(service.Requests.Store, idOf(jobsStack), time.Now().UTC()); err != nil {
-			log.Fatal(err)
-		}
 	}
 	pages.Fleet = fleet.New(pages.Paired)
 	handler, err := web.New(pages)

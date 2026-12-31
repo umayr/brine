@@ -42,7 +42,6 @@ var (
 	ErrBackupWaits     = Named("backup_source_not_approved", NewNotSent("the backup was skipped: the stack's files or variables are not those last approved and deployed"))
 	// ErrDeployedChanged is ErrBackupWaits for a job started as last deployed.
 	ErrDeployedChanged = Named("deployed_source_changed", NewNotSent("the last deploy changed since this was planned, or nobody approved it; deploy the stack"))
-	ErrBackupChanged   = NewNotSent("the backup schedule names another job than when this was planned, so plan again")
 	errApprovalUnread  = NewNotSent("whether this stack needs a second person cannot be read")
 )
 
@@ -83,9 +82,8 @@ func (s *Service) approval(stack store.StackID) (*store.Approval, error) {
 }
 
 // mayApply is the one check of who may send rec. It returns who approved it,
-// which is empty where nobody had to. perRun names the variable that differs on
-// every run of a backup job, and is empty for anything else.
-func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (string, error) {
+// which is empty where nobody had to.
+func (s *Service) mayApply(ctx context.Context, rec *Record) (string, error) {
 	set, err := s.approval(rec.StackID)
 	if err != nil {
 		return "", err
@@ -94,7 +92,7 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 	// deployed is checked here again, whether or not the stack needs a second
 	// person.
 	if rec.RunsDeployed() {
-		err := s.backupCurrent(rec, set, "")
+		err := s.backupCurrent(rec, set)
 		if errors.Is(err, ErrBackupWaits) && rec.ActionName() == ActionJobStart {
 			return "", ErrDeployedChanged
 		}
@@ -112,8 +110,6 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 	}
 	who, token, ok := auth.Who(ctx)
 	switch {
-	case !ok && perRun != "":
-		return "", s.backupCurrent(rec, set, perRun)
 	case !ok:
 		return "", ErrAutoCannot
 	case rec.Expired(time.Now()):
@@ -133,15 +129,6 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 		}
 		if slices.Contains(rec.ChangedBy, who) || slices.Contains(now, who) {
 			return "", ErrOwnSource
-		}
-	}
-	if s.BackupJob != nil && IsDeploy(rec.ActionName()) {
-		job, err := s.BackupJob(ctx, rec.StackID)
-		if err != nil {
-			return "", fmt.Errorf("%w: %w", errApprovalUnread, err)
-		}
-		if job != rec.BackupJob {
-			return "", ErrBackupChanged
 		}
 	}
 	if err := s.StillOfStack(ctx, rec); err != nil {
@@ -205,39 +192,22 @@ func (s *Service) bindings(stack store.StackID) (int64, error) {
 // MayApply is what Apply would answer about a second person, for a page to say
 // before anyone presses.
 func (s *Service) MayApply(ctx context.Context, rec *Record) (string, error) {
-	return s.mayApply(ctx, rec, "")
+	return s.mayApply(ctx, rec)
 }
 
-// backupCurrent lets a backup run without a person only on the files and
+// backupCurrent lets a run of what was deployed go only on the files and
 // variables that the newest deploy of the stack ran, when that deploy succeeded
-// and was approved, or was sent before a second person was needed. A backup is a
-// job run or a save. set is nil where a second person was never asked for.
-func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string) error {
-	var last *Record
-	var recovered bool
-	var err error
-	if rec.RunsDeployed() {
-		last, recovered, err = s.runningDeploy(rec.StackID, rec.Host)
-	} else {
-		last, err = s.lastDeploy(rec.StackID, rec.Host)
-	}
+// and was approved, or was sent before a second person was needed. set is nil
+// where a second person was never asked for.
+func (s *Service) backupCurrent(rec *Record, set *store.Approval) error {
+	last, recovered, err := s.runningDeploy(rec.StackID, rec.Host)
 	if err != nil {
 		return err
 	}
 	if last == nil || recovered || last.Outcome != OutcomeSucceeded || unapproved(last, set) ||
 		last.EngineID != rec.EngineID || rec.ArchiveDigest == "" || last.ArchiveDigest != rec.ArchiveDigest ||
-		last.BindingsRevision != rec.BindingsRevision || last.request().GetRecipe().GetEntrypoint() != rec.request().GetRecipe().GetEntrypoint() {
-		return ErrBackupWaits
-	}
-	// Only the job that was the backup when that deploy was sent. A run of what
-	// was deployed is not held to it: its commands are those that were approved.
-	if !rec.RunsDeployed() && (jobName(rec) == "" || last.BackupJob != jobName(rec)) {
-		return ErrBackupWaits
-	}
-	now, then := maps.Clone(rec.VariableDigests), maps.Clone(last.VariableDigests)
-	delete(now, perRun)
-	delete(then, perRun)
-	if !maps.Equal(now, then) {
+		last.BindingsRevision != rec.BindingsRevision || last.request().GetRecipe().GetEntrypoint() != rec.request().GetRecipe().GetEntrypoint() ||
+		!maps.Equal(rec.VariableDigests, last.VariableDigests) {
 		return ErrBackupWaits
 	}
 	return nil
@@ -326,7 +296,7 @@ func samePlan(a, b *Record) bool {
 		}
 		return p.GetDigest()
 	}
-	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && a.BackupJob == b.BackupJob && slices.Equal(a.ChangedBy, b.ChangedBy) && a.Host == b.Host && a.EngineID == b.EngineID &&
+	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && slices.Equal(a.ChangedBy, b.ChangedBy) && a.Host == b.Host && a.EngineID == b.EngineID &&
 		a.ActionName() == b.ActionName() && a.ArchiveDigest == b.ArchiveDigest && a.Revision == b.Revision &&
 		a.VariablesDigest == b.VariablesDigest && a.BindingsRevision == b.BindingsRevision && digest(a) != "" && digest(a) == digest(b)
 }

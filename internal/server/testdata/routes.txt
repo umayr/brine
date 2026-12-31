@@ -156,7 +156,7 @@ GET /web/palette	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/recipe-stacks/{id}	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /web/runs/{id}	viewer	-	PUT:405 PATCH:405 DELETE:405
 GET /web/stacks	viewer	-	PUT:405 PATCH:405 DELETE:405
-GET /web/stacks/{host}/{name}/backups	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{host}/{name}/backups	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/containers	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/download	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/drift	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -349,10 +349,8 @@ POST /web/stacks/git	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/approval/off	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/approval/on	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/auto-rollback	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
-POST /web/stacks/{host}/{name}/backups	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/destination	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/job	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
-POST /web/stacks/{host}/{name}/backups/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/run	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/change/discard	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/change/keep	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

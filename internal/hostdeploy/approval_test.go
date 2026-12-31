@@ -200,57 +200,54 @@ func TestAutomaticDeploysPlanAndWait(t *testing.T) {
 	}
 }
 
-func TestBackupRunsOnlyOnWhatWasApproved(t *testing.T) {
+// A save, and a job started as last deployed, need nobody: only on the files and
+// variables of an approved deploy, though.
+func TestRunsOfWhatIsDeployedOnlyRunWhatWasApproved(t *testing.T) {
 	t.Parallel()
 	f := newFake()
 	f.apply = done()
 	s, in, set := protect(t, f)
-	s.BackupJob = func(context.Context, store.StackID) (string, error) { return "backup", nil }
 	ctx := context.Background()
-	backup := in
-	backup.Action, backup.Job, backup.PerRunVariable = ActionJob, "backup", "RUN"
-	backup.Variables = map[string]string{"BRINE_VAR_A": "1", "RUN": "one"}
-
-	// Never deployed: skipped, and nothing is left waiting.
-	if _, err := s.Automate(ctx, backup, nil); !errors.Is(err, ErrBackupWaits) || f.applies != 0 {
-		t.Fatal(err)
-	}
-	if w, _ := s.Waiting(in.Stack); w != nil {
-		t.Fatalf("a backup waits: %+v", w)
-	}
-
 	person := signedIn(t, auth.RoleOwner)
 	rec := planAs(t, s, ctx, in)
-	// The person's waiting plan stays through a backup.
-	_, _ = s.Automate(ctx, backup, nil)
+	// Never deployed.
+	save := *rec
+	save.Action = ActionSave
+	if _, err := s.MayApply(ctx, &save); !errors.Is(err, ErrBackupWaits) {
+		t.Fatalf("never deployed: %v", err)
+	}
 	run, err := s.Apply(person, applyIn(rec, in))
 	if err != nil {
 		t.Fatal(err)
 	}
 	wait(t, run)
 
-	f.apply = done()
-	if out, err := s.Automate(ctx, backup, nil); err != nil || !out.Sent {
-		t.Fatalf("after an approved deploy: %v", err)
+	last, err := s.Store.Load(in.Stack, rec.RequestID)
+	testutil.OK(t, err)
+	save = *last
+	save.Action = ActionSave
+	start := save
+	start.Action, start.Base = ActionJobStart, last.RequestID
+	check := func(when string, rec *Record, want error) {
+		t.Helper()
+		if _, err := s.MayApply(ctx, rec); !errors.Is(err, want) {
+			t.Fatalf("%s: %v", when, err)
+		}
 	}
-	other := backup
-	other.Variables = map[string]string{"BRINE_VAR_A": "2", "RUN": "two"}
-	if _, err := s.Automate(ctx, other, nil); !errors.Is(err, ErrBackupWaits) {
-		t.Fatalf("other variables: %v", err)
-	}
-	// Protection turned on after an unapproved deploy lets that one be backed up.
-	last, _ := s.Store.Load(in.Stack, rec.RequestID)
+	check("after an approved deploy", &save, nil)
+	check("after an approved deploy", &start, nil)
+	other := save
+	other.VariableDigests = map[string]string{"BRINE_VAR_A": "other"}
+	check("other variables", &other, ErrBackupWaits)
+	other.Action, other.Base = ActionJobStart, last.RequestID
+	check("other variables", &other, ErrDeployedChanged)
+	// Protection turned on after an unapproved deploy lets that one be run.
 	last.ApprovedBy = ""
 	testutil.OK(t, s.Store.Save(last))
-	f.apply = done()
-	if _, err := s.Automate(ctx, backup, nil); !errors.Is(err, ErrBackupWaits) {
-		t.Fatalf("unapproved since it was protected: %v", err)
-	}
+	check("unapproved since it was protected", &save, ErrBackupWaits)
+	check("unapproved since it was protected", &start, ErrDeployedChanged)
 	set.At = time.Now().UTC()
-	f.apply = done()
-	if _, err := s.Automate(ctx, backup, nil); err != nil {
-		t.Fatalf("deployed before it was protected: %v", err)
-	}
+	check("deployed before it was protected", &save, nil)
 }
 
 // tokenContext is the context of a request sent with the owner's API token.
@@ -384,33 +381,6 @@ func TestChangersThatCannotBeReadPlanNothing(t *testing.T) {
 	}
 }
 
-// Only the job that was the backup when the last approved deploy was sent runs
-// with nobody asked.
-func TestAnotherJobNamedAsTheBackupWaits(t *testing.T) {
-	t.Parallel()
-	f := newFake()
-	f.apply = done()
-	s, in, _ := protect(t, f)
-	configured := "backup"
-	s.BackupJob = func(context.Context, store.StackID) (string, error) { return configured, nil }
-	person := signedIn(t, auth.RoleOwner)
-	rec := planAs(t, s, context.Background(), in)
-	run, err := s.Apply(person, applyIn(rec, in))
-	if err != nil {
-		t.Fatal(err)
-	}
-	wait(t, run)
-
-	configured = "drop-database"
-	job := in
-	job.Action, job.Job, job.PerRunVariable = ActionJob, "drop-database", "RUN"
-	job.Variables = map[string]string{"BRINE_VAR_A": "1", "RUN": "one"}
-	f.apply = done()
-	if out, err := s.Automate(context.Background(), job, nil); !errors.Is(err, ErrBackupWaits) || out.Sent {
-		t.Fatalf("another job ran with no second person: %v", err)
-	}
-}
-
 // A person's plan replaces their own waiting plan and leaves another's.
 func TestAnothersWaitingPlanIsNotReplaced(t *testing.T) {
 	t.Parallel()
@@ -439,41 +409,6 @@ func TestAnothersWaitingPlanIsNotReplaced(t *testing.T) {
 	if all, err := s.WaitingPlans(in.Stack); err != nil || len(all) != 0 {
 		t.Fatalf("still waiting: %v %+v", err, all)
 	}
-}
-
-// The job recorded for the deploy is the one its plan was shown with.
-func TestAnotherBackupJobNamedWhileThePlanWaitsIsNotApproved(t *testing.T) {
-	t.Parallel()
-	f := newFake()
-	f.apply = done()
-	s, in, _ := protect(t, f)
-	configured := "backup"
-	s.BackupJob = func(context.Context, store.StackID) (string, error) { return configured, nil }
-	approver := signedIn(t, auth.RoleOwner)
-
-	rec := planAs(t, s, context.Background(), in)
-	plannedBy(t, s, rec, "sso:bob") // Bob planned; the review names the job "backup"
-	configured = "drop-database"    // the schedule is changed while it waits
-	_, err := s.Apply(approver, applyIn(rec, in))
-	if !errors.Is(err, ErrBackupChanged) {
-		t.Fatalf("approved with another job than was shown: %v", err)
-	}
-	// Planned again, the job shown is the new one.
-	rec = planAs(t, s, context.Background(), in)
-	plannedBy(t, s, rec, "sso:bob")
-	if rec.BackupJob != "drop-database" {
-		t.Fatalf("the plan names %q", rec.BackupJob)
-	}
-	configured = "backup"
-	if _, err = s.MayApply(approver, rec); !errors.Is(err, ErrBackupChanged) {
-		t.Fatalf("approved with another job than was shown: %v", err)
-	}
-	configured = "drop-database"
-	run, err := s.Apply(approver, applyIn(rec, in))
-	if err != nil {
-		t.Fatal(err)
-	}
-	wait(t, run)
 }
 
 // A plan a token made was read by nobody, so whoever changed what it reads may

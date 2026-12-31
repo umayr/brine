@@ -157,7 +157,7 @@ func TestACancelEndsWhatBeganToWaitMeanwhile(t *testing.T) {
 	st := r.stack(t)
 	go func() { done <- r.CancelWait(cancelling, st, "admin") }()
 	<-cancelling.reached
-	testutil.OK(t, r.HoldWork(t.Context(), st, Held{Kind: HeldGit, Host: hostdeploy.LocalHost, Commit: "abc", Asked: at.at}, false))
+	testutil.OK(t, r.HoldWork(t.Context(), st, Held{Kind: HeldGit, Host: hostdeploy.LocalHost, Commit: "abc", Asked: at.at}))
 	unlock()
 	testutil.OK(t, <-done)
 	if got := r.last["web"]; got.State != "refused" || got.Reason != hostdeploy.WaitCancelled {

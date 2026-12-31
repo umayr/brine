@@ -105,39 +105,19 @@ func (r *Runner) validate(ctx context.Context, pklPath string, content *string) 
 	return c.Validate(ctx, content)
 }
 
-// Backable is what a recipe has that a backup can be made of: its jobs, and the
-// services with a snapshot block. SnapshotsStop says that saving one of those
-// stops it.
-type Backable struct {
-	Jobs, Snapshots []string
-	SnapshotsStop   bool
-}
-
-// Backable evaluates the .pkl file and returns what of it can be backed up. An
-// error means that this is not known, which is not the same as there being
-// nothing.
-func (r *Runner) Backable(ctx context.Context, pklPath string) (Backable, error) {
+// Jobs evaluates the .pkl file and returns the names of its jobs. An error means
+// they are not known, which is not the same as there being none.
+func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
 	c, err := r.Copy(ctx, pklPath)
 	if err != nil {
-		return Backable{}, err
+		return nil, err
 	}
 	defer c.Close()
 	result, err := c.evaluate(ctx, nil)
 	if err != nil {
-		return Backable{}, err
+		return nil, err
 	}
-	jobs, err := answer(result, c.folder)
-	if err != nil {
-		return Backable{}, err
-	}
-	return Backable{Jobs: jobs, Snapshots: result.Snapshots, SnapshotsStop: result.SnapshotsStop}, nil
-}
-
-// Jobs evaluates the .pkl file and returns the names of its jobs. An error means
-// they are not known, which is not the same as there being none.
-func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
-	found, err := r.Backable(ctx, pklPath)
-	return found.Jobs, err
+	return answer(result, c.folder)
 }
 
 // ConfinedSecrets are the secret files the services of the .pkl file need, as

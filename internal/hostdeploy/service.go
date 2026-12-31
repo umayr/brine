@@ -212,8 +212,6 @@ type Deps struct {
 	Secrets *secretfiles.Manager
 	// Journal hears each request Apply sends.
 	Journal Journal
-	// BackupJob is the job of the stack's backup schedule, "" without one.
-	BackupJob func(ctx context.Context, stack store.StackID) (string, error)
 	// Confined evaluates the stack's source in Brine for the secret files it asks
 	// for, without its variables.
 	Confined func(ctx context.Context, stack store.StackID) ([]secretfiles.Requirement, error)

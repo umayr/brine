@@ -61,7 +61,7 @@ func (h *Handler) Attention(r *http.Request) findings.Answer {
 		}
 		seen := true
 		switch n.Source {
-		case findings.SourceHosts, findings.SourceDeploys, findings.SourceStackBackups:
+		case findings.SourceHosts, findings.SourceDeploys:
 			seen = account
 		case findings.SourceDisk:
 			seen = see.disks
@@ -110,7 +110,7 @@ func (h *Handler) switchedOff(source findings.Source) bool {
 	switch source {
 	case findings.SourceHosts:
 		return h.fleet == nil || len(h.fleet.dir.List()) == 0
-	case findings.SourceStackBackups, findings.SourceTriggers, findings.SourceDeliveries, findings.SourceAlerts:
+	case findings.SourceTriggers, findings.SourceDeliveries, findings.SourceAlerts:
 		return h.Webhooks == nil && !h.WebhooksFailed
 	case findings.SourceBackups:
 		return h.backup() == nil
@@ -178,10 +178,6 @@ func (h *homePages) heldAttention(ctx context.Context, stacks []auth.BoundStack,
 				continue
 			}
 		case findings.SourceStacks, findings.SourceDeploys, findings.SourceAutoDeploys, findings.SourceWaiting, findings.SourceMoves:
-		case findings.SourceStackBackups:
-			if h.switchedOff(n.Source) {
-				continue
-			}
 		default:
 			continue
 		}

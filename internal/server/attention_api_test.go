@@ -278,15 +278,14 @@ func TestAttentionSaysWhatCouldNotBeRead(t *testing.T) {
 			t.Errorf("%s: %+v", who, got.NotJudged)
 		}
 	}
-	// The stacks' backups go by the triggers: that they are not known is for
-	// everyone, and that the triggers are not is an owner's.
+	// That the triggers are not known is an owner's.
 	testutil.OK(t, rig.s.webhooks.Close())
 	for who, c := range map[string]struct {
 		token string
 		owner bool
 	}{"owner": {rig.ownerToken, true}, "viewer": {rig.token(t, "viewer", auth.RoleViewer), false}} {
 		got := decodeAttention(t, rig.do(c.token, "GET", "/api/attention", nil))
-		if list := kinds(got.Findings); !slices.Contains(list, "stack_backups_unavailable") || slices.Contains(list, "triggers_unavailable") != c.owner {
+		if list := kinds(got.Findings); slices.Contains(list, "triggers_unavailable") != c.owner {
 			t.Errorf("%s, triggers unread: %v", who, list)
 		}
 	}

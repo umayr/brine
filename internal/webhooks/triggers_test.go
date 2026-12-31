@@ -257,12 +257,10 @@ func TestIngressIsNarrowAndHMACOnly(t *testing.T) {
 func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
 	t.Parallel()
 	ctx, s := context.Background(), testService(t, 10)
-	now := clock(s, time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC))
 	const stacks = 60
 	for i := range stacks {
 		stack := fmt.Sprint("stack", i)
 		saveRule(t, s, rule(stack))
-		saveRule(t, s, backupSchedule(stack, "03:00"))
 	}
 	for i := range maxTriggers {
 		if _, _, e := s.SaveTrigger(ctx, Trigger{Name: fmt.Sprint("hook", i), StackID: "example", TargetID: "local", Action: "plan", Enabled: true}); e != nil {
@@ -273,14 +271,8 @@ func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
 		t.Fatalf("past the limit: %v", e)
 	}
 	saveRule(t, s, rule("late"))
-	if all, e := s.Triggers(ctx); e != nil || len(all) != 2*stacks+maxTriggers+1 {
+	if all, e := s.Triggers(ctx); e != nil || len(all) != stacks+maxTriggers+1 {
 		t.Fatalf("%d triggers listed, %v", len(all), e)
-	}
-	*now = now.Add(2 * time.Hour)
-	queueDue(t, s)
-	var backups int
-	if e := s.db.QueryRow("SELECT COUNT(*) FROM incoming_requests WHERE status='accepted'").Scan(&backups); e != nil || backups != stacks {
-		t.Fatalf("%d of %d backups queued, %v", backups, stacks, e)
 	}
 }
 
@@ -500,8 +492,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 }
 
 // A run's step is queued like a schedule's request: it needs no stored trigger,
-// a backup step needs the schedule it names to stand, and an outcome nobody
-// knows holds the stack.
+// and an outcome nobody knows holds the stack.
 func TestQueueStep(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -521,20 +512,5 @@ func TestQueueStep(t *testing.T) {
 	}
 	if _, err := s.QueueStep(ctx, step); !errors.Is(err, ErrBusy) {
 		t.Fatal("an unknown outcome did not hold the stack", err)
-	}
-
-	backup := saveBackup(t, s, backupSchedule("other", "10:00"))
-	q, err = s.QueueStep(ctx, backup)
-	if err != nil {
-		t.Fatal(err)
-	}
-	testutil.OK(t, s.DeleteTrigger(ctx, backup.ID, backup.Version))
-	d.calls = 0
-	if _, err := s.executeOne(ctx, d); err != nil {
-		t.Fatal(err)
-	}
-	s.incoming.beside.Wait()
-	if got, err := s.Request(ctx, q.ID); err != nil || got.Status == "completed" || d.calls != 0 {
-		t.Fatalf("ran a removed backup schedule: %+v %v", got, err)
 	}
 }

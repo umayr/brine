@@ -257,7 +257,7 @@ func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updat
 	if v.Idle = h.ruleIdle(st, *t, never, v.Tags); v.Idle == "" {
 		v.Waiting = h.Deploys.Offers(st, *t).Waiting
 	}
-	last, err := h.Webhooks.LastBackup(ctx, t.ID)
+	last, err := h.Webhooks.LastRequest(ctx, t.ID)
 	switch {
 	case err != nil:
 		v.LastWhy = "What came of its last update cannot be read."
@@ -491,5 +491,5 @@ func ruleReason(reason string) string {
 	if why, ok := ruleReasons[reason]; ok {
 		return why
 	}
-	return findings.BackupReason(&webhooks.IncomingRequest{Reason: reason})
+	return findings.BackupReason(reason)
 }

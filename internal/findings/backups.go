@@ -2,61 +2,13 @@ package findings
 
 import (
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/webhooks"
 )
-
-// StackBackup is a stack's backup schedule and its newest recorded run.
-type StackBackup struct {
-	// Stack is its "host/name".
-	Stack    string
-	Schedule webhooks.Trigger
-	Last     *webhooks.IncomingRequest
-	// Success is the newest run that succeeded, read only when the last one did
-	// not.
-	Success *webhooks.IncomingRequest
-	// Moved is set when the stack's target is no longer the schedule's.
-	Moved bool
-	// JobSucceeded is when the stack's backup job last did, or zero. Judge fills
-	// it from the job's runs.
-	JobSucceeded time.Time
-}
-
-// BackupResult is a run in words. Anything but a reported success is
-// not one.
-func BackupResult(r *webhooks.IncomingRequest) (tone, label, why string) {
-	switch {
-	case r.Status == "accepted":
-		return "run", "Queued", ""
-	case r.Status == "running":
-		return "run", "Running", ""
-	case r.Status == webhooks.StatusWaiting:
-		return "run", "Waiting", webhooks.WaitWords(r.Job) + "."
-	case r.Status == "completed" && r.Outcome == "success":
-		tone, label = "ok", "Succeeded"
-		if r.Binding.SavesData() {
-			label = "Saved"
-		}
-	case NotRunning(r):
-		tone, label = "warn", "Skipped"
-	case r.Status == "completed" && r.Outcome == "failure":
-		tone, label = "err", "Failed"
-	case r.Status == "rejected":
-		tone, label = "err", "Did not run"
-	case r.Status == "cancelled":
-		tone, label = "warn", "Skipped"
-	default:
-		tone, label = "unknown", "Unknown"
-	}
-	return tone, label, BackupReason(r)
-}
 
 // BackupReasons say why a scheduled run did not happen or did not succeed, by
 // its code.
@@ -111,15 +63,9 @@ var BackupReasons = map[string]string{
 	"operator_inspected":             "Marked as inspected. The outcome stays unknown.",
 }
 
-// NotRunning is a save that was skipped since none of its services ran.
-func NotRunning(r *webhooks.IncomingRequest) bool {
-	return r.Status == "rejected" && r.Reason == webhooks.ReasonNothingRunning
-}
-
 // saveReasons are the reasons of a save of the stack's data that BackupReasons
 // words for a job, or not at all.
 var saveReasons = map[string]string{
-	"admission_denied":           "The stack or its target did not admit it. Save the schedule again.",
 	"backup_source_not_approved": "Deploy the stack with a second person's approval.",
 	"check_failed":               "A check failed on the host. See History.",
 	"deploy_refused":             "It was refused before anything was sent. Deploy the stack again.",
@@ -129,119 +75,38 @@ var saveReasons = map[string]string{
 	"target_declined":            "The host refused it before changing anything. See History.",
 }
 
-// BackupReason is why of a run, in words.
-func BackupReason(r *webhooks.IncomingRequest) string {
-	if why, ok := saveReasons[r.Reason]; ok && r.Binding.SavesData() {
+// BackupReason is the reason of a code, in words.
+func BackupReason(code string) string {
+	if why, ok := BackupReasons[code]; ok {
 		return why
 	}
-	if why, ok := BackupReasons[r.Reason]; ok {
-		return why
-	}
-	if r.Reason == "" {
+	if code == "" {
 		return "No reason was recorded."
 	}
-	return "Reason: " + r.Reason + "."
+	return "Reason: " + code + "."
 }
 
-// StackBackupFinding is why a stack's backup needs a person, or ok false.
-func StackBackupFinding(b StackBackup, now time.Time) (Finding, bool) {
-	t, last := b.Schedule, b.Last
-	about := of(b.Stack)
-	about.Job = t.Job
-	found := func(kind Kind, sev Severity, word, why string, at time.Time) (Finding, bool) {
-		return Finding{Kind: kind, Severity: sev, Word: word, Reason: why, Subject: about, Since: at, SinceIs: since(at, Happened)}, true
+// SaveReason is why a save of the stack's data was not sent, in words.
+func SaveReason(code string) string {
+	if why, ok := saveReasons[code]; ok {
+		return why
 	}
-	// ran is a finding of the last run, and of no other.
-	ran := func(kind Kind, sev Severity, word, why string) (Finding, bool) {
-		f, ok := found(kind, sev, word, why, last.CreatedAt)
-		f.Occurrence = once(last.ID)
-		return f, ok
-	}
-	switch {
-	case b.Moved:
-		return found(StackBackupMoved, Warn, "Backup schedule is for another target", "The stack's target changed. Save the schedule again.", t.UpdatedAt)
-	case !t.Enabled:
-		return found(StackBackupOff, Warn, "Backup schedule is off", "No backup runs until the schedule is saved again.", t.UpdatedAt)
-	}
-	overdue := func(last time.Time) (Finding, bool) {
-		return found(StackBackupOverdue, Warn, "Backup overdue", "The last backup is older than the limit of "+strconv.Itoa(t.MaxAgeHours)+" hours.", last)
-	}
-	if last != nil && (NotRunning(last) || last.Status == webhooks.StatusWaiting) {
-		// It was skipped since nothing ran, or waits for a job, which is no
-		// concern of its own: only the age of the last backup is.
-		since := t.CreatedAt
-		if b.Success != nil {
-			since = b.Success.CreatedAt
-		}
-		switch {
-		case now.Sub(since) <= t.MaxAge():
-			return Finding{}, false
-		case b.Success == nil:
-			return found(StackBackupMissing, Warn, "No backup recorded", "Nothing was saved within the limit of "+strconv.Itoa(t.MaxAgeHours)+" hours.", since)
-		}
-		return overdue(since)
-	}
-	if last == nil {
-		if now.Sub(t.CreatedAt) <= t.MaxAge() {
-			return Finding{}, false
-		}
-		return found(StackBackupMissing, Warn, "No backup recorded", "Nothing has run within the limit of "+strconv.Itoa(t.MaxAgeHours)+" hours.", t.CreatedAt)
-	}
-	tone, label, detail := BackupResult(last)
-	switch tone {
-	case "err":
-		// The stack's backup job has made up for it since.
-		if b.JobSucceeded.After(last.CreatedAt) {
-			return Finding{}, false
-		}
-		return ran(StackBackupFailed, Err, "Backup "+strings.ToLower(label), detail)
-	case "warn":
-		return ran(StackBackupSkipped, Warn, "Backup skipped", detail)
-	case "unknown":
-		return ran(StackBackupUnknown, Unknown, "Backup outcome unknown", detail)
-	case "ok":
-		if now.Sub(last.CreatedAt) > t.MaxAge() {
-			return overdue(last.CreatedAt)
-		}
-	}
-	return Finding{}, false
-}
-
-// stackBackupFindings is a finding for each scheduled backup job whose last run
-// did not succeed, is unknown, or is too old.
-func (j *judging) stackBackupFindings() []Finding {
-	var out []Finding
-	if j.StackBackupsRead == Failed {
-		out = append(out, Finding{Kind: StackBackupsUnavailable, Severity: Unknown, Word: "Unavailable",
-			Reason:  "Backup schedules and their runs could not be read, so none can be assumed fine.",
-			Subject: Subject{Name: "Stack backups"}, Since: j.now, SinceIs: Judged})
-	}
-	for _, b := range j.StackBackups {
-		if f, ok := StackBackupFinding(b, j.now); ok {
-			out = append(out, f)
-		}
-	}
-	return out
+	return BackupReason(code)
 }
 
 // noBackupFindings is a finding for each stack whose containers can write to
-// storage that outlives them, and that has no backup schedule of Brine's and, as
-// last deployed, no schedule of a save or of its backup job that is not paused.
-// One that has a backup schedule, on or off, has that schedule's own findings.
-// Where the stacks, the schedules or a stack's containers were not read, none is
-// made, and NotJudged says so.
+// storage that outlives them, and that has, as last deployed, no schedule of a
+// save or of its backup job that is not paused. Where the stacks or a stack's
+// containers were not read none is made, and NotJudged says so; nor is one for
+// whoever is shown no records of deploys.
 func (j *judging) noBackupFindings() []Finding {
-	if j.StacksRead != Done || j.StackBackupsRead != Done {
+	if j.StacksRead != Done || j.DeploysRead == Unread {
 		return nil
-	}
-	scheduled := map[string]bool{}
-	for _, b := range j.StackBackups {
-		scheduled[b.Stack] = true
 	}
 	var out []Finding
 	for _, s := range j.Stacks {
 		at := j.at(s.Host, s.Name)
-		if runs := j.JobRuns[s.ID]; scheduled[at] || runs.SavesScheduled || runs.JobScheduled {
+		if runs := j.JobRuns[s.ID]; runs.SavesScheduled || runs.JobScheduled {
 			continue
 		}
 		writes := func(c engine.ContainerInfo) bool { return c.Stack == s.Name && c.WritesStorage && !engine.SetAside(c) }

@@ -225,7 +225,7 @@ func jobStatusMessage(j host.JobStatus) *agentapi.JobStatus {
 	out := &agentapi.JobStatus{
 		Name: j.Name, Manual: j.Manual, OnDeploy: jobOnDeploys[j.OnDeploy], Timeout: duration(j.Timeout),
 		Succeeded: timestamp(j.Succeeded), Usual: duration(j.Usual),
-		Skipped: uint32(max(j.Skipped, 0)), SkippedAt: timestamp(j.SkippedAt), Removed: j.Removed,
+		Removed: j.Removed,
 	}
 	out.Schedule = jobScheduleMessage(j.Schedule)
 	if j.Current != nil {

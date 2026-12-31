@@ -1,7 +1,6 @@
 package web
 
 import (
-	"bytes"
 	"html"
 	"net/http"
 	"net/url"
@@ -15,12 +14,11 @@ import (
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/webhooks"
 )
 
 // noBackupOf is the queue of stacks that write to storage and have no schedule.
 func noBackupOf(names ...string) []attentionItem {
-	in := attentionInput{Now: attentionNow, Facts: findings.Facts{StacksRead: findings.Done, ContainersRead: findings.Done, StackBackupsRead: findings.Done}}
+	in := attentionInput{Now: attentionNow, Facts: findings.Facts{StacksRead: findings.Done, ContainersRead: findings.Done, DeploysRead: findings.Done}}
 	for _, name := range names {
 		in.Stacks = append(in.Stacks, &store.Stack{ID: store.StackID(name), Name: name})
 		in.Containers = append(in.Containers, engine.ContainerInfo{ID: name, Name: name + "-web", Stack: name, State: "running", Status: "Up", WritesStorage: true})
@@ -63,17 +61,10 @@ func TestDashboardNewsOfNoBackup(t *testing.T) {
 	}
 }
 
-// The tab says No backup with Hide, says until when once hidden, and offers
-// neither once a schedule is saved.
+// The tab says No backup with Hide, and says until when once hidden.
 func TestBackupsTabHidesNoBackup(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
-	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = svc.Close() })
-	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
 	r.handler.Hidden = hidden.Open(filepath.Join(t.TempDir(), hidden.File))
 	backupRecipe(t, r).Jobs(t, "backup")
 	r.local.Add(engine.ContainerInfo{Name: "web-db", Stack: "web", State: "running", Status: "Up", WritesStorage: true})
@@ -97,10 +88,5 @@ func TestBackupsTabHidesNoBackup(t *testing.T) {
 	// The stack's page asks for its own line.
 	if w := r.do("GET", hiddenPath+"?stack=web", r.session, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "data-hidden") {
 		t.Fatalf("the stack's hidden: %d %s", w.Code, w.Body)
-	}
-
-	oldSchedule(t, r, svc, "backup")
-	if body := get(); strings.Contains(body, "-backup\"") {
-		t.Fatal("with a schedule:", body)
 	}
 }

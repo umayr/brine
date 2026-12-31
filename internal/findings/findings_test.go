@@ -81,7 +81,7 @@ func TestJudgeSaysWhatAndWhatIsNotKnown(t *testing.T) {
 		t.Errorf("of nothing: %+v", empty.Findings)
 	}
 	for _, source := range []Source{SourceStacks, SourceContainers, SourceHosts, SourceDisk, SourceDeploys, SourceAutoDeploys, SourceWaiting, SourceMoves,
-		SourceStackBackups, SourceTriggers, SourceDeliveries, SourceAlerts, SourceBackups, SourceAudit} {
+		SourceTriggers, SourceDeliveries, SourceAlerts, SourceBackups, SourceAudit} {
 		if !slices.ContainsFunc(empty.NotJudged, func(n NotJudged) bool { return n.Source == source }) {
 			t.Errorf("%s is left out of what was not read", source)
 		}
@@ -412,43 +412,5 @@ func TestJudgeBackups(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestJudgeStackBackups(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2030, 1, 10, 0, 0, 0, 0, time.UTC)
-	run := func(status webhooks.RequestStatus, outcome webhooks.Outcome, age time.Duration) *webhooks.IncomingRequest {
-		return &webhooks.IncomingRequest{Status: status, Outcome: outcome, CreatedAt: now.Add(-age)}
-	}
-	for name, tc := range map[string]struct {
-		last *webhooks.IncomingRequest
-		age  time.Duration // of the schedule
-		kind string
-	}{
-		"new":               {nil, time.Hour, ""},
-		"never ran":         {nil, 48 * time.Hour, "No backup recorded"},
-		"fresh":             {run("completed", "success", time.Hour), 48 * time.Hour, ""},
-		"old":               {run("completed", "success", 37*time.Hour), 48 * time.Hour, "Backup overdue"},
-		"failed":            {run("completed", "failure", time.Hour), time.Hour, "Backup failed"},
-		"refused":           {run("rejected", "", time.Hour), time.Hour, "Backup did not run"},
-		"skipped":           {run("cancelled", "", time.Hour), time.Hour, "Backup skipped"},
-		"unknown":           {run("unknown", "unknown", time.Hour), time.Hour, "Backup outcome unknown"},
-		"inspected":         {run("resolved", "unknown", time.Hour), time.Hour, "Backup outcome unknown"},
-		"completed no word": {run("completed", "", time.Hour), time.Hour, "Backup outcome unknown"},
-		"running":           {run("running", "", time.Minute), time.Hour, ""},
-	} {
-		b := StackBackup{Stack: "web", Last: tc.last, Schedule: webhooks.Trigger{Enabled: true, Job: "backup", MaxAgeHours: 36, CreatedAt: now.Add(-tc.age)}}
-		items := Judge(Facts{StackBackups: []StackBackup{b}}, now).Findings
-		got := ""
-		if len(items) > 0 {
-			got = items[0].Word
-		}
-		if got != tc.kind {
-			t.Errorf("%s: %q, want %q", name, got, tc.kind)
-		}
-	}
-	if items := Judge(Facts{StackBackupsRead: Failed}, now).Findings; len(items) != 1 || items[0].Severity != Unknown {
-		t.Fatal(items)
 	}
 }

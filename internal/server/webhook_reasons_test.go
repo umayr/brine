@@ -98,7 +98,7 @@ func TestRefusalReasonsOfTriggers(t *testing.T) {
 		"stop, local deploys off":       {target: here, action: "stop", off: true, want: "local_deploys_off"},
 		"restart, local deploys off":    {target: here, action: "restart", off: true, want: "local_deploys_off"},
 		"update, local deploys off":     {target: here, action: "update", off: true, want: "admission_denied"},
-		"backup, local deploys off":     {target: here, action: webhooks.ActionBackup, off: true, want: "admission_denied"},
+		"an action no trigger has":      {target: here, action: webhooks.ActionBackup, want: "admission_denied"},
 		"rule, local deploys off":       {target: here, action: webhooks.ActionAutoUpdate, off: true, want: "admission_denied"},
 		"another engine, deploys off":   {target: here, action: "deploy", off: true, recipe: "config { engine = \"podman\" }\n", want: "admission_denied"},
 		"another engine":                {target: here, action: "deploy", recipe: "config { engine = \"podman\" }\n", want: "admission_denied"},

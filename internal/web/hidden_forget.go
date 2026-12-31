@@ -103,9 +103,9 @@ func (h *Handler) mendedBy(in attentionInput) func(hidden.Record) bool {
 		ran := !known || runs.Answered && runs.Current
 		switch r.Kind {
 		case findings.OfContainersKind:
-			return containersOn(host) && (r.Job == "" || ran && read(findings.SourceDeploys, findings.SourceStackBackups))
+			return containersOn(host) && (r.Job == "" || ran && read(findings.SourceDeploys))
 		case findings.JobFailed, findings.JobUnknown, findings.JobNotStarted:
-			return ran && containersOn(host) && read(findings.SourceDeploys, findings.SourceStackBackups)
+			return ran && containersOn(host) && read(findings.SourceDeploys)
 		case findings.JobOverdue:
 			// Nothing is found of a host that is away.
 			if st.Host != "" {
@@ -117,7 +117,7 @@ func (h *Handler) mendedBy(in attentionInput) func(hidden.Record) bool {
 		case findings.ContainersSetAside:
 			return containersOn(host)
 		case findings.DeployFailed, findings.DeployCancelled, findings.DeployUnknown:
-			return read(findings.SourceDeploys) && (r.Job == "" || ran && read(findings.SourceStackBackups))
+			return read(findings.SourceDeploys) && (r.Job == "" || ran)
 		case findings.DataUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown:
 			return read(findings.SourceDeploys)
 		case findings.ChangedOutside:
@@ -151,15 +151,11 @@ func (h *Handler) mendedBy(in attentionInput) func(hidden.Record) bool {
 			return read(findings.SourceAutoDeploys) && passed && (st.Git == nil || st.Git.SyncError == "")
 		case findings.MoveRunning, findings.MoveWaiting, findings.MoveUnknown:
 			return read(findings.SourceMoves)
-		case findings.StackBackupFailed, findings.StackBackupSkipped, findings.StackBackupUnknown, findings.StackBackupOverdue,
-			findings.StackBackupMissing, findings.StackBackupOff, findings.StackBackupMoved:
-			return read(findings.SourceStackBackups)
 		case findings.StackNoBackup:
-			if !read(findings.SourceStackBackups) {
+			// Nothing is found of a stack without a backup while the records
+			// are not read.
+			if !read(findings.SourceDeploys) {
 				return false
-			}
-			if slices.ContainsFunc(in.StackBackups, func(b findings.StackBackup) bool { return b.Stack == at(st) }) {
-				return true
 			}
 			// What a recipe's schedules back up cannot be told without what
 			// Brine keeps of them.
@@ -209,8 +205,6 @@ func (h *Handler) mendedBy(in attentionInput) func(hidden.Record) bool {
 			return read(findings.SourceStacks)
 		case findings.DeployRecordsUnavailable:
 			return read(findings.SourceDeploys)
-		case findings.StackBackupsUnavailable:
-			return read(findings.SourceStackBackups)
 		case findings.BackupFailed, findings.BackupOverdue, findings.BackupHistoryUnavailable:
 			return read(findings.SourceBackups)
 		case findings.TriggerExpired, findings.TriggersUnavailable:

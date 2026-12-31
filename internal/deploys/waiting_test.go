@@ -419,21 +419,20 @@ func TestGitAutoDeployStopsWaiting(t *testing.T) {
 	}
 }
 
-func TestNewerWorkReplacesOlderAndASaveDoesNotReplaceADeploy(t *testing.T) {
+func TestNewerWorkReplacesOlder(t *testing.T) {
 	t.Parallel()
 	r, at, _ := waitRig(t)
 	st := r.stack(t)
 	work := func(id string, asked time.Time) Held {
 		return Held{Kind: HeldRequest, Host: hostdeploy.LocalHost, Request: id, Asked: asked, Runs: []hostdeploy.HeldRun{{ID: runOne, Job: "backup"}}}
 	}
-	testutil.OK(t, r.HoldWork(t.Context(), st, work("deploy", at.at), false))
-	testutil.OK(t, r.HoldWork(t.Context(), st, work("save", at.at), true))
-	testutil.OK(t, r.HoldWork(t.Context(), st, work("newer", at.at.Add(time.Minute)), false))
-	if err := r.HoldWork(t.Context(), st, work("older", at.at.Add(-time.Minute)), false); !errors.Is(err, ErrReplacedWait) {
+	testutil.OK(t, r.HoldWork(t.Context(), st, work("deploy", at.at)))
+	testutil.OK(t, r.HoldWork(t.Context(), st, work("newer", at.at.Add(time.Minute))))
+	if err := r.HoldWork(t.Context(), st, work("older", at.at.Add(-time.Minute))); !errors.Is(err, ErrReplacedWait) {
 		t.Fatal(err)
 	}
-	if w := r.waits(t); w.Deploy.Request != "newer" || w.Save.Request != "save" {
-		t.Fatalf("%+v %+v", w.Deploy, w.Save)
+	if w := r.waits(t); w.Deploy.Request != "newer" {
+		t.Fatalf("%+v", w.Deploy)
 	}
 }
 

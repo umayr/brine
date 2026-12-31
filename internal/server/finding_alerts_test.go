@@ -66,7 +66,7 @@ func healthy() findings.Facts {
 		HostsRead: findings.Done, Hosts: []hosts.Host{{ID: "1", Name: "nas", Connected: true}},
 		HostContainers: map[string]fleet.Reading{"1": {State: fleet.Known, At: judgedAt}},
 		Disks:          map[string]*findings.Disk{"local": {Used: 0.5}, "1": {Used: 0.5}},
-		DeploysRead:    findings.Done, StackBackupsRead: findings.Done, BackupsRead: findings.Done,
+		DeploysRead:    findings.Done, BackupsRead: findings.Done,
 		PendingAfter: time.Hour,
 	}
 }
@@ -93,8 +93,7 @@ var (
 	shopID    = webhookStackID(shopStack)
 	blogJob   = "job|" + blogID + "|migrate"
 	shopJob   = "job|" + shopID + "|migrate"
-	blogLate  = "backup|" + blogID
-	everyKind = []string{"engine", "disk|local", "disk|1", blogJob, shopJob, blogLate, "backup"}
+	everyKind = []string{"engine", "disk|local", "disk|1", blogJob, shopJob, "backup"}
 )
 
 // wrong are facts with each thing that is alerted of.
@@ -103,7 +102,6 @@ func wrong() findings.Facts {
 	f.Disks = map[string]*findings.Disk{"local": {Used: 0.93}, "1": {Used: 0.9}}
 	f.Containers = []engine.ContainerInfo{jobLeft("c-blog", "blog", "Exited (1) 1 minute ago")}
 	f.Deploys = []findings.Deploy{jobRecord(shopStack, "r-shop", "admin", hostdeploy.OutcomeFailed, nil)}
-	f.StackBackups = []findings.StackBackup{{Stack: "local/blog", Schedule: webhooks.Trigger{Job: "dump", TargetID: "local_1", Enabled: true, MaxAgeHours: 24, CreatedAt: judgedAt.Add(-48 * time.Hour)}}}
 	f.BackupInterval = time.Hour
 	f.Backups = []backup.Record{{At: judgedAt.Add(-3 * time.Hour), Result: backup.Succeeded, Trigger: "schedule"}}
 	return f
@@ -128,7 +126,7 @@ func overAll(over func(string) bool) (out []string) {
 func TestTroublesAreOfTheFindingsThatAreAlerted(t *testing.T) {
 	t.Parallel()
 	got, _ := judge(wrong())
-	want := []string{"disk|local", "disk|1", blogJob, shopJob, blogLate, "backup"}
+	want := []string{"disk|local", "disk|1", blogJob, shopJob, "backup"}
 	slices.Sort(want)
 	if !slices.Equal(subjects(got), want) {
 		t.Fatal(subjects(got))
@@ -143,9 +141,6 @@ func TestTroublesAreOfTheFindingsThatAreAlerted(t *testing.T) {
 		case shopJob:
 			equal(t, "request", trouble.Request, "r-shop")
 			equal(t, "target", trouble.Target.ID, "host_1")
-		case blogLate:
-			equal(t, "state", trouble.State, "missing")
-			equal(t, "unless", trouble.Unless, "backup|"+blogID+"|local_1")
 		case "backup":
 			equal(t, "unless", trouble.Unless, "brine-backup")
 		case "disk|local":
@@ -189,11 +184,10 @@ func TestTroublesAreOverOnlyWhereJudged(t *testing.T) {
 		"silent host": {func(f *findings.Facts) {
 			f.Hosts = []hosts.Host{{ID: "1", Name: "nas"}}
 		}, []string{"disk|1", shopJob}},
-		"disk":          {func(f *findings.Facts) { f.Disks = nil }, []string{"disk|local", "disk|1"}},
-		"records":       {func(f *findings.Facts) { f.DeploysRead = findings.Failed }, []string{blogJob, shopJob}},
-		"stack backups": {func(f *findings.Facts) { f.StackBackupsRead = findings.Failed }, []string{blogJob, shopJob, blogLate}},
-		"own backups":   {func(f *findings.Facts) { f.BackupsRead = findings.Unread }, []string{"backup"}},
-		"disk at 88%":   {func(f *findings.Facts) { f.Disks["local"] = &findings.Disk{Used: 0.88} }, []string{"disk|local"}},
+		"disk":        {func(f *findings.Facts) { f.Disks = nil }, []string{"disk|local", "disk|1"}},
+		"records":     {func(f *findings.Facts) { f.DeploysRead = findings.Failed }, []string{blogJob, shopJob}},
+		"own backups": {func(f *findings.Facts) { f.BackupsRead = findings.Unread }, []string{"backup"}},
+		"disk at 88%": {func(f *findings.Facts) { f.Disks["local"] = &findings.Disk{Used: 0.88} }, []string{"disk|local"}},
 	} {
 		f := healthy()
 		test.unread(&f)
@@ -218,16 +212,16 @@ func TestTroublesAreOverOnlyWhereJudged(t *testing.T) {
 	f = healthy()
 	f.Stacks, f.Hosts, f.HostContainers, f.Disks = nil, nil, nil, nil
 	_, over = judge(f)
-	if !over(blogJob) || !over(blogLate) || !over("disk|1") || over("disk|local") {
+	if !over(blogJob) || !over("disk|1") || over("disk|local") {
 		t.Fatal("gone")
 	}
 	f.Unreadable = []store.UnreadableStack{{Name: "blog"}}
-	if _, over = judge(f); over(blogJob) || over(blogLate) {
+	if _, over = judge(f); over(blogJob) {
 		t.Fatal("an unreadable stack is taken as gone")
 	}
 }
 
-// While a request is open on a stack, or it is moved, its job and backup are
+// While a request is open on a stack, or it is moved, its job is
 // neither told nor over.
 func TestTroublesOfAHeldStackAreNotTold(t *testing.T) {
 	t.Parallel()
@@ -238,7 +232,7 @@ func TestTroublesOfAHeldStackAreNotTold(t *testing.T) {
 		t.Fatal(subjects(got))
 	}
 	_, over := judge(healthy(), "blog", "shop")
-	for _, s := range []string{blogJob, shopJob, blogLate} {
+	for _, s := range []string{blogJob, shopJob} {
 		if over(s) {
 			t.Fatal("over while held:", s)
 		}

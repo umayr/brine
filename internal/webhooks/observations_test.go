@@ -98,7 +98,7 @@ func TestIdleRoundsWriteNothing(t *testing.T) {
 		t.Fatal(e)
 	}
 	for i := range 20 {
-		if _, _, e := s.SaveTrigger(ctx, Trigger{Name: "night", StackID: fmt.Sprint("stack", i), TargetID: "target", Action: ActionBackup, Job: "backup", Enabled: true, Schedule: &DailySchedule{At: "03:00", Zone: "UTC"}}); e != nil {
+		if _, _, e := s.SaveTrigger(ctx, Trigger{Name: "night", StackID: fmt.Sprint("stack", i), TargetID: "target", Action: "restart", Enabled: true, Schedule: &DailySchedule{At: "03:00", Zone: "UTC"}}); e != nil {
 			t.Fatal(e)
 		}
 	}

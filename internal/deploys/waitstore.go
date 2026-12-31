@@ -39,17 +39,15 @@ type Held struct {
 	Since time.Time `json:"since"`
 }
 
-// stackWaits is what waits at one stack: a person's review, a deploy and a save
-// of data, which a deploy does not replace.
+// stackWaits is what waits at one stack: a person's review and a deploy.
 type stackWaits struct {
 	Review string `json:"review,omitempty"` // the request ID of the record
 	Deploy *Held  `json:"deploy,omitempty"`
-	Save   *Held  `json:"save,omitempty"`
 	// Skip is the commit whose wait someone cancelled.
 	Skip string `json:"skip,omitempty"`
 }
 
-func (w stackWaits) waits() bool { return w.Review != "" || w.Deploy != nil || w.Save != nil }
+func (w stackWaits) waits() bool { return w.Review != "" || w.Deploy != nil }
 
 // waitStore keeps what waits, by stack. One that cannot be read is never
 // written, and nothing is done from it.

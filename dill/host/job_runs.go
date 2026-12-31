@@ -162,10 +162,6 @@ type JobStatus struct {
 	// the job, so that failed runs do not push them out.
 	Succeeded time.Time
 	Usual     time.Duration
-	// Skipped is how many of its times were left out since the last run that
-	// started, as it still ran, and SkippedAt the newest of them.
-	Skipped   int
-	SkippedAt time.Time
 	// Removed is a job that the last up no longer had, listed for its run.
 	Removed bool
 }

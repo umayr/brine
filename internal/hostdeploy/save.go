@@ -57,16 +57,6 @@ func newestSent(records []*Record, is func(*Record) bool) (last *Record) {
 	return last
 }
 
-// lastDeploy is the newest deploy of the stack that was sent to host and not
-// declined there, however it ended, or nil. A backup job goes by it.
-func (s *Service) lastDeploy(stack store.StackID, host string) (*Record, error) {
-	records, err := s.sentTo(stack, host)
-	if err != nil {
-		return nil, err
-	}
-	return newestSent(records, func(r *Record) bool { return r.Outcome != OutcomeDeclined && IsDeploy(r.ActionName()) }), nil
-}
-
 // runningDeploy is the deploy a run of what is deployed goes by, or nil: the newest of the stack on
 // host that did not certainly leave the containers as they were. recovered is
 // set when a recover may have changed them since: which deploy they are of is

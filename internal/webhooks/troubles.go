@@ -19,7 +19,7 @@ const (
 	TroubleEngine = "engine" // this machine's container engine
 	TroubleDisk   = "disk"
 	TroubleJob    = "job"
-	TroubleBackup = "backup" // overdue: a stack's, or Brine's own with no stack
+	TroubleBackup = "backup" // Brine's own backup is overdue
 	TroubleMissed = "missed" // a job that was not started by its schedule
 	// TroubleUnsaved is a service whose data was not saved by its schedule. It is
 	// told as a missed job is, under its own subject: it may have a job's name.
@@ -43,7 +43,7 @@ type Trouble struct {
 	Subject string
 	Of      string
 	// State is what a message says of it: of a job "failed" or "unknown", of a
-	// backup "overdue" or "missing", of a disk how full it is, and of a missed
+	// backup "overdue", of a disk how full it is, and of a missed
 	// job the time, such as "07:40" or "yesterday 07:40".
 	State         string
 	Stack, Target Resource
@@ -75,14 +75,8 @@ const (
 	runsSinceSubject = "runs-since"
 )
 
-// BackupSubject is that of the alert of a failed backup of a stack on a target,
-// or of Brine's own with neither.
-func BackupSubject(stackID, targetID string) string {
-	if stackID == "" {
-		return "brine-backup"
-	}
-	return "backup|" + stackID + "|" + targetID
-}
+// BrineBackupSubject is that of the alert of a failed backup of Brine's own.
+const BrineBackupSubject = "brine-backup"
 
 // jobRun is a run of a job.
 type jobRun struct{ request, container string }

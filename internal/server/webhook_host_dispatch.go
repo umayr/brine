@@ -46,7 +46,7 @@ func (d *webhookDispatcher) localViaAgent() bool {
 
 // agentActions are what a trigger for this machine runs through its own agent
 // when it deploys that way. Git sync stays where it was.
-var agentActions = []string{"plan", "deploy", webhooks.ActionUpdate, "start", "stop", "restart", webhooks.ActionBackup, webhooks.ActionAutoUpdate}
+var agentActions = []string{"plan", "deploy", webhooks.ActionUpdate, "start", "stop", "restart", webhooks.ActionAutoUpdate}
 
 // localAgentTrigger is whether a trigger targets this machine and runs through
 // its own agent. The trigger's target ID is the same with the switch on or off,
@@ -107,9 +107,7 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 	if err := d.hostAdmits(st, t.Action); err != nil {
 		return err
 	}
-	// A save sends what the host kept, whatever the stack file says of an engine
-	// now.
-	if d.localAgentTrigger(t) && !t.SavesData() {
+	if d.localAgentTrigger(t) {
 		return d.localAdmits(st, t.Action)
 	}
 	return nil
@@ -129,9 +127,9 @@ func (d *webhookDispatcher) localAdmits(st *store.Stack, action string) error {
 // Whether the host lists start, stop or restart is checked when it runs, not
 // here.
 func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string) error {
-	// A backup and an update rule are offered on the stack's page, not among a
-	// trigger's actions.
-	if action != webhooks.ActionBackup && action != webhooks.ActionAutoUpdate && !slices.Contains(hostActions(st, true), action) {
+	// An update rule is offered on the stack's page, not among a trigger's
+	// actions.
+	if action != webhooks.ActionAutoUpdate && !slices.Contains(hostActions(st, true), action) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -223,12 +221,6 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 	}
 	out, err := askAgain(runCtx, hostPause, func() (hostdeploy.AutomateResult, error) {
 		switch t.Action {
-		case webhooks.ActionBackup:
-			if t.SavesData() {
-				return d.s.deploys.SaveData(runCtx, st.ID, before)
-			}
-			// A backup job is a job run: it has no update to roll back.
-			return d.s.deploys.Backup(runCtx, st.ID, t.Job, request.BackupID, before)
 		case "deploy":
 			return d.s.deploys.Unattended(runCtx, st.ID, actor, before)
 		case webhooks.ActionUpdate:
@@ -266,9 +258,6 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		return waits
 	}
 	if !out.Sent && err != nil {
-		if t.Action == webhooks.ActionBackup {
-			return run.refuse(d.backupRefusal(err, t.Job))
-		}
 		return run.refuse(d.s.deploys.Reason(err))
 	}
 	// The operation stays open until the record says how the deploy ended.
@@ -321,19 +310,7 @@ func askAgain(ctx context.Context, pause time.Duration, send func() (hostdeploy.
 	}
 }
 
-// backupRefusal is hostRefusal with the two refusals of a job that say what to
-// do next, as the job route words them.
-func (d *webhookDispatcher) backupRefusal(err error, job string) string {
-	switch {
-	case hostdeploy.NeedsRetry(err, job):
-		return "job_retry_required"
-	case hostdeploy.UnknownJob(err):
-		return "unknown_job"
-	}
-	return d.s.deploys.Reason(err)
-}
-
-// BackupTargetID is the target a stack's backup schedule is bound to: where the
+// BackupTargetID is the target of what acts by itself on a stack: where the
 // stack deploys now.
 func (d *webhookDispatcher) BackupTargetID(st *store.Stack) string {
 	if st.Host != "" {

@@ -241,7 +241,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		detail.UpdateRule = h.updates.updateRuleView(r.Context(), stack)
 		reliability := h.updates.stackReliabilityOf(r.Context(), stack)
 		detail.Reliability = &reliability
-		detail.Backup = h.backups.fact(r.Context(), stack)
+		detail.Backup = h.backups.recipeRuns(stack).Success
 	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.DataFiles = h.files.dataFilesOpen(r, stack)
@@ -576,8 +576,9 @@ type stackDetailData struct {
 	Sent       bool
 	LastDeploy *lastDeploy
 	Address    stackAddress
-	// Backup is the last scheduled backup, nil without a schedule.
-	Backup *backupFact
+	// Backup is when what the recipe schedules last backed the stack up, zero
+	// without such a success.
+	Backup time.Time
 	// Silent says why the stack's host cannot be asked to do anything now.
 	Silent string
 	// DefaultTab is the tab a page opens on without one in its address.

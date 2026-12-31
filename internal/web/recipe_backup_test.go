@@ -30,7 +30,6 @@ const chooseBackup = backupsTab + "/job"
 func backupRecipeRig(t *testing.T, save, both bool) *deployRig {
 	t.Helper()
 	r, _ := saveRig(t)
-	scheduling(t, r)
 	r.host.Images[0].Jobs = []string{"backup", "prune"}
 	r.apply(t, r.plan(nil))
 	at := func(clock string) *agentapi.JobSchedule { return &agentapi.JobSchedule{At: clock, Zone: "UTC"} }
@@ -92,7 +91,7 @@ func TestChooseBackupJob(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	hasAll(t, "chosen", w.Body.String(), "Saved.", `<option value="backup" selected>backup: daily 04:10</option>`)
-	hasAll(t, "API", r.do("GET", "/api/stacks/local/web/backup", hostsBearer(), nil).Body.String(), `"backup_job":"backup"`, `"configured":false`)
+	hasAll(t, "API", r.do("GET", "/api/stacks/local/web/backup", hostsBearer(), nil).Body.String(), `"backup_job":"backup"`)
 	if w := r.choose(""); w.Code != 200 || r.backupJob(t) != "" {
 		t.Fatalf("none: %d %s", w.Code, w.Body)
 	}
@@ -109,7 +108,7 @@ func TestBackupsTabOfTheRecipe(t *testing.T) {
 	// it over but the scheduled job.
 	page := r.backups()
 	hasAll(t, "save", page, `data-backup-line="web"`, "Not saved yet", "<dt>Next</dt>", "data-backup-now", "Restore saved data from", `<option value="">None</option><option value="backup">backup: daily 04:10</option>`)
-	lacks(t, page, "No backup", "data-backup-nothing", "data-backup-form", "Save schedule", "<dt>When</dt>")
+	lacks(t, page, "No backup", "data-backup-nothing", "<dt>When</dt>")
 
 	// What reads the jobs meanwhile has to be done with them first.
 	r.handler.Deploys.WaitForJobRuns()
@@ -180,6 +179,9 @@ func TestBackUpNowByTheRecipe(t *testing.T) {
 	}
 	hasAll(t, "save", w.Body.String(), "Backup started.")
 	applied(agentapi.DeployAction_DEPLOY_ACTION_SAVE)
+	r.handler.Metrics = true
+	hasAll(t, "saved", r.scrape(), `brine_stack_last_backup_info{host="edge",stack="web",result="succeeded"} 1`,
+		`brine_stack_last_backup_timestamp_seconds{host="edge",stack="web"} `, `brine_stack_last_backup_success_timestamp_seconds{host="edge",stack="web"} `)
 
 	r.choose("backup")
 	if w := r.post(backupsTab+"/run", nil); w.Code != 200 {
@@ -212,7 +214,7 @@ func TestUnreadSchedulesForgetNoHiddenNoBackup(t *testing.T) {
 	testutil.OK(t, err)
 	record := hidden.Record{Identity: findings.Identity{Kind: findings.StackNoBackup, Stack: string(stack.ID), Host: hostdeploy.LocalHost}}
 	in := attentionInput{Now: time.Now()}
-	in.StacksRead, in.StackBackupsRead, in.ContainersRead = findings.Done, findings.Done, findings.Done
+	in.StacksRead, in.DeploysRead, in.ContainersRead = findings.Done, findings.Done, findings.Done
 	stack.Host = ""
 	in.Stacks = append(in.Stacks, stack)
 	in.Containers = append(in.Containers, engine.ContainerInfo{Name: "web-db", Stack: "web", State: "running"})

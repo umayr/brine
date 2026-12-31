@@ -222,7 +222,7 @@ func TestAWaitingCommitIsSkipped(t *testing.T) {
 	stack, err := st.CreateFromGit("auto", "", "auto", &store.GitSource{URL: "https://example.invalid/auto.git", Branch: "main", AutoDeploy: true}, "compose.pkl")
 	testutil.OK(t, err)
 	testutil.OK(t, r.handler.Deploys.HoldWork(t.Context(), stack, deploys.Held{Kind: deploys.HeldGit, Host: hostdeploy.LocalHost, Action: "deploy",
-		Commit: "0123456789abcdef", Runs: []hostdeploy.HeldRun{{ID: heldRunID, Job: "sync", OnDeploy: "ask"}, {ID: otherRunID, Job: "scan", OnDeploy: "ask"}}}, false))
+		Commit: "0123456789abcdef", Runs: []hostdeploy.HeldRun{{ID: heldRunID, Job: "sync", OnDeploy: "ask"}, {ID: otherRunID, Job: "scan", OnDeploy: "ask"}}}))
 	body := r.do("GET", "/web/stacks/local/auto/host/waits", r.session, nil).Body.String()
 	for _, want := range []string{">Waits for jobs sync, scan<", "Git commit 0123456, since ", ">Skip this commit</button>"} {
 		if !strings.Contains(body, want) {

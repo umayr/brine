@@ -92,9 +92,9 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	if name.At != "" {
 		page = "/stacks/" + name.At
 	}
-	history, backups, jobs := page, page, page
+	history, jobs := page, page
 	if name.At != "" {
-		history, backups, jobs = page+"?tab=history", page+"?tab=backups", page+"?tab=jobs"
+		history, jobs = page+"?tab=history", page+"?tab=jobs"
 	}
 	action := item.Action
 	if action == "" {
@@ -108,15 +108,9 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	switch {
 	case item.Type == "brine.backup_failed":
 		who, text, link = "", "Brine's own backup failed. Open Settings, Backup.", "/settings/backup"
-	case item.Type == "found.backup" && item.Stack.ID == "":
-		is(toneWarn, "Overdue")
-		who, text, link = "", "Brine's own backup is overdue. Open Settings, Backup.", "/settings/backup"
-	case item.Type == "found.backup" && item.State == "missing":
-		is(toneWarn, "Overdue")
-		text, link = "no backup recorded within its limit. Open the stack's Backups.", backups
 	case item.Type == "found.backup":
 		is(toneWarn, "Overdue")
-		text, link = "backup overdue. Open the stack's Backups.", backups
+		who, text, link = "", "Brine's own backup is overdue. Open Settings, Backup.", "/settings/backup"
 	case item.Type == "found.missed":
 		is(toneWarn, "Overdue")
 		text, link = "job "+item.Job+" missed "+item.State+". Open the stack's Jobs.", jobs

@@ -131,9 +131,9 @@ func (s *dispatching) claimIncoming(ctx context.Context) (IncomingRequest, error
 
 // nextIncoming is the oldest queued request that can be claimed now, or one
 // that has waited too long to be, or ErrNotFound. A stack runs one request at a
-// time, none after an unknown outcome, and a target perTarget besides backups. A
-// scheduled one also waits while others work on its stack, and a signed one while
-// webhooks are off.
+// time, none after an unknown outcome, and a target perTarget. A scheduled one
+// also waits while others work on its stack, and a signed one while webhooks are
+// off.
 func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingRequest, error) {
 	const sameTarget = `json_extract(CAST(o.binding AS TEXT),'$.target_id')=json_extract(CAST(q.binding AS TEXT),'$.target_id')`
 	type waiting struct {
@@ -145,14 +145,14 @@ func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingReq
 		return []any{jsonColumn{&w.IncomingRequest}, jsonColumn{&w.Binding}, &w.held, &w.running}
 	}, `SELECT record,binding,
  EXISTS(SELECT 1 FROM incoming_requests o WHERE o.status IN ('running','unknown') AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.stack_id')=json_extract(CAST(q.binding AS TEXT),'$.stack_id')),
- (SELECT COUNT(*) FROM incoming_requests o WHERE o.status='running' AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.action')<>'backup')
+ (SELECT COUNT(*) FROM incoming_requests o WHERE o.status='running' AND `+sameTarget+`)
  FROM incoming_requests q WHERE status='accepted' ORDER BY created,id`) {
 		if e != nil {
 			return IncomingRequest{}, e
 		}
 		t := w.Binding
 		_, late := t.late(w.since(), s.now())
-		if late || !w.held && (s.on() || !t.signed()) && (t.Action == ActionBackup || w.running < perTarget) && !(t.Schedule != nil && s.busy(ctx, t)) {
+		if late || !w.held && (s.on() || !t.signed()) && w.running < perTarget && !(t.Schedule != nil && s.busy(ctx, t)) {
 			return w.IncomingRequest, nil
 		}
 	}
@@ -173,18 +173,8 @@ func safeExecute(ctx context.Context, d TriggerDispatcher, t Trigger, r Incoming
 	return d.Execute(ctx, t, r)
 }
 
-// backupRunTimeout is how long a backup job's answer is waited for, the longest
-// Brine reads a host's answer to one. saveRunTimeout is the same for a save of
-// the stack's data, whose first can be long and whose plan says no limit. A
-// request that is waited for no longer goes on, and is followed: it is recorded
-// as neither failed nor succeeded until the host says.
-const (
-	backupRunTimeout = 2 * time.Hour
-	saveRunTimeout   = 24 * time.Hour
-)
-
 // startOne claims the next queued request and runs it beside the queue, so one
-// stack's long deploy or backup does not make another stack's wait.
+// stack's long deploy does not make another stack's wait.
 func (s *dispatching) startOne(ctx context.Context) (bool, error) {
 	r, e := s.claimIncoming(ctx)
 	if errors.Is(e, ErrNotFound) {
@@ -199,22 +189,11 @@ func (s *dispatching) startOne(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// runTimeout is how long a request of t is waited for.
-func (s *dispatching) runTimeout(t Trigger) time.Duration {
-	switch {
-	case t.SavesData():
-		return saveRunTimeout
-	case t.Action == ActionBackup:
-		return backupRunTimeout
-	}
-	return s.cfg.RunTimeout
-}
-
 // run dispatches one claimed request and records how it ended.
 func (s *dispatching) run(ctx context.Context, claimed IncomingRequest) {
 	r, t := claimed, claimed.Binding
 	result := TriggerResult{Status: StatusRejected, Reason: ReasonAdmissionDenied}
-	runCtx, cancel := context.WithTimeout(ctx, s.runTimeout(t))
+	runCtx, cancel := context.WithTimeout(ctx, s.cfg.RunTimeout)
 	defer cancel()
 	if s.does.Validate(runCtx, t) == nil {
 		var admitted bool
@@ -289,20 +268,19 @@ func (s *requests) finishIncoming(r IncomingRequest, result TriggerResult) error
 	return nil
 }
 
-// perTarget is how many requests run side by side on one target, backups not
-// counted. An agent takes only two uploads at once.
+// perTarget is how many requests run side by side on one target. An agent takes
+// only two uploads at once.
 const perTarget = 2
 
 // grantStands reports whether what t was queued under is still as it was. A run
-// step other than a backup has nothing stored to compare with.
+// step has nothing stored to compare with.
 func grantStands(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) (bool, error) {
 	if !t.Enabled || t.Expired(now) {
 		return false, nil
 	}
-	if t.Step && t.Action != ActionBackup {
+	if t.Step {
 		return true, nil
 	}
-	t.Step = false
 	return admission{trigger: t, config: marshal(t)}.stands(ctx, tx)
 }
 

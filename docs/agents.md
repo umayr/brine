@@ -295,8 +295,7 @@ on the Backups tab as the stack's backup, `""` for none. A scheduled save backs 
 stack up without being chosen. `POST …/backup` (deployer) backs it up now:
 `{"backup_job": "<job>"}` says that job was started, so read its runs, and
 `{"request_id": "<id>"}` that its data is being saved, so read
-`GET …/requests/<id>`. A stack with a backup schedule made on the tab by an
-earlier release runs that instead, and also answers `backup_id`.
+`GET …/requests/<id>`.
 
 `run` uses the job as last deployed: after a change to a job, deploy first. A plan
 lists such jobs in `jobs`, each `added`, `changed` or `removed`. Deploying them
@@ -320,7 +319,7 @@ changes nothing and answers 409 with `"code": "job_running"` and `runs`, each wi
 
 | Call, under `/api/stacks/<host>/<name>` | Does | Role |
 |---|---|---|
-| `GET …/waiting` | What waits for a run to end: a `review` a person chose to wait with, an automatic `deploy` or `save`; `ended` says why the last wait was given up. `{}`: nothing | Viewer |
+| `GET …/waiting` | What waits for a run to end: a `review` a person chose to wait with, an automatic `deploy`; `ended` says why the last wait was given up. `{}`: nothing | Viewer |
 | `DELETE …/waiting` | Cancels all that waits | Deployer |
 
 | What you see | Do |

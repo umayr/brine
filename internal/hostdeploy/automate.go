@@ -138,7 +138,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		s.notSent(in.Stack, rec, err)
 		return out, err
 	}
-	if _, err := s.mayApply(ctx, rec, in.PerRunVariable); err != nil {
+	if _, err := s.mayApply(ctx, rec); err != nil {
 		s.notSent(in.Stack, rec, err)
 		return out, err
 	}

@@ -91,7 +91,7 @@ func jobList(m *agentapi.Jobs) (host.JobList, error) {
 		status := host.JobStatus{
 			Name: j.GetName(), Manual: j.GetManual(), OnDeploy: jobOnDeploys[j.GetOnDeploy()], Timeout: j.GetTimeout().AsDuration(),
 			Succeeded: jobTime(j.GetSucceeded()), Usual: j.GetUsual().AsDuration(),
-			Skipped: int(j.GetSkipped()), SkippedAt: jobTime(j.GetSkippedAt()), Removed: j.GetRemoved(),
+			Removed: j.GetRemoved(),
 		}
 		var err error
 		if status.Schedule, err = jobSchedule(j.GetSchedule()); err != nil {

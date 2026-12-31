@@ -48,9 +48,6 @@ type SendOptions struct {
 	// RestoreUnrecorded are the IDs of the snapshots the operator confirmed
 	// restoring though no record of this stack saved them.
 	RestoreUnrecorded []string
-	// PerRunVariable marks the plan of a backup job and names the variable that
-	// differs on every run of it.
-	PerRunVariable string
 	// BeforeSend, when set, runs once every check has passed and before the
 	// request is saved as sending. If it fails, nothing is sent.
 	BeforeSend func() error
@@ -98,7 +95,7 @@ func (s *Service) reviewed(ctx context.Context, in ApplyInput) (*Record, error) 
 	if err := s.agentSource(ctx, rec, in.Seen); err != nil {
 		return nil, err
 	}
-	if rec.ApprovedBy, err = s.mayApply(ctx, rec, in.PerRunVariable); err != nil {
+	if rec.ApprovedBy, err = s.mayApply(ctx, rec); err != nil {
 		return nil, err
 	}
 	// The plan has the name in it, which another stack may have now.

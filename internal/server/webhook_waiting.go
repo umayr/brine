@@ -11,13 +11,13 @@ import (
 )
 
 // mayWait is whether a request of t waits for a job that holds it up. A step of
-// a run over a group is refused, as a backup job is.
+// a run over a group is refused.
 func mayWait(t webhooks.Trigger) bool {
 	switch t.Action {
 	case "deploy", "start", "stop", "restart", webhooks.ActionUpdate, webhooks.ActionAutoUpdate, webhooks.ActionGitPush:
 		return !t.Step
 	}
-	return t.SavesData() && !t.Step
+	return false
 }
 
 // hold has a request wait for the runs that hold it up: it is queued again once
@@ -26,7 +26,7 @@ func (d *webhookDispatcher) hold(ctx context.Context, st *store.Stack, t webhook
 	host, _ := d.s.deploys.Host(st)
 	h := deploys.Held{Kind: deploys.HeldRequest, Host: host, Action: t.Action, For: triggerActor(t),
 		Request: request.ID, Commit: commit, Runs: runs, Asked: request.CreatedAt}
-	if err := d.s.deploys.HoldWork(ctx, st, h, t.SavesData()); err != nil {
+	if err := d.s.deploys.HoldWork(ctx, st, h); err != nil {
 		return webhooks.TriggerResult{}, err
 	}
 	job := h.Job()

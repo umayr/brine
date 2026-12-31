@@ -21,7 +21,6 @@ import (
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/webhooks"
 )
 
 // backupLine is one thing that backs a stack up: the scheduled save of a
@@ -194,7 +193,7 @@ func (h *backupPages) chooseBackupJob(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
 	refuse := func(code int, why string) {
-		h.renderBackups(w, r, stack, h.jobsOnce(r, stack), code, "", why+" Nothing was saved.")
+		h.renderBackups(w, r, stack, code, "", why+" Nothing was saved.")
 	}
 	if r.ParseForm() != nil || !r.PostForm.Has("job") {
 		refuse(http.StatusBadRequest, "Choose a job or None.")
@@ -220,7 +219,7 @@ func (h *backupPages) chooseBackupJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stack.BackupJob = job
-	h.renderBackups(w, r, stack, h.jobsOnce(r, stack), http.StatusOK, "Saved.", "")
+	h.renderBackups(w, r, stack, http.StatusOK, "Saved.", "")
 }
 
 // backUpByRecipe runs now what the recipe's schedules back the stack up with: the
@@ -254,7 +253,7 @@ func (h *backupPages) backUpByRecipe(r *http.Request, stack *store.Stack) (map[s
 		return nil, http.StatusBadGateway, "Whether it was started is not known."
 	case err != nil:
 		slog.Warn("a save was not started", "stack", stack.Name, "err", err)
-		return nil, http.StatusConflict, findings.BackupReason(&webhooks.IncomingRequest{Reason: h.Deploys.Reason(err), Binding: webhooks.Trigger{Action: webhooks.ActionBackup}}) + " Nothing was started."
+		return nil, http.StatusConflict, findings.SaveReason(h.Deploys.Reason(err)) + " Nothing was started."
 	}
 	return map[string]string{"request_id": out.Record.RequestID}, http.StatusAccepted, ""
 }

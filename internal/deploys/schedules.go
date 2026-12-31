@@ -178,8 +178,7 @@ func (s *Service) Schedules(stack *store.Stack) (jobs, saves map[string]host.Job
 	return of(noted.Jobs), of(noted.Saves)
 }
 
-// RecipeBackup is what "Backup" runs of a stack without a backup schedule of
-// Brine's: its backup job where the last deploy gave that a schedule, else, with
+// RecipeBackup is what "Backup" runs of a stack: its backup job where the last deploy gave that a schedule, else, with
 // job "", a save of its data where that has one. any is false where it has neither.
 func (s *Service) RecipeBackup(stack *store.Stack) (job string, any bool, err error) {
 	if err := s.SchedulesUnread(); err != nil {

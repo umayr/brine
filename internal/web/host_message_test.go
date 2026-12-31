@@ -142,7 +142,6 @@ func TestNoRefusalReadsAsAnUnknownOutcome(t *testing.T) {
 		"ErrAgentSourceUnknown":    hostdeploy.ErrAgentSourceUnknown,
 		"ErrApprovalOff":           hostdeploy.ErrApprovalOff,
 		"ErrAutoCannot":            hostdeploy.ErrAutoCannot,
-		"ErrBackupChanged":         hostdeploy.ErrBackupChanged,
 		"ErrBackupWaits":           hostdeploy.ErrBackupWaits,
 		"ErrDeployedChanged":       hostdeploy.ErrDeployedChanged,
 		"ErrBindingsChanged":       hostdeploy.ErrBindingsChanged,

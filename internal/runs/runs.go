@@ -140,9 +140,8 @@ type Step struct {
 	Changes []string `json:"changes,omitempty"`
 	// Crashed is set on an update of a stack that had crashed.
 	Crashed bool `json:"crashed,omitempty"`
-	// Job and Grant are the backup job reviewed and its schedule's version.
-	Job   string `json:"job,omitempty"`
-	Grant int64  `json:"grant,omitempty"`
+	// Job is the backup job reviewed, "" for a save of the stack's data.
+	Job string `json:"job,omitempty"`
 }
 
 // Person is who plans and starts an execution by hand.

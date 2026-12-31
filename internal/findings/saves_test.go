@@ -102,7 +102,7 @@ func TestAFailedScheduledSaveStaysUntilItsServicesAreSaved(t *testing.T) {
 // A schedule of a save, as last deployed, counts as a backup.
 func TestAScheduledSaveIsABackup(t *testing.T) {
 	t.Parallel()
-	facts := Facts{StacksRead: Done, Stacks: []*store.Stack{{ID: "a", Name: "writes"}}, ContainersRead: Done, StackBackupsRead: Done,
+	facts := Facts{StacksRead: Done, Stacks: []*store.Stack{{ID: "a", Name: "writes"}}, ContainersRead: Done, DeploysRead: Done,
 		Containers: []engine.ContainerInfo{{ID: "w", Name: "writes-db", Stack: "writes", State: "running", Status: "Up", WritesStorage: true}}}
 	found := func(runs map[store.StackID]deploys.StackRuns) bool {
 		facts.JobRuns = runs

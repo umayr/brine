@@ -265,16 +265,4 @@ if (globalThis.htmx) globalThis.htmx.config.defaultSettleDelay = 0;
   document.addEventListener('change', event => {
     if (event.target.matches('[data-submits]')) event.target.form.submit();
   });
-  // A stack's backup schedule: only one of a job has a job, and the age limit
-  // follows the day until the owner sets one.
-  document.addEventListener('change', event => {
-    const input = event.target, form = input.closest?.('[data-backup-form]');
-    if (!form) return;
-    const { job, max_age_hours: age } = form.elements;
-    if (input.name === 'of' && job) form.querySelector('[data-backup-job-row]').hidden = job.disabled = input.value !== 'job';
-    if (input.name === 'day' && 'follows' in age.dataset) age.value = input.value ? age.dataset.weekly : age.dataset.daily;
-  });
-  document.addEventListener('input', event => {
-    if (event.target.matches?.('[data-backup-form] [name="max_age_hours"]')) delete event.target.dataset.follows;
-  });
 })(typeof window === 'undefined' ? globalThis : window);

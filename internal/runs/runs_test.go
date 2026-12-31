@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -271,12 +272,13 @@ func TestNothingIsSentThatCouldNotBeWrittenDown(t *testing.T) {
 
 // kept is a file as it is on disk.
 const kept = `[{"run":{"id":"run_1","name":"nightly","action":"backup","stacks":[{"stack":"a","stack_id":"id:a","target_id":"local"}],"schedule":{"at":"02:00","zone":"UTC"},"version":2,"updated_at":"2030-01-01T00:00:00Z"},"slot":"2030-01-02",` +
-	`"executions":[{"id":"exec_2","run_version":2,"action":"backup","scheduled":true,"at":"2030-01-02T02:00:00Z","ended":"2030-01-02T02:01:00Z","state":"stopped","steps":[{"stack":"a","host":"edge","state":"failed","reason":"execution_failed","words":"w","request_id":"req_1","changes":["run job backup"],"crashed":true,"job":"backup","grant":3}]},` +
+	`"executions":[{"id":"exec_2","run_version":2,"action":"backup","scheduled":true,"at":"2030-01-02T02:00:00Z","ended":"2030-01-02T02:01:00Z","state":"stopped","steps":[{"stack":"a","host":"edge","state":"failed","reason":"execution_failed","words":"w","request_id":"req_1","changes":["run job backup"],"crashed":true,"job":"backup"}]},` +
 	`{"id":"exec_1","run_version":1,"action":"backup","person":{"By":"user:alice","Name":"alice","Via":"cookie","Below":"deployer"},"at":"2030-01-01T01:00:00Z","state":"planned","steps":[{"stack":"a","state":"planned"}]}]}]`
 
 func TestTheFileKeepsItsForm(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.json")
-	must(t, os.WriteFile(path, []byte(kept), 0o600))
+	// A step saved with a field that is no more is read all the same.
+	must(t, os.WriteFile(path, []byte(strings.Replace(kept, `"job":"backup"`, `"job":"backup","grant":3`, 1)), 0o600))
 	s := Open(path, &fake{})
 	must(t, s.write())
 	if got, _ := os.ReadFile(path); string(got) != kept {

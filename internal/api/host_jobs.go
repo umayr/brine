@@ -50,8 +50,6 @@ type HostJob struct {
 	Last           *HostJobRun `json:"last,omitempty"`
 	Succeeded      *time.Time  `json:"succeeded,omitempty"`
 	UsualSeconds   int64       `json:"usual_seconds,omitempty"`
-	Skipped        int         `json:"skipped,omitempty"`
-	SkippedAt      *time.Time  `json:"skipped_at,omitempty"`
 	Removed        bool        `json:"removed,omitempty"`
 	// Schedule is set for a job that Brine starts at its times, Next is its next
 	// time unless it is paused, and Paused who paused it.
@@ -191,7 +189,7 @@ func (h *stackHandler) jobs(w http.ResponseWriter, r *http.Request) {
 		job := HostJob{
 			Name: j.Name, Manual: j.Manual, OnDeploy: string(j.OnDeploy), TimeoutSeconds: int64(j.Timeout / time.Second),
 			Current: optionalShown(j.Current), Last: optionalShown(j.Last), Succeeded: when(j.Succeeded),
-			UsualSeconds: int64(j.Usual / time.Second), Skipped: j.Skipped, SkippedAt: when(j.SkippedAt), Removed: j.Removed,
+			UsualSeconds: int64(j.Usual / time.Second), Removed: j.Removed,
 		}
 		h.scheduleShown(&job, stack, j)
 		out.Jobs = append(out.Jobs, job)

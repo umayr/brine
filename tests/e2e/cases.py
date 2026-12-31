@@ -1303,7 +1303,7 @@ def upgrade(case):
 
 
 class BackupBrine(Brine):
-    """Brine with webhooks, which backup schedules and update rules need."""
+    """Brine with webhooks, which update rules need."""
 
     def run_args(self):
         return super().run_args() + ["--webhooks-enabled"]

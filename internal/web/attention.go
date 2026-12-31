@@ -335,11 +335,6 @@ func metaOf(f findings.Finding) string {
 			parts = append(parts, "on "+about.HostName)
 		}
 		return strings.Join(parts, " ")
-	case strings.HasPrefix(string(f.Kind), "stack_backup") && about.Stack != "":
-		if about.Job == "" {
-			return "Stack data"
-		}
-		return "Job " + about.Job
 	}
 	switch f.Kind {
 	case findings.DataUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown, findings.JobNotStarted:
@@ -374,14 +369,13 @@ func linkOf(f findings.Finding) (href, action string) {
 		return stack, "Open"
 	}
 	switch f.Kind {
-	case findings.InventoryUnavailable, findings.DeployRecordsUnavailable, findings.StackBackupsUnavailable:
+	case findings.InventoryUnavailable, findings.DeployRecordsUnavailable:
 		return "/stacks", "Open"
 	case findings.StackUnreadable, findings.GitSyncFailed, findings.DataUnknown:
 		return stack, "Open"
 	case findings.DeployFailed, findings.DeployCancelled, findings.DeployUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown:
 		return stack + "?tab=history", "Open"
-	case findings.StackNoBackup, findings.StackBackupFailed, findings.StackBackupSkipped, findings.StackBackupUnknown, findings.StackBackupOverdue,
-		findings.StackBackupMissing, findings.StackBackupOff, findings.StackBackupMoved:
+	case findings.StackNoBackup:
 		return stack + "?tab=backups", "Open"
 	case findings.JobNotStarted, findings.JobOverdue:
 		return stack + "?tab=jobs", "Open"
@@ -675,19 +669,6 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 			triggers, err = h.Webhooks.Triggers(ctx)
 			if see.triggers {
 				in.Triggers, in.TriggersRead = triggers, readOf(err)
-			}
-			switch {
-			case in.StacksRead == findings.Failed:
-				// Without the stacks there are no schedules to judge.
-			case err != nil:
-				in.StackBackupsRead = findings.Failed
-			default:
-				var unreadRuns bool
-				in.StackBackups, unreadRuns = h.backups.readStackBackups(ctx, stacks, triggers)
-				in.StackBackupsRead = findings.Done
-				if unreadRuns {
-					in.StackBackupsRead = findings.Failed
-				}
 			}
 			in.Automation = h.Webhooks.Health()
 			if !see.triggers {

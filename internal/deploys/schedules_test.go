@@ -244,10 +244,6 @@ func TestARestartRunsNoTimeTwice(t *testing.T) {
 	testutil.OK(t, os.WriteFile(file, before, 0o600))
 	tt.restart(t)
 	tt.starts(t, 1, "restarted with nothing noted")
-	// And a time the host counted as skipped is not sent either.
-	tt.job().SkippedAt = timestamppb.New(instant(t, "2031-03-10T10:30:00Z"))
-	tt.to(t, "2031-03-10T10:30:00Z")
-	tt.starts(t, 1, "skipped by the host")
 }
 
 func TestALostAnswerIsAskedAfterBeforeAnythingIsSent(t *testing.T) {

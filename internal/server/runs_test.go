@@ -158,75 +158,29 @@ func TestRunOnAReadOnlyHost(t *testing.T) {
 	}
 }
 
-// A backup step is "Backup" by hand, and a scheduled one is queued with the
-// stack's own backup schedule. A scheduled restart goes through the same queue.
+// A scheduled restart goes through the queue.
 func TestRunStepsThroughTheQueue(t *testing.T) {
 	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	ctx := t.Context()
 	go s.webhooks.RunTriggers(ctx, d)
 
-	stack, err := s.Stacks.Get("example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	run := hostRun(t, s, tr, runs.Backup)
-	if e := planRun(t, s, run.ID); e.State != runs.Blocked || e.Steps[0].Reason != "no_backup" {
-		t.Fatalf("no schedule: %+v", e)
-	}
-	if _, _, err := s.webhooks.SaveTrigger(ctx, webhooks.Trigger{Name: "Backup of example", StackID: tr.StackID, TargetID: d.BackupTargetID(stack), Action: webhooks.ActionBackup, Job: "backup", Enabled: true, Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}}); err != nil {
-		t.Fatal(err)
-	}
-	e := planRun(t, s, run.ID)
-	if e.State != runs.Planned || e.Steps[0].Job != "backup" || host.applies != 0 {
-		t.Fatalf("plan: %+v", e)
-	}
-	step := startRun(t, s, run.ID, e.ID)
-	if step.State != runs.Succeeded || !strings.HasPrefix(step.RequestID, "req_") || host.applies != 1 || host.last.GetJobName() != "backup" {
-		t.Fatalf("by hand: %+v applies=%d", step, host.applies)
-	}
-
 	steps := runSteps{s}
-	for i, action := range []string{runs.Backup, runs.Restart} {
-		if i == 0 {
-			testutil.OK(t, s.runs.Delete(run.ID, run.Version))
-		}
-		run := hostRun(t, s, tr, action)
-		var sent string
-		got := steps.Schedule(ctx, run, run.Stacks[0], func(id string) { sent = id })
-		if got.State != runs.Succeeded || sent == "" || host.applies != 2+i {
-			t.Fatalf("scheduled %s: %+v applies=%d", action, got, host.applies)
-		}
-	}
-
-	// A job the recipe no longer has is refused, at the plan and by the schedule.
-	recipe := hosttest.FakeRecipe(t, s.Agent.Dill())
-	recipe.Jobs(t, "backup")
-	member := runs.Member{Stack: "example", Identity: tr.StackID, TargetID: tr.TargetID}
-	if got := steps.Plan(ctx, runner, runs.Backup, member); got.State != runs.Planned {
-		t.Fatalf("a job the recipe has: %+v", got)
-	}
-	recipe.Jobs(t, "export")
-	nightly := runs.Run{ID: "run_gone", Name: "nightly", Action: runs.Backup, Stacks: []runs.Member{member}}
-	for when, got := range map[string]runs.Step{
-		"plan":     steps.Plan(ctx, runner, runs.Backup, member),
-		"start":    steps.Apply(ctx, runner, runs.Backup, member, runs.Step{State: runs.Planned, Job: "backup"}, func(string) {}),
-		"schedule": steps.Schedule(ctx, nightly, member, func(string) {}),
-	} {
-		if got.State != runs.Refused || got.Words != `The stack has no job "backup".` || host.applies != 3 {
-			t.Errorf("a gone job at %s: %+v applies=%d", when, got, host.applies)
-		}
+	run := hostRun(t, s, tr, runs.Restart)
+	var sent string
+	got := steps.Schedule(ctx, run, run.Stacks[0], func(id string) { sent = id })
+	if got.State != runs.Succeeded || !strings.HasPrefix(sent, "req_") || host.applies != 1 {
+		t.Fatalf("scheduled restart: %+v applies=%d", got, host.applies)
 	}
 
 	// A stack that moved since the run was saved is left alone.
 	moved := runs.Run{ID: "run_moved", Name: "moved", Action: runs.Restart, Stacks: []runs.Member{{Stack: "example", Identity: tr.StackID, TargetID: "local"}}}
-	if got := steps.Schedule(ctx, moved, moved.Stacks[0], func(string) {}); got.State != runs.Refused || host.applies != 3 {
+	if got := steps.Schedule(ctx, moved, moved.Stacks[0], func(string) {}); got.State != runs.Refused || host.applies != 1 {
 		t.Fatalf("moved: %+v applies=%d", got, host.applies)
 	}
 }
 
-// A stack without a backup schedule of Brine's is backed up by a run as "Backup"
-// does it: its chosen job, followed until that has ended, else a save of its data.
+// A run backs a stack up as "Backup" does it: its chosen job, followed until that has ended, else a save of its data.
 func TestRunBacksUpByTheRecipe(t *testing.T) {
 	t.Parallel()
 	s, st, _, _ := dispatcherServer(t)
@@ -393,7 +347,7 @@ func TestRunRequestsAreChecked(t *testing.T) {
 // plan, not at the start of one made before, and not by its schedule.
 func TestRunsRefuseAHeldStack(t *testing.T) {
 	t.Parallel()
-	for _, action := range []string{runs.Update, runs.Restart, runs.Backup} {
+	for _, action := range []string{runs.Update, runs.Restart} {
 		t.Run(action, func(t *testing.T) {
 			s, d, host, tr := hostAutomationRig(t)
 			host.images = &agentapi.PlanImages{}
@@ -403,13 +357,6 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			go s.webhooks.RunTriggers(ctx, d)
-			stack, err := s.Stacks.Get("example")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := s.webhooks.SaveTrigger(ctx, webhooks.Trigger{Name: "Backup of example", StackID: tr.StackID, TargetID: d.BackupTargetID(stack), Action: webhooks.ActionBackup, Job: "backup", Enabled: true, Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}}); err != nil {
-				t.Fatal(err)
-			}
 			run := hostRun(t, s, tr, action)
 			before := planRun(t, s, run.ID)
 			if before.State != runs.Planned {
@@ -429,11 +376,7 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 					t.Errorf("%s: %+v", when, step)
 				}
 			}
-			why := agentHeld
-			if action != runs.Backup {
-				why = "files_changed"
-			}
-			refused("start", startRun(t, s, run.ID, before.ID), why)
+			refused("start", startRun(t, s, run.ID, before.ID), "files_changed")
 			after := planRun(t, s, run.ID)
 			if after.State != runs.Blocked {
 				t.Errorf("plan: %+v", after)

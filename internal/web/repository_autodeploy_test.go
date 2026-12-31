@@ -14,7 +14,6 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/repos"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -147,21 +146,6 @@ func (r *repoDeployRig) apply(sends int) {
 	}
 }
 
-// approving has the stack need a second person, and backs it up with the job
-// "save". What was sent before counts as approved.
-func (r *repoDeployRig) approving() (backup func() error) {
-	set := &store.Approval{Required: true, By: "alice", At: time.Now().UTC()}
-	r.svc.Approval = func(store.StackID) (*store.Approval, error) { return set, nil }
-	return func() error {
-		sent := r.host.Applies
-		out, err := r.handler.Deploys.Backup(context.Background(), "g", "save", "id", nil)
-		if out.Sent != (err == nil) || r.host.Applies != sent && err != nil {
-			r.t.Fatal(out.Sent, err)
-		}
-		return err
-	}
-}
-
 // Other files at the new place are a person's to deploy first, and then
 // auto-deploy goes on.
 func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
@@ -183,7 +167,7 @@ func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
 		if _, err := r.handler.Deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.Applies != 1 {
 			t.Fatal(err, r.host.Applies)
 		}
-		if _, err := r.handler.Deploys.Backup(ctx, "g", "save", "id", nil); !errors.Is(err, hostdeploy.ErrMovedSource) {
+		if _, err := r.handler.Deploys.Job(ctx, "g", "alice", "save", false); !errors.Is(err, hostdeploy.ErrMovedSource) {
 			t.Fatal(err)
 		}
 	}
@@ -206,8 +190,8 @@ func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
 	r.pass(3)
 }
 
-// A stack with the same files goes on: its backup runs, also where that wants the
-// files last approved, and auto-deploy sends the next change and not these again.
+// A stack with the same files goes on: auto-deploy sends the next change and not
+// these again.
 func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
 	r := newRepoDeployRig(t)
 	for name, text := range map[string]string{"g/conf/site.conf": "a", "g/run.sh": "#!/bin/sh\n"} {
@@ -215,7 +199,6 @@ func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
 	}
 	testutil.OK(t, errors.Join(os.Chmod(filepath.Join(r.origin, "g/run.sh"), 0o700), os.Symlink("conf/site.conf", filepath.Join(r.origin, "g/link"))))
 	r.commit(r.origin, "g/more", "x")
-	r.svc.BackupJob = func(context.Context, store.StackID) (string, error) { return "save", nil }
 	r.pass(1)
 	// Its files are older than the new copy will be.
 	old := time.Now().Add(-48 * time.Hour)
@@ -223,9 +206,6 @@ func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
 		testutil.OK(t, os.Chtimes(filepath.Join(r.at, name), old, old))
 	}
 	r.apply(2)
-	backup := r.approving()
-	testutil.OK(t, backup())
-
 	last := r.host.Applies
 	for _, name := range []string{"second", "third"} { // and once more from there
 		other := filepath.Join(t.TempDir(), name)
@@ -242,17 +222,12 @@ func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
 			t.Fatal(m)
 		}
 		r.pass(last) // these files were sent
-		if err := backup(); err != nil {
-			t.Fatal(name, err)
-		}
-		last++
 		r.origin = other
 	}
 	if page := r.page("/stacks/local/g"); strings.Contains(page, `id="stack-moved-source"`) {
 		t.Fatal("it is held")
 	}
 
-	r.svc.Approval = func(store.StackID) (*store.Approval, error) { return nil, nil }
 	r.commit(r.origin, "g/compose.pkl", repoRecipe+"// next\n")
 	r.pass(last + 1)
 }

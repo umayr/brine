@@ -327,13 +327,13 @@ type busyDispatcher struct {
 
 func (d busyDispatcher) Busy(context.Context, Trigger) bool { return *d.busy }
 
-// A backup that finds its stack busy stays queued and runs when it is free.
+// A schedule that finds its stack busy stays queued and runs when it is free.
 func TestScheduleWaitsForOthersWorkOnItsStack(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC))
-	tr := saveBackup(t, s, backupSchedule("demo", "10:00"))
+	tr := dailyTrigger(t, s, "demo", "10:00")
 	*now = now.Add(time.Hour)
 	queueDue(t, s)
 	busy := true
@@ -412,17 +412,27 @@ func TestRequestsGetTheDeployLimit(t *testing.T) {
 	ctx, s := context.Background(), testService(t, 10)
 	s.cfg.RunTimeout = 45 * time.Minute
 	now := clock(s, time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC))
-	saveBackup(t, s, backupSchedule("a", "03:00"))
 	dailyTrigger(t, s, "b", "03:00")
 	*now = now.Add(time.Hour)
 	queueDue(t, s)
 	d := &limitDispatcher{given: map[string]time.Duration{}}
-	for range 2 {
-		if ran, e := s.executeOne(ctx, d); !ran || e != nil {
-			t.Fatal(ran, e)
-		}
+	if ran, e := s.executeOne(ctx, d); !ran || e != nil {
+		t.Fatal(ran, e)
 	}
-	if d.given["restart"] != 45*time.Minute || d.given[ActionBackup] != backupRunTimeout {
+	if d.given["restart"] != 45*time.Minute {
 		t.Fatal(d.given)
 	}
+}
+
+// blockingDispatcher holds each request until it is released.
+type blockingDispatcher struct {
+	started chan string
+	release chan struct{}
+}
+
+func (blockingDispatcher) Validate(context.Context, Trigger) error { return nil }
+func (d blockingDispatcher) Execute(_ context.Context, t Trigger, _ IncomingRequest) TriggerResult {
+	d.started <- t.StackID
+	<-d.release
+	return TriggerResult{Status: "completed", Outcome: "success"}
 }

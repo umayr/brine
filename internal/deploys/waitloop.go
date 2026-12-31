@@ -104,8 +104,8 @@ func (s *Service) waitStack(ctx context.Context, id store.StackID) time.Time {
 		return time.Time{}
 	}
 	review, later := s.waitingReview(ctx, stack, w.Review)
-	save, deploy := s.wanted(ctx, stack, w.Save, true), s.wanted(ctx, stack, w.Deploy, false)
-	if review == nil && save == nil && deploy == nil {
+	deploy := s.wanted(ctx, stack, w.Deploy)
+	if review == nil && deploy == nil {
 		if later {
 			return s.now().Add(askEvery)
 		}
@@ -136,10 +136,8 @@ func (s *Service) waitStack(ctx context.Context, id store.StackID) time.Time {
 	switch {
 	case review != nil && over(review.Waits.Runs):
 		s.applyWaiting(ctx, stack, review)
-	case save != nil && over(save.Runs):
-		s.again(ctx, stack, save, true)
 	case deploy != nil && over(deploy.Runs):
-		s.again(ctx, stack, deploy, false)
+		s.again(ctx, stack, deploy)
 	}
 	return s.waiter.next[id]
 }
@@ -169,7 +167,6 @@ func (s *Service) forgetWaits(ctx context.Context, stack *store.Stack, why strin
 		}
 	}
 	s.drop(ctx, stack, was.Deploy, why)
-	s.drop(ctx, stack, was.Save, why)
 }
 
 // Why automatic work stopped waiting.
@@ -179,11 +176,11 @@ const (
 )
 
 // wanted is h while it is still to be done, and drops it once it is not.
-func (s *Service) wanted(ctx context.Context, stack *store.Stack, h *Held, save bool) *Held {
+func (s *Service) wanted(ctx context.Context, stack *store.Stack, h *Held) *Held {
 	if h == nil || s.stillWanted(ctx, stack, h) {
 		return h
 	}
-	if s.unlist(stack.ID, h, save) {
+	if s.unlist(stack.ID, h) {
 		if h.Kind == HeldGit {
 			s.NoteAutoDeploy(stack.ID, AutoDeployStatus{})
 		} else {
@@ -194,23 +191,19 @@ func (s *Service) wanted(ctx context.Context, stack *store.Stack, h *Held, save 
 }
 
 // unlist takes h out of the store, unless newer work has its place.
-func (s *Service) unlist(id store.StackID, h *Held, save bool) bool {
+func (s *Service) unlist(id store.StackID, h *Held) bool {
 	err := s.held.change(id, func(w *stackWaits) error {
-		slot := &w.Deploy
-		if save {
-			slot = &w.Save
-		}
-		if *slot != h {
+		if w.Deploy != h {
 			return ErrReplacedWait
 		}
-		*slot = nil
+		w.Deploy = nil
 		return nil
 	})
 	return err == nil
 }
 
 // again has automatic work made again from the start.
-func (s *Service) again(ctx context.Context, stack *store.Stack, h *Held, save bool) {
+func (s *Service) again(ctx context.Context, stack *store.Stack, h *Held) {
 	if h.Kind == HeldRequest {
 		hooks := s.hooks()
 		if hooks == nil {
@@ -220,11 +213,11 @@ func (s *Service) again(ctx context.Context, stack *store.Stack, h *Held, save b
 		if err := hooks.ResumeWaiting(ctx, h.Request); err != nil {
 			return
 		}
-		s.unlist(stack.ID, h, save)
+		s.unlist(stack.ID, h)
 		return
 	}
 	// Out of the store first: the pass skips a commit that is listed.
-	if !s.unlist(stack.ID, h, save) {
+	if !s.unlist(stack.ID, h) {
 		return
 	}
 	id := stack.ID

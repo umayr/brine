@@ -30,12 +30,8 @@ func jobFailed(request, container string) Trouble {
 	return Trouble{Subject: "job|stack-1|migrate", Of: TroubleJob, State: "failed", Stack: blog, Target: nas, Job: "migrate", Request: request, Container: container}
 }
 
-func backupOverdue() Trouble {
-	return Trouble{Subject: "backup|stack-1", Of: TroubleBackup, State: "overdue", Stack: blog, Target: nas, Unless: BackupSubject(blog.ID, nas.ID)}
-}
-
 func ownOverdue() Trouble {
-	return Trouble{Subject: "backup", Of: TroubleBackup, State: "overdue", Unless: BackupSubject("", "")}
+	return Trouble{Subject: "backup", Of: TroubleBackup, State: "overdue", Unless: BrineBackupSubject}
 }
 
 // never and always are what over says where nothing, or all, was judged.
@@ -109,8 +105,6 @@ const (
 	saidDisk    = "disk_full nas: disk 93% full. Free up space on the engine's disk. /hosts/1"
 	saidJob     = "job_failed blog on nas: job migrate failed. Open the stack's History. /stacks/nas/blog?tab=history"
 	saidUnknown = "job_failed blog on nas: job migrate outcome unknown. Check what it changed before running it again. /stacks/nas/blog?tab=history"
-	saidOverdue = "backup_failed blog on nas: backup overdue. Open the stack's Backups. /stacks/nas/blog?tab=backups"
-	saidMissing = "backup_failed blog on nas: no backup recorded within its limit. Open the stack's Backups. /stacks/nas/blog?tab=backups"
 	saidOwn     = "backup_failed Brine's own backup is overdue. Open Settings, Backup. /settings/backup"
 	saidDown    = "host brine-box: container engine unavailable for over 5 minutes. Check the engine. /containers?host=local"
 	saidBack    = "host brine-box: container engine answers again. /containers?host=local"
@@ -124,11 +118,11 @@ func TestTroublesAreToldOnceAlsoAfterARestart(t *testing.T) {
 		s := openService(t, Config{Directory: dir, Now: func() time.Time { return now }, NameAlert: nameTroubles})
 		return s, receive(t, s)
 	}
-	all := []Trouble{diskFull(), jobFailed("r1", "c1"), backupOverdue(), ownOverdue()}
+	all := []Trouble{diskFull(), jobFailed("r1", "c1"), ownOverdue()}
 	s, f := open()
 	webhookDestination(t, s, nil)
 	watch(t, s, never, all...)
-	wantTold(t, told(t, s, f, &now), saidDisk, saidJob, saidOverdue, saidOwn)
+	wantTold(t, told(t, s, f, &now), saidDisk, saidJob, saidOwn)
 	watch(t, s, never, all...)
 	wantTold(t, told(t, s, f, &now))
 	testutil.OK(t, s.Close())
@@ -143,7 +137,7 @@ func TestTroublesEndOnlyWhenJudgedOver(t *testing.T) {
 	t.Parallel()
 	s, f, now := troubleService(t)
 	webhookDestination(t, s, nil)
-	all := []Trouble{diskFull(), jobFailed("r1", "c1"), backupOverdue(), ownOverdue()}
+	all := []Trouble{diskFull(), jobFailed("r1", "c1"), ownOverdue()}
 	watch(t, s, never, all...)
 	told(t, s, f, now)
 	watch(t, s, never)
@@ -152,7 +146,7 @@ func TestTroublesEndOnlyWhenJudgedOver(t *testing.T) {
 	watch(t, s, always)
 	wantTold(t, told(t, s, f, now))
 	watch(t, s, never, all...)
-	wantTold(t, told(t, s, f, now), saidDisk, saidJob, saidOverdue, saidOwn)
+	wantTold(t, told(t, s, f, now), saidDisk, saidJob, saidOwn)
 
 	// Only the one that is over is forgotten.
 	watch(t, s, func(subject string) bool { return subject == "disk|1" })
@@ -224,28 +218,16 @@ func TestABackupToldAsFailedIsNotToldAsOverdue(t *testing.T) {
 	t.Parallel()
 	s, f, now := troubleService(t)
 	webhookDestination(t, s, nil)
-	failed := deployEvent("evt-backup", OutcomeFailure, "")
-	failed.Action = ActionBackup
-	publish(t, s, failed)
 	publish(t, s, Event{ID: "evt-own", SchemaVersion: 1, Type: "brine.backup_failed", OccurredAt: *now})
-	if got := told(t, s, f, now); len(got) != 2 {
+	if got := told(t, s, f, now); len(got) != 1 {
 		t.Fatal(got)
 	}
-	watch(t, s, never, backupOverdue(), ownOverdue())
+	watch(t, s, never, ownOverdue())
 	wantTold(t, told(t, s, f, now))
 	// A success ends the failure, and then being overdue is news.
-	succeeded := deployEvent("evt-backup-ok", OutcomeSuccess, "")
-	succeeded.Action = ActionBackup
-	publish(t, s, succeeded)
 	publish(t, s, Event{ID: "evt-own-ok", SchemaVersion: 1, Type: "brine.backup_succeeded", OccurredAt: *now})
-	watch(t, s, never, backupOverdue(), ownOverdue())
-	wantTold(t, told(t, s, f, now), saidOverdue, saidOwn)
-
-	missing := backupOverdue()
-	missing.State = "missing"
-	watch(t, s, always)
-	watch(t, s, never, missing)
-	wantTold(t, told(t, s, f, now), saidMissing)
+	watch(t, s, never, ownOverdue())
+	wantTold(t, told(t, s, f, now), saidOwn)
 }
 
 func TestTroublesKeepToADestinationsStacks(t *testing.T) {
@@ -256,10 +238,10 @@ func TestTroublesKeepToADestinationsStacks(t *testing.T) {
 	other.Subject, other.Job = "job|stack-marker-9d21|marker-job-9d21", "marker-job-9d21"
 	other.Stack = Resource{ID: "stack-marker-9d21", Name: "marker-stack-9d21", Kind: "stack"}
 	s.cfg.GroupStacks = func(string) ([]string, error) { return nil, nil }
-	watch(t, s, never, other, jobFailed("r1", "c1"), backupOverdue(), ownOverdue(), diskFull(), engineDown())
+	watch(t, s, never, other, jobFailed("r1", "c1"), ownOverdue(), diskFull(), engineDown())
 	*now = now.Add(5 * time.Minute)
-	watch(t, s, never, other, jobFailed("r1", "c1"), backupOverdue(), ownOverdue(), diskFull(), engineDown())
-	wantTold(t, told(t, s, f, now), saidJob, saidOverdue)
+	watch(t, s, never, other, jobFailed("r1", "c1"), ownOverdue(), diskFull(), engineDown())
+	wantTold(t, told(t, s, f, now), saidJob)
 	for _, sent := range f.got {
 		if strings.Contains(sent.body, "marker") {
 			t.Fatal(sent.body)
@@ -274,8 +256,8 @@ func TestSavedDestinationsKeepTheirKinds(t *testing.T) {
 	s, f, now := troubleService(t)
 	old := []string{"deploy_failed", "app_broke", "rollback", "host", "backup_failed", "snapshot_failed", "schedule_skipped", "auto_deploy_waiting"}
 	webhookDestination(t, s, func(in *AlertInput) { in.Kinds = old })
-	watch(t, s, never, jobFailed("r1", "c1"), diskFull(), backupOverdue())
-	wantTold(t, told(t, s, f, now), saidOverdue)
+	watch(t, s, never, jobFailed("r1", "c1"), diskFull(), ownOverdue())
+	wantTold(t, told(t, s, f, now), saidOwn)
 	saved, err := s.AlertDestinations(context.Background())
 	testutil.OK(t, err)
 	if !slices.Equal(saved[0].Kinds, old) {
@@ -289,7 +271,7 @@ func TestSavedDestinationsKeepTheirKinds(t *testing.T) {
 	// Ticked later, what is wrong already is news.
 	_, err = s.SaveAlertDestination(context.Background(), AlertInput{ID: saved[0].ID, Name: saved[0].Name, Origin: "https://brine.example.com", Kinds: append(old, "job_failed", "disk_full")})
 	testutil.OK(t, err)
-	watch(t, s, never, jobFailed("r1", "c1"), diskFull(), backupOverdue())
+	watch(t, s, never, jobFailed("r1", "c1"), diskFull(), ownOverdue())
 	wantTold(t, told(t, s, f, now), saidJob, saidDisk)
 }
 
