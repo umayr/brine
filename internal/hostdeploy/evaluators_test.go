@@ -22,7 +22,7 @@ import (
 // They are found by the type they are of, called or only named. Not seen are a
 // call by reflection, and another function of its own package that evaluates under
 // a name not among these: what it uses itself is listed instead.
-var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs CheckLive CheckDraft ConfinedSecrets evaluate
+var evaluating = strings.Fields(`Validate ValidateContent ValidateFiles Copy copy Jobs CheckLive CheckDraft ConfinedSecrets evaluate
 	Plan Apply PlanDraft SecretRequirements SurveyMove CheckMoveTarget upload
 	Automate ApplyReviewed AskUnknown Requirements TypeSecret RewriteSecrets DriftPlan Confined
 	Seen`)
@@ -77,6 +77,11 @@ var evaluators = map[string]string{
 	"web.Handler.recipeJobs":         unevaluated,
 	"web.stackPages.fileUses":        "evaluates nothing: Runner.Copy refuses it, and the Compose tab leaves the line out",
 	"deploys.Service.checkSource":    "evaluates nothing; Service.upload refuses it if an agent writes just then",
+
+	// A push, which saves only where a save is not refused.
+	"web.clonePages.takePush":   refused + ": it asks before it evaluates the pushed files",
+	"web.clonePages.planPushed": refused + ": the plan of a token",
+	"dill.Runner.ValidateFiles": "evaluates the files of a push, which takePush lets through",
 
 	// Secret files, which a stack needs before a person can plan it.
 	"web.secretPages.typedSecret":         confined,
