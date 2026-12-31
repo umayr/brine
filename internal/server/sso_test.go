@@ -20,8 +20,8 @@ import (
 )
 
 var providerRoutes = []string{
-	"GET /login/oidc", "GET /login/oidc/callback",
-	"POST /settings/people/disable", "POST /settings/people/enable", "POST /settings/people/remove", "POST /settings/people/remove-waiting", "POST /settings/people/role",
+	"GET /login/oidc", "GET /login/oidc/callback", "GET /settings/people/access",
+	"POST /settings/people/access", "POST /settings/people/disable", "POST /settings/people/enable", "POST /settings/people/remove", "POST /settings/people/remove-waiting", "POST /settings/people/role",
 }
 
 type ssoServer struct {
@@ -211,7 +211,7 @@ func TestOnlyOwnersLearnOfWhoWaits(t *testing.T) {
 	f.sso(t, "u-a", "alice", "")
 	viewer, deployer := f.session(t, "sso:x", auth.RoleViewer), f.session(t, "sso:y", auth.RoleDeployer)
 	for _, path := range []string{"/", "/attention"} {
-		if body := f.get(path, &f.owner).Body.String(); !strings.Contains(body, "alice waits for a role") {
+		if body := f.get(path, &f.owner).Body.String(); !strings.Contains(body, "alice waits for access") {
 			t.Error("the owner is not told on", path)
 		}
 		for name, as := range map[string]*principal{"viewer": &viewer, "deployer": &deployer} {
@@ -222,7 +222,7 @@ func TestOnlyOwnersLearnOfWhoWaits(t *testing.T) {
 		}
 	}
 	f.sso(t, "u-b", "bob", "")
-	if body := f.get("/attention", &f.owner).Body.String(); !strings.Contains(body, "2 people wait for a role") {
+	if body := f.get("/attention", &f.owner).Body.String(); !strings.Contains(body, "2 people wait for access") {
 		t.Error("two who wait are not counted")
 	}
 }
@@ -270,13 +270,22 @@ func TestSignInThroughProviderOnTheServer(t *testing.T) {
 
 	// The owner sees who is listed; what the provider sent is text.
 	page = f.get("/settings/people", &f.owner).Body.String()
-	for _, want := range []string{"sso:vic", "&lt;script&gt;", "Local password", `aria-label="Disable vic"`, `href="/settings/people"`} {
-		if !strings.Contains(page, want) {
-			t.Error("People lacks", want)
+	theirs := f.get("/settings/people/access?handle=sso%3Avic", &f.owner).Body.String()
+	for on, wants := range map[string][]string{
+		page:   {`href="/settings/people/access?handle=sso%3Avic"`, "View · all stacks", "&lt;script&gt;", "Local password", `href="/settings/people"`},
+		theirs: {"&lt;script&gt;", "u-v", `aria-label="Disable vic"`, "from the provider's groups"},
+	} {
+		for _, want := range wants {
+			if !strings.Contains(on, want) {
+				t.Error("People lacks", want)
+			}
 		}
-	}
-	if strings.Contains(page, `<script>alert`) || strings.Contains(page, "carol") || strings.Contains(page, `name="role"`) {
-		t.Error("People shows too much")
+		// The provider's groups give the roles, so nothing here offers to.
+		for _, not := range []string{`<script>alert`, "carol", `name="role"`, "data-access"} {
+			if strings.Contains(on, not) {
+				t.Error("People shows", not)
+			}
+		}
 	}
 	if owner := f.get("/web/palette", &f.owner).Body.String(); !strings.Contains(owner, `"actions":["logs","plan","update","restart","stop","start","down","emergency stop","teardown","delete"`) {
 		t.Error("the owner is not offered the actions", owner)
@@ -284,7 +293,7 @@ func TestSignInThroughProviderOnTheServer(t *testing.T) {
 	if !strings.Contains(f.get("/web/palette", &f.owner).Body.String(), "/settings/people") {
 		t.Error("the palette lacks People")
 	}
-	if w := f.post("/settings/people/disable", url.Values{"handle": {"sso:vic"}}, &f.owner); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "viewer · disabled") {
+	if w := f.post("/settings/people/disable", url.Values{"handle": {"sso:vic"}}, &f.owner); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "View · all stacks · disabled") {
 		t.Fatal(w.Code, w.Body)
 	}
 	if entry = f.entries(t)[0]; entry.Action != "person.disable" || entry.Result != audit.ResultAccepted {

@@ -116,6 +116,7 @@ GET /settings/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /settings/metrics-history	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /settings/metrics-history/clear	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/people	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/people/access	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/registries	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/reliability	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/second-factor	owner	-	PUT:405 PATCH:405 DELETE:405
@@ -285,6 +286,7 @@ POST /settings/groups/{id}/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:40
 POST /settings/limits	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/metrics-history/clear	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/metrics-history/keep	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/people/access	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/people/disable	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/people/enable	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/people/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

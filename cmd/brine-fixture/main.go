@@ -70,8 +70,9 @@ func main() {
 	noStacks := flag.Bool("no-stacks", false, "start with no stacks, as a new Brine does")
 	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
 	syntheticFactors := flag.Bool("synthetic-factors", false, "the login can be given second factors, kept in the fixture's own temporary data; requires --auth")
+	syntheticPeople := flag.Bool("synthetic-people", false, "people who signed in through a provider, whose access can be changed in the fixture's own temporary data; requires --auth; the provider is never contacted")
 	flag.Parse()
-	if *syntheticAgents || *syntheticFactors {
+	if *syntheticAgents || *syntheticFactors || *syntheticPeople {
 		*withAuth = true
 	}
 	if *syntheticRollback || *syntheticJobs {
@@ -259,6 +260,11 @@ func main() {
 			log.Fatal("the temporary folder cannot keep second factors: set TMPDIR to a private one")
 		}
 	}
+	if *syntheticPeople {
+		if err := seedPeople(authn, dir, "http://127.0.0.1:"+*port); err != nil {
+			log.Fatal(err)
+		}
+	}
 	r := chi.NewRouter()
 	// Allow local login, but never lifecycle mutations.
 	r.Use(func(next http.Handler) http.Handler {
@@ -316,7 +322,8 @@ func main() {
 				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + pantryStack + "/waiting", "/api/stacks/local/" + gardenStack + "/waiting"}, r.URL.Path))
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
+			peopleOnly := *syntheticPeople && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/settings/people/")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}

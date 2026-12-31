@@ -1,0 +1,4 @@
+{{/* ui/person-act: a button that does one thing to a person: Act its route, Label, Handle, Short, CSRF, and Ask with its
+     Title where it is asked first. ui/person-who: what tells one person from another, from web.personRow. */ -}}
+{{define "ui/person-act"}}<form method="post" action="/settings/people/{{.Act}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button {{if eq .Act "remove"}}ui-button-danger{{else}}ui-button-outline{{end}} ui-button-sm" aria-label="{{.Label}} {{.Short}}"{{if .Ask}} data-confirm-title="{{.Title}}" data-confirm="{{.Ask}}"{{end}}>{{.Label}}</button></form>{{end}}
+{{define "ui/person-who"}}<div class="ui-cell-sub set-who">{{if .Email}}<bdi>{{.Email}}</bdi> · {{if .Verified}}verified{{else}}not verified{{end}}{{else}}no e-mail{{end}}</div><div class="ui-cell-sub set-who">Subject <bdi>{{.Subject}}</bdi></div>{{end}}

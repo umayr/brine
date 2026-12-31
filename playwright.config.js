@@ -51,6 +51,7 @@ process.env.BRINE_NEWER_BASE_URL ||= testURL(102);
 process.env.BRINE_FILES_BASE_URL ||= testURL(116);
 // By name: a passkey belongs to one, never to a number.
 process.env.BRINE_FACTORS_BASE_URL ||= testURL(130).replace('127.0.0.1', 'localhost');
+process.env.BRINE_PEOPLE_BASE_URL ||= testURL(137);
 process.env.BRINE_CREDENTIAL_FIXTURE_PORT ||=String(testPort(85));
 
 const server = (command, offset, path = '/login') => ({ command: `${command} --port ${testPort(offset)}`, url: testURL(offset, path) });
@@ -87,6 +88,8 @@ module.exports = defineConfig(startTogether({
     // Its own: a stack whose bound files changed since it was deployed.
     fixture('--synthetic-rollback --synthetic-bound-files', 136),
     fixture('--synthetic-factors', 130),
+    // Its own: a provider is on, and the access of its people is changed.
+    fixture('--synthetic-people', 137),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),
     // Its own: jobs are run and stopped, which takes a signed-in browser.
