@@ -30,15 +30,25 @@ type draftFile struct {
 	Added, Removed int
 }
 
-// How is what becomes of the file, in a word.
+// How is what becomes of the file, in a word or two. Of a changed file the count
+// of its lines says it, where there is one.
 func (f draftFile) How() string {
+	how := ""
 	switch {
 	case f.Deleted:
-		return "deleted"
+		how = "deleted"
 	case f.New:
-		return "new"
+		how = "new file"
+	case f.Added == 0 && f.Removed == 0:
+		how = "changed"
 	}
-	return "changed"
+	switch {
+	case !f.Conflict:
+		return how
+	case how == "":
+		return "also changed in the repository"
+	}
+	return how + ", also changed in the repository"
 }
 
 const (
