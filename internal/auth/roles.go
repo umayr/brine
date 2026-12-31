@@ -157,7 +157,7 @@ var routeRoles = map[string]Role{
 	"GET /web/stacks/{host}/{name}/used-by":         RoleDeployer,
 	"POST /web/stacks/{host}/{name}/validate/saved": RoleDeployer,
 	// A clone of the files and their versions, which only a token makes: see
-	// serveGit. A push is the owner's, and so is not here but in pushRoute.
+	// serveGit. A push is the owner's, and so is not here: see judgePush.
 	"GET /git/{host}/{name}.git/info/refs":        RoleDeployer,
 	"POST /git/{host}/{name}.git/git-upload-pack": RoleDeployer,
 
