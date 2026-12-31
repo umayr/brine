@@ -35,6 +35,7 @@ type secretFileResult struct {
 var (
 	errSecretFilesUsage  = usageError{"usage: dill secrets requirements|status|write|remove -p STACK [flags]"}
 	errSecretFilesAction = usageError{"unknown command: dill secrets takes requirements, status, write or remove"}
+	errSecretFilesDryRun = usageError{"dill secrets write and remove take no --dry-run"}
 	errSecretFilesWrite  = usageError{"dill secrets write needs --name, --uid, --gid and --mode (0400 or 0440), as `dill secrets requirements` lists them"}
 )
 
@@ -85,6 +86,9 @@ func secretFiles(ctx context.Context, opts commandOptions, args []string, in io.
 		fs.StringVar(&name, "name", "", "")
 	default:
 		return none, errSecretFilesAction
+	}
+	if opts.DryRun && (command == "write" || command == "remove") {
+		return none, errSecretFilesDryRun
 	}
 	if command != "requirements" {
 		fs.StringVar(&dir, "secrets-dir", dir, "")

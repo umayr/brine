@@ -225,11 +225,23 @@ func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInvent
 				r.Stack = v.Labels["dill.stack"]
 			}
 			r.UnusedCandidate = unusedCandidate(r.Containers, known, names[v.Name], out.AttachmentsComplete)
+			if marks(v.Name, v.Labels) {
+				r.UnusedCandidate = new(false)
+			}
 			out.Volumes = append(out.Volumes, r)
 		}
 		sort.Slice(out.Volumes, func(i, j int) bool { return out.Volumes[i].Name < out.Volumes[j].Name })
 	}
 	return out
+}
+
+// marks is whether a volume is one Dill keeps as a note for itself: of the
+// state folder deploys on this engine go through, of a move, or of a restore
+// that did not end. No container mounts it, and without it Dill goes ahead
+// where it must not, so it is never called unused.
+func marks(name string, labels map[string]string) bool {
+	return strings.HasPrefix(name, "dill-state-") || labels["dill.state-marker"] != "" ||
+		labels["dill.move-mark"] != "" || labels["dill.snapshot-run"] != ""
 }
 
 // unusedCandidate is false for what a container is known to use, whatever the
