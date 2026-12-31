@@ -43,12 +43,15 @@ When quick checks find nothing, Dill checks the entrypoint too, after you stop t
 1. Press **Add file** next to the tabs.
 2. Press **New** or **Upload**.
 
+Files are coloured by their name: YAML, JSON, TOML, INI, Lua, shell, nginx, XML and Dockerfile.
+
 To use a file such as `nginx.conf`, [mount it in the app](/stacks/variables/#add-files-your-app-mounts).
 
 <details>
 <summary>Work with other files, or change the entrypoint</summary>
 
-- A file that is not text can be downloaded and replaced, not edited.
+- A file that is not text can be downloaded and replaced, not edited. In a stack from Git it can only be downloaded.
+- In a stack from Git, files with names such as `.env` or `server.key` are not listed or saved.
 - **Validate** and **Format** do not work on a file in a folder.
 - The editor creates `.pkl` files at the top level only.
 - Brine reads the entrypoint first, `compose.pkl` unless you change it. Open a file to find **Set as entrypoint** and **Delete file**.

@@ -48,7 +48,7 @@ Nothing is deployed yet.
 For a stack with its own address, edit it and press **Push**. For many stacks from one repository:
 
 1. There, tick **Allow changes from Brine**. The login needs write access.
-2. Edit a stack's `.pkl` files.
+2. Edit, add or delete a stack's files: `.pkl`, and others such as `prometheus.yml`.
 3. Press **Review**, write a message and press **Push**.
 
 ![The review of a push from the editor to Git](shot:git-push)
