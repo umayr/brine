@@ -24,6 +24,8 @@ cd media
 
 Git asks for a username, which can be anything, and a password, which is the token.
 
+[`brinectl`](/automation/command-line/#deploy-from-a-folder) clones every stack at once, gives Git the token and deploys.
+
 Change the files, then commit and push:
 
 ```sh
