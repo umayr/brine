@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
@@ -160,7 +161,7 @@ func (s *Service) changeFile(ctx context.Context, st *store.Stack, file string, 
 		if to.Base, err = s.git.Blob(ctx, repo, path.Join(st.Git.Folder, file)); err != nil {
 			return err
 		}
-		if _, err := os.Lstat(filepath.Join(repo, st.Git.Folder, file)); to.Base == "" && !errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(filepath.Join(repo, st.Git.Folder, file)); to.Base == "" && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			return fmt.Errorf("%s is in the stack's folder but not in the repository; Brine leaves it alone", file)
 		}
 		if readErr == nil && store.IsBinary([]byte(now)) && !to.Deleted {

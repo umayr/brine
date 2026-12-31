@@ -399,13 +399,13 @@ func TestPlainFilesOfARepositorysStack(t *testing.T) {
 	f.api(http.MethodPut, "/api/stacks/local/web/change/files/prometheus.yml", `{"content":"scrape: 2\n"}`, 204)
 
 	// What is typed is the owner's.
-	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer} {
-		who := f.session(t, "plain-"+string(role), role)
+	for name, role := range map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer} {
+		who := f.session(t, "plain-"+name, role)
 		if w := f.send(f.as(who, false, http.MethodGet, "/stacks/local/web")); w.Code != 200 || strings.Contains(w.Body.String(), "disk: 90") || strings.Contains(w.Body.String(), "rules/disk.yml") {
-			t.Error(role, "is shown the pending file:", w.Code)
+			t.Error(name, "is shown the pending file:", w.Code)
 		}
 		if w := f.send(f.as(who, false, http.MethodGet, "/stacks/local/web/edit?file=prometheus.yml")); w.Code != http.StatusForbidden {
-			t.Error(role, "has the editor:", w.Code)
+			t.Error(name, "has the editor:", w.Code)
 		}
 	}
 	for _, token := range []string{f.classFixture.token(t, "plain-read", auth.RoleViewer), f.proposeToken(t, "plain-agent", "web")} {
