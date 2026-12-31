@@ -296,7 +296,15 @@ func (h *clonePages) takePush(ctx context.Context, r *http.Request, request hist
 		return nil, nil, refusePush(err.Error())
 	}
 	by := auth.By(r.Context())
-	_, err = h.Versions.Take(ctx, stack, in, by, func(map[string]history.File) (func(), error) {
+	_, err = h.Versions.Take(ctx, stack, in, by, func(changed map[string]history.File) (func(), error) {
+		// Receiving and checking take their time, and the token may have been
+		// ended since: it is asked again when nothing is left but to save.
+		if !auth.StillMayPush(r.Context()) {
+			return nil, refusePush(auth.GitNotWriter)
+		}
+		if changed == nil {
+			return func() {}, nil // commits that change no file
+		}
 		return h.savePushed(stack, by, was, files)
 	})
 	if err != nil {
@@ -430,19 +438,26 @@ func (h *clonePages) planPushed(r *http.Request, id store.StackID) []string {
 	case !h.Deploys.Ready():
 		return noPlan("nothing here can plan it.")
 	}
+	// The terminal may be a log that others read, and a name in a plan can be made
+	// from a variable.
+	var variables map[string]string
+	if configured := h.Agent.Dill().Variables; configured != nil {
+		if variables, err = configured.Effective(id); err != nil {
+			return noPlan("the variables cannot be read, so nothing of one is shown.")
+		}
+	}
+	hide := hider(variables)
 	out, err := h.Deploys.Plan(ctx, id, "api: "+cmp.Or(auth.Identity(r), "api"), hostdeploy.ActionUp)
 	var lines []string
 	if err == nil && out.Record != nil {
-		var changes []string
-		changes, err = plannedLines(out.Record)
-		lines = append(lines, changes...)
+		lines, err = plannedLines(out.Record, hide)
 	}
 	if err != nil || out.Record == nil {
 		why, detail := agents.PlanProblem(err)
 		if detail != "" {
-			return noPlan(why, detail)
+			return noPlan(append([]string{hide(why)}, strings.Split(hide(detail), "\n")...)...)
 		}
-		return noPlan(why)
+		return noPlan(hide(why))
 	}
 	origin := h.Auth.PublicURL()
 	if origin == "" {
@@ -451,9 +466,40 @@ func (h *clonePages) planPushed(r *http.Request, id store.StackID) []string {
 	return append(lines, "Plan: "+strings.TrimRight(origin, "/")+"/stacks/"+h.at(stack)+"?plan=1")
 }
 
+// hider takes the values of variables out of a name or a text. As Dill does in
+// its own, a value under 4 bytes is not looked for inside other words, which
+// would leave nothing to read: it hides only what is all of it.
+func hider(variables map[string]string) func(string) string {
+	const hidden = "[redacted]"
+	var values []string
+	short := map[string]bool{}
+	for _, value := range variables {
+		for _, line := range append(strings.Split(value, "\n"), value) {
+			switch line = strings.TrimSpace(line); {
+			case len(line) >= 4:
+				values = append(values, line)
+			case line != "":
+				short[line] = true
+			}
+		}
+	}
+	// The longest first, so that one holding another goes whole.
+	slices.SortFunc(values, func(a, b string) int { return cmp.Or(len(b)-len(a), strings.Compare(a, b)) })
+	return func(text string) string {
+		if short[text] {
+			return hidden
+		}
+		for _, value := range values {
+			text = strings.ReplaceAll(text, value, hidden)
+		}
+		return text
+	}
+}
+
 // plannedLines is a line for each change of a plan: + for what is made, - for
-// what is removed and ~ for the rest, with what restarts.
-func plannedLines(rec *hostdeploy.Record) ([]string, error) {
+// what is removed and ~ for the rest, with what restarts. Names go through hide,
+// and the values of a change's fields are not said at all.
+func plannedLines(rec *hostdeploy.Record, hide func(string) string) ([]string, error) {
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
 		return nil, err
@@ -469,9 +515,13 @@ func plannedLines(rec *hostdeploy.Record) ([]string, error) {
 		case "remove":
 			mark = "-"
 		}
-		text := fmt.Sprintf("%s %s %s: %s", mark, kind, name, verb)
+		text := fmt.Sprintf("%s %s %s: %s", mark, kind, hide(name), verb)
 		if len(restarts) > 0 {
-			text += ", restarts " + strings.Join(restarts, ", ")
+			shown := make([]string, len(restarts))
+			for n, restart := range restarts {
+				shown[n] = hide(restart)
+			}
+			text += ", restarts " + strings.Join(shown, ", ")
 		}
 		lines = append(lines, text)
 	}

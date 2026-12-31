@@ -464,8 +464,9 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 // by, and returns it. Under the stack's lock, which the caller holds and which
 // keeps others from changing the files, it takes the objects over, has save make
 // the stack's files those of the push, and records the version. Where the files
-// are the same ones, save is not called and no version is made: the newest one is
-// at the pushed commit from then on. ErrBehind means the newest version is no
+// are the same ones, save is given nil, only to say whether the push may still
+// be taken, and no version is made: the newest one is at the pushed commit from
+// then on. ErrBehind means the newest version is no
 // longer what was pushed on. After any error the files are as they were, as far
 // as undo, which save returns, can put them back.
 func (h *History) Take(ctx context.Context, stack *store.Stack, in *Incoming, by string, save func(files map[string]File) (undo func(), err error)) (v Version, err error) {
@@ -488,13 +489,17 @@ func (h *History) Take(ctx context.Context, stack *store.Stack, in *Incoming, by
 			return err
 		}
 		v = newest.Version
-		undo := func() {}
+		var changed map[string]File
 		if in.Changes(entrypoint) {
+			changed = in.Files
 			v = Version{Number: newest.Number + 1, Digest: digest(entrypoint, in.Files), Entrypoint: entrypoint,
 				By: by, How: Pushed, Subject: in.subject}
-			if undo, err = save(in.Files); err != nil {
-				return err
-			}
+		}
+		undo, err := save(changed)
+		if err != nil {
+			return err
+		}
+		if changed != nil {
 			v.At = time.Now().UTC()
 		}
 		if _, err = r.run(ctx, r.dir, nil, "update-ref", branch, in.command.New, in.command.Old); err == nil {

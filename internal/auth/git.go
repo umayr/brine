@@ -25,12 +25,31 @@ const (
 	gitRealm     = `Basic realm="Brine"`
 	gitNoToken   = "Give a Brine API token as the password."
 	gitNotReader = "This token may not read the files. It needs the role deployer or owner, or the right plan or deploy for this stack."
-	gitNotWriter = "This token may not change the files."
 	gitOnly      = "Only cloning, fetching and pushing are possible here."
 
 	// receiveRoute takes a push, which begins where a fetch does: see pushes.
 	receiveRoute = "POST /git/{host}/{name}.git/git-receive-pack"
 )
+
+// GitNotWriter is what a token that may not change the files is told.
+const GitNotWriter = "This token may not change the files."
+
+// mayPush reports whether info's token may push. A push changes the files, as
+// saving them does: the owner's to do, with the API token or one of the role
+// owner, which no limited token has.
+func mayPush(info requestInfo) bool {
+	return info.method == "bearer" && info.limit == nil && info.proposer == nil && info.role >= RoleOwner
+}
+
+type pushKey struct{}
+
+// StillMayPush asks again whether the token that the push of ctx came with may
+// change the files: it may have been revoked or replaced, or its person disabled
+// or given less, while the push was received and checked.
+func StillMayPush(ctx context.Context) bool {
+	still, ok := ctx.Value(pushKey{}).(func() bool)
+	return ok && still()
+}
 
 // pushes reports whether r, of route, is a request of a push.
 func pushes(r *http.Request, route string) bool {
@@ -102,11 +121,15 @@ func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next ht
 		refuse(http.StatusForbidden, gitOnly)
 		return
 	}
-	// A push changes the files, as saving them does: the owner's to do, with the
-	// API token or one of the role owner, which no limited token has.
-	if pushes(r, route) && (info.method != "bearer" || info.limit != nil || info.proposer != nil || info.role < RoleOwner) {
-		refuse(http.StatusForbidden, gitNotWriter)
-		return
+	if pushes(r, route) {
+		if !mayPush(info) {
+			refuse(http.StatusForbidden, GitNotWriter)
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), pushKey{}, func() bool {
+			now, _, _, ok := a.gitToken(secret)
+			return ok && mayPush(now)
+		}))
 	}
 	switch {
 	case info.method == "key": // reads /metrics and nothing else

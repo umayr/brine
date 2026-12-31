@@ -5,6 +5,7 @@ package server
 import (
 	"bytes"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +28,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -49,7 +52,12 @@ func newPushFixture(t *testing.T) *pushFixture {
 	if err != nil {
 		t.Skip("pkl is not installed")
 	}
-	f := &pushFixture{cloneFixture: newCloneFixture(t), id: "app", host: &hosttest.DeployHost{}}
+	return pushFixtureOf(t, newCloneFixture(t), pkl)
+}
+
+func pushFixtureOf(t *testing.T, cloning *cloneFixture, pkl string) *pushFixture {
+	t.Helper()
+	f := &pushFixture{cloneFixture: cloning, id: "app", host: &hosttest.DeployHost{}}
 	f.s = remake(t, f.s, func(d *Deps) { d.Hosts.Local = f.host })
 	f.s.Agent.Dill().InProcess = &host.ValidateOptions{PklPath: pkl}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -344,7 +352,7 @@ func TestPushRefused(t *testing.T) {
 			}
 		}, []string{"notes.conf is executable"}},
 		{"no recipe", func(dir string) { testutilRemove(f.t, filepath.Join(dir, "compose.pkl")) }, []string{"the entrypoint compose.pkl is not among the files"}},
-		{"a deleted file", func(dir string) { testutilRemove(f.t, filepath.Join(dir, "notes.conf")) }, []string{"notes.conf is deleted by this push"}},
+		{"a renamed recipe", func(dir string) { f.run(dir, "mv", "compose.pkl", "main.pkl") }, []string{"the entrypoint compose.pkl is not among the files"}},
 		{"a recipe with errors", func(dir string) { f.write(dir, "compose.pkl", proposeRecipe("5")) }, []string{"the recipe has errors", "compose.pkl:2"}},
 		{"a binary recipe", func(dir string) { f.write(dir, "compose.pkl", recipe("nginx:1")+"\x00") }, []string{"compose.pkl is Pkl, which is text"}},
 		{"names that differ in case", func(dir string) {
@@ -646,4 +654,339 @@ func TestPushWhoseClientLeaves(t *testing.T) {
 	}
 	f.on(nil)
 	f.gitOK(f.clone, f.ownerToken, "pull", "--ff-only")
+}
+
+// onDisk is what the stack's folder holds under name, "" when nothing is there.
+func (f *pushFixture) onDisk(name string) string {
+	f.t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.s.Config.DataDir, "stacks", "app", name))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		f.t.Fatal(err)
+	}
+	return string(data)
+}
+
+func (f *pushFixture) newest() int {
+	f.t.Helper()
+	list, err := f.s.versions.List(f.t.Context(), mustStack(f.t, f.cloneFixture, "app"), 0, 1)
+	if err != nil || len(list) != 1 {
+		f.t.Fatal(list, err)
+	}
+	return list[0].Number
+}
+
+// restore goes back to a version from History, as the owner does.
+func (f *pushFixture) restore(version int) {
+	f.t.Helper()
+	path := "/stacks/local/app/restore"
+	seen := seenField.FindStringSubmatch(f.page(path + "?version=" + strconv.Itoa(version)))
+	if seen == nil {
+		f.t.Fatal("nothing to restore")
+	}
+	r := fixtureRequest(http.MethodPost, path, url.Values{"version": {strconv.Itoa(version)}, "seen": {seen[1]}}.Encode())
+	r.AddCookie(f.owner.cookie)
+	r.Header.Set("X-CSRF-Token", f.owner.csrf)
+	w := httptest.NewRecorder()
+	f.s.router.ServeHTTP(w, r)
+	if w.Code != http.StatusSeeOther {
+		f.t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestPushDeletesAndRenames(t *testing.T) {
+	t.Parallel()
+	f := newPushFixture(t)
+	f.write(f.clone, "conf/site.conf", "listen 80\n")
+	f.commit(f.clone, "Add a file")
+	f.gitOK(f.clone, f.ownerToken, "push")
+	older := f.newest()
+
+	f.run(f.clone, "rm", "--quiet", "notes.conf")
+	f.run(f.clone, "mv", "conf/site.conf", "conf/listen.conf")
+	f.commit(f.clone, "Delete and rename")
+	f.gitOK(f.clone, f.ownerToken, "push")
+	files := f.files()
+	if _, ok := files["notes.conf"]; ok || files["conf/listen.conf"] != "listen 80\n" || len(files) != 3 {
+		t.Fatalf("saved %q", files)
+	}
+	if f.onDisk("notes.conf") != "" || f.onDisk("conf/site.conf") != "" || f.onDisk("conf/listen.conf") != "listen 80\n" {
+		t.Fatal("the folder does not hold what was pushed")
+	}
+	_, kept, err := f.s.versions.Read(t.Context(), mustStack(t, f.cloneFixture, "app"), older)
+	if err != nil || string(kept["notes.conf"].Content) != "one\n" || string(kept["conf/site.conf"].Content) != "listen 80\n" {
+		t.Fatal(err, kept)
+	}
+	f.restore(older)
+	if f.onDisk("notes.conf") != "one\n" || f.onDisk("conf/site.conf") != "listen 80\n" || f.onDisk("conf/listen.conf") != "" {
+		t.Fatalf("restored %q", f.files())
+	}
+}
+
+// A file that was changed outside Brine since the client last pulled is not
+// deleted with what the client has not seen.
+func TestPushDeletesNothingItHasNotSeen(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"before the push", "while the push is on its way"} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			f := newPushFixture(t)
+			f.run(f.clone, "rm", "--quiet", "notes.conf")
+			f.commit(f.clone, "Delete the notes")
+			change := func() {
+				testutil.Write(t, filepath.Join(f.s.Config.DataDir, "stacks", "app", "notes.conf"), "changed by hand\n")
+			}
+			if when == "before the push" {
+				change()
+			} else {
+				f.on(func(http.ResponseWriter, *http.Request) bool {
+					change()
+					return false
+				})
+			}
+			versions := f.versions()
+			out, err := f.git(f.clone, f.ownerToken, "push")
+			if err == nil || !strings.Contains(out, "rejected") {
+				t.Fatal(err, out)
+			}
+			if f.onDisk("notes.conf") != "changed by hand\n" || f.versions() != versions+1 && when == "before the push" {
+				t.Fatal(f.onDisk("notes.conf"), f.versions(), out)
+			}
+		})
+	}
+}
+
+// What the editor refuses to delete for a reason other than its question, a push
+// refuses with the same words. A file the recipe reads is not there to read.
+func TestPushDeletesWhatTheEditorWould(t *testing.T) {
+	t.Parallel()
+	f := newPushFixture(t)
+	testutil.Write(t, filepath.Join(f.s.Config.DataDir, "stacks", "app", "lib", "part.pkl"), "part = 1\n")
+	f.fresh()
+	f.run(f.clone, "rm", "--quiet", "lib/part.pkl")
+	f.commit(f.clone, "Delete a module in a folder")
+	const nested = "a Pkl file below the top level is found by Brine, not written here"
+	r := fixtureRequest(http.MethodDelete, "/web/stacks/local/app/files/lib%2Fpart.pkl", "")
+	r.AddCookie(f.owner.cookie)
+	r.Header.Set("X-CSRF-Token", f.owner.csrf)
+	w := httptest.NewRecorder()
+	f.s.router.ServeHTTP(w, r)
+	if !strings.Contains(w.Body.String(), nested) {
+		t.Fatal("the editor:", w.Code, w.Body.String())
+	}
+	f.refused(f.clone, nil, "lib/part.pkl: "+nested)
+
+	f.fresh()
+	f.write(f.clone, "compose.pkl", proposeRecipe(`read("notes.conf").text.trim()`))
+	f.commit(f.clone, "Read the image from a file")
+	f.gitOK(f.clone, f.ownerToken, "push")
+	f.run(f.clone, "rm", "--quiet", "notes.conf")
+	f.commit(f.clone, "Delete what the recipe reads")
+	f.refused(f.clone, nil, "the recipe has errors", "compose.pkl:2", "notes.conf")
+
+	// A file cannot take the place of the folder it was in.
+	f.fresh()
+	f.write(f.clone, "conf/site.conf", "listen 80\n")
+	f.commit(f.clone, "Add a file")
+	f.gitOK(f.clone, f.ownerToken, "push")
+	f.run(f.clone, "rm", "--quiet", "conf/site.conf")
+	f.write(f.clone, "conf", "listen 80\n")
+	f.commit(f.clone, "A file for the folder")
+	f.refused(f.clone, nil, "conf is a folder in this stack")
+	if f.onDisk("conf/site.conf") != "listen 80\n" {
+		t.Fatal("the file is gone")
+	}
+}
+
+// whileReading is a request body that has do run when the server first reads it,
+// which is after it admitted the token.
+type whileReading struct {
+	io.ReadCloser
+	do   func()
+	once sync.Once
+}
+
+func (w *whileReading) Read(p []byte) (int, error) {
+	w.once.Do(w.do)
+	return w.ReadCloser.Read(p)
+}
+
+// A token that is ended while its push is received or checked saves nothing.
+func TestPushOfATokenThatEnds(t *testing.T) {
+	t.Parallel()
+	pkl, err := exec.LookPath("pkl")
+	if err != nil {
+		t.Skip("pkl is not installed")
+	}
+	// revoke ends a personal token by its name, as the owner does on the page.
+	revoke := func(f *pushFixture, name string) {
+		var err error
+		f.asOwner(func(r *http.Request) {
+			var tokens []auth.Token
+			if tokens, err = f.authn.Tokens(r); err != nil {
+				return
+			}
+			for _, token := range tokens {
+				if token.Name == name {
+					err = f.authn.RevokeToken(r, token.ID)
+				}
+			}
+		})
+		if err != nil {
+			f.t.Error(err)
+		}
+	}
+	plain := func(t *testing.T) (*pushFixture, string, func()) {
+		f := newPushFixture(t)
+		secret := f.token(t, "pusher", auth.RoleOwner)
+		return f, secret, func() { revoke(f, "pusher") }
+	}
+	for name, setUp := range map[string]func(t *testing.T) (f *pushFixture, secret string, end func()){
+		"a token that is revoked": plain,
+		"the API token that is replaced": func(t *testing.T) (*pushFixture, string, func()) {
+			f := newPushFixture(t)
+			return f, f.ownerToken, func() {
+				var err error
+				f.asOwner(func(r *http.Request) {
+					_, err = f.authn.ManageCredentials(r, auth.CredentialChange{Action: auth.RegenerateAPIToken, CurrentPassword: f.password})
+				})
+				if err != nil {
+					f.t.Error(err)
+				}
+			}
+		},
+		"a person who is disabled": func(t *testing.T) (*pushFixture, string, func()) {
+			sso := newSSOServer(t)
+			testutil.OK(t, sso.authn.EnableLimitedTokens(sso.s.Config.DataDir))
+			testutil.OK(t, sso.s.switches.Turn(switches.GitAccess, true))
+			person, _ := sso.sso(t, "sub-pat", "pat", "owners")
+			f := pushFixtureOf(t, &cloneFixture{classFixture: sso.classFixture, t: t}, pkl)
+			theirs := func(do func(r *http.Request)) {
+				r := fixtureRequest(http.MethodPost, "/settings/tokens", "")
+				r.AddCookie(person.cookie)
+				r.Header.Set("X-CSRF-Token", person.csrf)
+				f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { do(r) })).ServeHTTP(httptest.NewRecorder(), r)
+			}
+			var secret, handle string
+			err := errors.New("not admitted")
+			theirs(func(r *http.Request) {
+				handle = f.authn.Person(r)
+				secret, err = f.authn.CreateToken(r, "", "theirs", auth.RoleOwner, time.Hour)
+			})
+			testutil.OK(t, err)
+			return f, secret, func() {
+				var err error
+				f.asOwner(func(r *http.Request) { err = f.authn.ChangePerson(r, handle, auth.DisablePerson, 0, "") })
+				if err != nil {
+					f.t.Error(err)
+				}
+			}
+		},
+	} {
+		for _, when := range []string{"while it is received", "while it is checked"} {
+			for _, what := range []string{"files", "commits only"} {
+				t.Run(name+" "+when+", "+what, func(t *testing.T) {
+					t.Parallel()
+					f, secret, end := setUp(t)
+					clone := f.cloned(secret)
+					if what == "files" {
+						f.write(clone, "notes.conf", "two\n")
+					}
+					f.commit(clone, "A change")
+					before := f.state()
+					var ended atomic.Bool
+					endNow := func() {
+						ended.Store(true)
+						end()
+					}
+					if when == "while it is received" {
+						f.on(func(_ http.ResponseWriter, r *http.Request) bool {
+							r.Body = &whileReading{ReadCloser: r.Body, do: endNow}
+							return false
+						})
+					} else {
+						// The second time the stack is looked at is under its lock,
+						// once everything was checked.
+						var looked atomic.Int32
+						f.s.deploys.Requests.Moving = func(store.StackID) error {
+							if looked.Add(1) == 2 {
+								endNow()
+							}
+							return nil
+						}
+					}
+					out, err := f.git(clone, secret, "push")
+					if !ended.Load() {
+						t.Fatal("the token was not ended", out)
+					}
+					if err == nil || !strings.Contains(out, "This token may not change the files.") || !strings.Contains(out, "Nothing was changed.") {
+						t.Fatal(err, out)
+					}
+					if after := f.state(); after != before {
+						t.Fatalf("changed:\n%s\nto\n%s", before, after)
+					}
+				})
+			}
+		}
+	}
+}
+
+// Nothing of a variable reaches the terminal with a plan: not in a name made from
+// it, not as what a field was or becomes, and not in why there is no plan or why
+// a recipe is refused.
+func TestPushPlanHidesVariables(t *testing.T) {
+	t.Parallel()
+	f := newPushFixture(t)
+	const before, after, short = "value-before-made-up", "value-after-made-up", "q7"
+	variables := f.s.Agent.Dill().Variables
+	testutil.OK(t, variables.Set(f.id, "IMAGE", before, false))
+	testutil.OK(t, variables.Set(f.id, "ZONE", short, false))
+	f.write(f.clone, "compose.pkl", proposeRecipe(`read("env:DILL_VAR_IMAGE")`))
+	f.commit(f.clone, "Take the image from a variable")
+	f.gitOK(f.clone, f.ownerToken, "push")
+	testutil.OK(t, variables.Set(f.id, "IMAGE", after, false))
+
+	f.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
+		return []*agentapi.PlannedChange{
+			{Verb: "recreate", Resource: &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"},
+				Fields: []*agentapi.PlannedField{{Name: "image", Before: before, After: after}}},
+			{Verb: "create", Resource: &agentapi.DeployResource{Kind: "volume", Name: "data-" + after}},
+			{Verb: "create", Resource: &agentapi.DeployResource{Kind: "network", Name: short}},
+			{Verb: "restart", Resource: &agentapi.DeployResource{Kind: "config", Name: "site"}, Services: []string{"web-" + after}},
+		}
+	}
+	said := func(change string) string {
+		t.Helper()
+		f.write(f.clone, "notes.conf", change)
+		f.commit(f.clone, "A note")
+		out := f.gitOK(f.clone, f.ownerToken, "push", "-o", "plan")
+		for _, value := range []string{before, after, "network " + short} {
+			if strings.Contains(out, value) {
+				t.Errorf("%q is said: %s", value, out)
+			}
+		}
+		return out
+	}
+	out := said("two\n")
+	for _, want := range []string{
+		"~ container app-web: recreate, restarts web",
+		"+ volume data-[redacted]: create",
+		"+ network [redacted]: create",
+		"~ config site: restart, restarts web-[redacted]",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is not said: %s", want, out)
+		}
+	}
+
+	f.host.Answer, f.host.Refusal = nil, &agentapi.Refusal{Reason: "evaluation_failed", Detail: "cannot use " + after + " here"}
+	if out := said("three\n"); !strings.Contains(out, "cannot use [redacted] here") {
+		t.Error("the refusal is not said:", out)
+	}
+
+	f.write(f.clone, "compose.pkl", proposeRecipe(`read("env:DILL_VAR_IMAGE").toInt()`))
+	f.commit(f.clone, "Use it as a number")
+	out, err := f.git(f.clone, f.ownerToken, "push", "-o", "plan")
+	if err == nil || !strings.Contains(out, "the recipe has errors") || strings.Contains(out, after) {
+		t.Fatal(err, out)
+	}
 }

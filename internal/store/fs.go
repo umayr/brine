@@ -733,6 +733,21 @@ func (s *FSStore) DeleteTrackedFile(id StackID, filename string) error {
 	return s.deleteFile(id, filename, true)
 }
 
+// mayDelete is why filename may not be deleted from the stack, whether the
+// editor is asked to or a push leaves it out.
+func mayDelete(stack *Stack, filename string) error {
+	if err := validateFilenameFor(stack, filename); err != nil {
+		return err
+	}
+	if stack.Git != nil && stack.Git.ReadOnly {
+		return fmt.Errorf("stack %q is read-only (git-backed)", stack.Name)
+	}
+	if entrypointOrDefault(stack.Entrypoint) == filename {
+		return fmt.Errorf("cannot delete the entrypoint file %q", filename)
+	}
+	return nil
+}
+
 func (s *FSStore) deleteFile(id StackID, filename string, tracked bool) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -743,14 +758,8 @@ func (s *FSStore) deleteFile(id StackID, filename string, tracked bool) (resultE
 	if err != nil {
 		return errors.New("stack not found")
 	}
-	if err := validateFilenameFor(stack, filename); err != nil {
+	if err := mayDelete(stack, filename); err != nil {
 		return err
-	}
-	if stack.Git != nil && stack.Git.ReadOnly {
-		return fmt.Errorf("stack %q is read-only (git-backed)", stack.Name)
-	}
-	if entrypointOrDefault(stack.Entrypoint) == filename {
-		return fmt.Errorf("cannot delete the entrypoint file %q", filename)
 	}
 	fd, err := s.workspaceFD(id, stack.Git)
 	if err != nil {

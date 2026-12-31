@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -20,10 +19,10 @@ func errBinaryPkl(filename string) error {
 }
 
 // CheckPushed refuses files that may not take the place of was, all of a
-// workspace stack's source, when they come as a whole with a push: what a save in
-// the editor refuses, a name that looks like a secret, and the removal of a file,
-// which the editor asks a person to confirm. It looks at names and content only;
-// ReplaceFiles still refuses what stands against them in the stack's folder.
+// workspace stack's source, when they come as a whole with a push: what a save or
+// a deletion in the editor refuses, and a name that looks like a secret. It looks
+// at names and content only; ReplaceFiles still refuses what stands against them
+// in the stack's folder.
 func CheckPushed(stack *Stack, was, next map[string]string) error {
 	size := 0
 	for _, text := range next {
@@ -54,9 +53,12 @@ func CheckPushed(stack *Stack, was, next map[string]string) error {
 			return errBinaryPkl(name)
 		}
 	}
+	// A file that the push leaves out is deleted, a renamed one too.
 	for _, name := range slices.Sorted(maps.Keys(was)) {
 		if _, stays := next[name]; !stays {
-			return errors.New(name + " is deleted by this push. Brine asks before it deletes a file, so delete it in Brine, then run git pull --rebase")
+			if err := mayDelete(stack, name); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
 		}
 	}
 	return nil
