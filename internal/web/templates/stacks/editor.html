@@ -126,7 +126,7 @@ document.getElementById('new-file-modal').addEventListener('click', event => {
 });
 </script>{{end}}
 
-{{if and .ReadOnlyFile (not .BinaryFile) (not .PlainFile)}}<script type="module">
+{{if and .ReadOnlyFile (not .BinaryFile)}}<script type="module">
 import { createBrinePklEditor } from '{{static "vendor/editor.js"}}';
 
 // Highlighting, help and problems; nothing that writes, and no check by Dill.
@@ -134,6 +134,8 @@ createBrinePklEditor(document.getElementById('pkl-readonly'), {
   minHeight: 'var(--editor-edit-height)',
   maxHeight: 'var(--editor-edit-height)',
   readOnly: true,
+  plain: {{.PlainFile}},
+  file: '{{.ActiveFile}}',
 });
 </script>
 {{end}}

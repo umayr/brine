@@ -203,7 +203,9 @@ test('plain files are edited, added, reviewed and pushed', async () => {
   await page.goto(base + `${stackPath('web')}/edit`);
   await page.locator('a.nf-tab[href$="file=prometheus.yml"]').press('Enter');
   await page.waitForURL('**/edit?file=prometheus.yml');
-  await expect(page.locator('#validate-btn, #fmt-btn')).toHaveCount(0);
+  await expect(page.locator('#validate-btn, #fmt-btn, [data-blocks-button]')).toHaveCount(0);
+  // Coloured by its name: the classes are CodeMirror's own.
+  await expect(page.locator('.cm-line span[class^="ͼ"]').first()).toBeVisible();
   await fits('plain-edit');
   await type('evaluation_interval: 30s\n');
   await page.goto(base + `${stackPath('web')}/edit`);
