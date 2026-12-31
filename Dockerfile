@@ -38,7 +38,7 @@ RUN for arch in amd64 arm64; do \
         -o dill/internal/envhelper/helper-linux-$arch ./dill/internal/envhelper/helper || exit 1; \
     done
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -tags "${GOFLAGS#-tags=},embedhelper" -ldflags "-s -w -X main.version=$VERSION" -o /out/ ./cmd/brine ./dill/cmd/dill
+    go build -trimpath -tags "${GOFLAGS#-tags=},embedhelper" -ldflags "-s -w -X main.version=$VERSION" -o /out/ ./cmd/brine ./cmd/brinectl ./dill/cmd/dill
 
 # --- pkl --------------------------------------------------------------------
 # Checked against the digest Dill pins for this version. A PKL_VERSION the file
@@ -66,7 +66,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=pkl /pkl /usr/local/bin/pkl
-COPY --from=build /out/brine /out/dill /usr/local/bin/
+COPY --from=build /out/brine /out/brinectl /out/dill /usr/local/bin/
 
 ENV DILL_PKL_PATH=/usr/local/bin/pkl
 RUN mkdir -m 0700 /data

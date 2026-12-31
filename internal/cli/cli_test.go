@@ -34,7 +34,7 @@ func with(t *testing.T, ctx context.Context, env map[string]string, args ...stri
 	if home == "" {
 		home = t.TempDir()
 	}
-	code := Run(ctx, args, Env{Getenv: func(k string) string { return env[k] }, Home: home, Version: "test", Out: &out, Err: &errs})
+	code := Run(ctx, args, Env{Getenv: func(k string) string { return env[k] }, Home: home, Version: "test", Dir: t.TempDir(), Out: &out, Err: &errs})
 	if strings.Contains(out.String()+errs.String(), token) {
 		t.Errorf("%v printed the token: %s%s", args, &out, &errs)
 	}
@@ -52,7 +52,7 @@ func serve(t *testing.T, routes map[string]http.HandlerFunc) brine {
 	mux := http.NewServeMux()
 	for pattern, h := range routes {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("User-Agent") != "brine-cli/test" {
+			if r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("User-Agent") != "brinectl/test" {
 				t.Errorf("%s: %v", r.URL, r.Header)
 			}
 			h(w, r)
@@ -86,7 +86,7 @@ func cut(w http.ResponseWriter, r *http.Request) {
 func TestWrongUse(t *testing.T) {
 	b := serve(t, nil)
 	for _, args := range [][]string{{"nosuch"}, {"stacks", "x"}, {"status"}, {"status", "../x"}, {"status", "app"}, {"status", "local/../x"}, {"status", "../app"}, {"status", "local/a/b"}, {"apply", "local/app"}, {"apply", "local/app", "latest"},
-		{"plan", "local/app", "--token=x"}, {"logs", "local/app", "--tail=-1"}, {"run", "a/b"}, {"restart", "local/app", "--wait"}} {
+		{"plan", "local/app", "--token=x"}, {"logs", "local/app", "--tail=-1"}, {"runs", "a/b"}, {"runs", "r1", "r2"}, {"run", "r1"}, {"restart", "local/app", "--wait"}} {
 		if got := b.run(args...); got.code != exitUse || got.out != "" || !strings.HasPrefix(got.err, "error: ") {
 			t.Errorf("%v: %+v", args, got)
 		}
@@ -95,7 +95,7 @@ func TestWrongUse(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	for _, args := range [][]string{{"help"}, {"update", "--help"}} {
-		if got := b.run(args...); got.code != 0 || !strings.Contains(got.out, "Usage: brine") {
+		if got := b.run(args...); got.code != 0 || !strings.Contains(got.out, "Usage: brinectl") {
 			t.Errorf("%v: %+v", args, got)
 		}
 	}
@@ -184,7 +184,7 @@ func TestPlan(t *testing.T) {
 		"POST /api/stacks/local/slow/plan": says(504, ""),
 	})
 	got := b.run("plan", "local/app")
-	for _, want := range []string{"recreate container app-web\n    image: a:1 -> a:2\n    env.KEY: changes (not shown)\n", "change job hello\n", "run job pre: migrate", "Plan ID: " + planID, "brine apply local/app " + planID} {
+	for _, want := range []string{"recreate container app-web\n    image: a:1 -> a:2\n    env.KEY: changes (not shown)\n", "change job hello\n", "run job pre: migrate", "Plan ID: " + planID, "brinectl apply local/app " + planID} {
 		if got.code != 0 || !strings.Contains(got.out, want) {
 			t.Errorf("no %q: %+v", want, got)
 		}
@@ -216,9 +216,9 @@ func TestAChangeIsSentOnceAndItsEndIsTold(t *testing.T) {
 		code          int
 		says          string
 	}{
-		{"done", says(202, sent), says(200, ended("success")), nil, exitDone, "apply done"},
+		{"done", says(202, sent), says(200, ended("success")), nil, exitDone, "apply succeeded"},
 		{"failed", says(202, sent), says(200, ended("failure")), nil, exitFailed, "apply failed (why)"},
-		{"unknown at the end", says(202, sent), says(200, ended("unknown")), nil, exitUnknown, "brine status local/app"},
+		{"unknown at the end", says(202, sent), says(200, ended("unknown")), nil, exitUnknown, "brinectl status local/app"},
 		{"never confirmed", says(202, sent), says(200, `{"state":"unconfirmed"}`), []string{"--timeout=1500ms"}, exitUnknown, "the host has not said"},
 		{"Brine away", says(202, sent), says(502, "bad"), []string{"--timeout=1500ms"}, exitUnknown, "502"},
 		{"token revoked", says(202, sent), says(401, `{"error":"no"}`), nil, exitUnknown, "unknown"},
@@ -282,7 +282,7 @@ func TestUpdate(t *testing.T) {
 		},
 		"POST /api/stacks/local/app/apply": says(202, `{"state":"ended","outcome":"success"}`),
 	})
-	if got := b.run("update", "local/app"); got.code != 0 || !strings.Contains(got.out, "a:1 -> a:2") || !strings.Contains(got.out, "update done") {
+	if got := b.run("update", "local/app"); got.code != 0 || !strings.Contains(got.out, "a:1 -> a:2") || !strings.Contains(got.out, "update succeeded") {
 		t.Errorf("%+v", got)
 	}
 	if got := b.run("update", "local/same", "--no-rollback"); got.code != 0 || !strings.Contains(got.out, "already up to date") {
@@ -315,7 +315,7 @@ func TestLifecycleReadsTheAnswersEnd(t *testing.T) {
 			t.Errorf("%s: %+v", stack, got)
 		}
 	}
-	if got := b.run("stop", "local/failed"); !strings.Contains(got.out, "check fail: port 80: in use") || !strings.Contains(got.out, "(check_failed)") {
+	if got := b.run("stop", "local/failed"); !strings.Contains(got.out, "check fail: port 80: in use") || !strings.Contains(got.out, "(check failed)") {
 		t.Errorf("%+v", got)
 	}
 }
@@ -325,7 +325,7 @@ func TestStatusSaysWhatCouldNotBeRead(t *testing.T) {
 		"GET /api/stacks/local/app/requests":   says(200, `[{"id":"`+planID+`","action":"up","state":"unconfirmed"}]`),
 		"GET /api/stacks/local/app/containers": says(503, `{"error":"the host is away"}`),
 	})
-	if got := b.run("status", "local/app"); got.code != exitFailed || !strings.Contains(got.out, "up "+planID+" unconfirmed") || !strings.Contains(got.err, "the host is away") || strings.Contains(got.out, "No containers") {
+	if got := b.run("status", "local/app"); got.code != exitFailed || !strings.Contains(got.out, "deploy "+planID+" Unknown") || !strings.Contains(got.err, "the host is away") || strings.Contains(got.out, "No containers") {
 		t.Errorf("%+v", got)
 	}
 	if got := b.run("status", "local/app", "--json"); got.code != exitFailed || !strings.Contains(got.out, `"containers": null`) {

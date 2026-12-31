@@ -7,7 +7,7 @@ For contributors. The schema is published as `package://pkg.ushd.ca/dill@VERSION
 `.github/workflows/release.yml`, after publishing the image:
 
 1. Stages only `PklProject` and the schema's modules, checks that the released programs hold the same ones, and checks the zip's contents, checksums and metadata (version, URI, archive URL, digest).
-2. Compares existing release assets byte for byte, uploads missing ones, and `SHA256SUMS` over the four `dill-<os>-<arch>` binaries.
+2. Compares existing release assets byte for byte, uploads missing ones, and `SHA256SUMS` over the `dill`, `brine` and `brinectl` binaries, each `<name>-<os>-<arch>` for four platforms.
 3. Only then pushes the discovery metadata to `umayr/pkl-registry` (deploy key `PKL_REGISTRY_DEPLOY_KEY`, write access to that repository only).
 4. Fetches the package over HTTPS and evaluates a module with an empty Pkl cache.
 

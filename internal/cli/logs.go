@@ -19,13 +19,13 @@ func logs(ctx context.Context, c *call) (int, error) {
 	}
 	var names []string
 	for _, x := range all {
-		if len(c.args) < 2 || x.Service == c.args[1] {
+		if len(c.args) == 0 || x.Service == c.args[0] {
 			names = append(names, strings.TrimPrefix(x.Name, "/"))
 		}
 	}
 	switch {
-	case len(names) == 0 && len(c.args) > 1:
-		return 0, &failure{exitRefused, fmt.Sprintf("%s has no container of the service %q", c.stack, c.args[1])}
+	case len(names) == 0 && len(c.args) > 0:
+		return 0, &failure{exitRefused, fmt.Sprintf("%s has no container of the service %q", c.stack, c.args[0])}
 	case len(names) == 0:
 		return 0, &failure{exitRefused, c.stack + " has no containers"}
 	}
