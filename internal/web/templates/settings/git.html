@@ -21,7 +21,7 @@
   {{if not .BrowserSession}}<p class="ui-note">Needs a browser sign-in</p>
   {{else}}
   <section aria-label="Clone with Git">
-    {{template "ui/switch" (dict "S" .Clone "Label" "Clone with Git" "Weakens" "on" "Help" "Gives a stack's files and their versions to Git, to read only. Nothing can be pushed.")}}
+    {{template "ui/switch" (dict "S" .Clone "Label" "Clone with Git" "Weakens" "on" "Help" "The files of a stack and their versions, to read only.")}}
     {{if .Clone.On}}<p class="ui-note" id="git-clone-how"><code class="stack-break"{{if .Guessed}} data-agent-origin="{{.Origin}}"{{end}}>git clone {{.Origin}}/git/HOST/STACK.git</code> · The password is an <a href="/settings/tokens">API token</a>.</p>{{end}}
   </section>
   <section aria-labelledby="git-https">

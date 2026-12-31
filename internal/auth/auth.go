@@ -82,6 +82,7 @@ type Authenticator struct {
 	attemptTable
 	starts      attemptTable
 	factorTries attemptTable
+	gitTries    attemptTable
 	// pending are the sign-ins between the password and the second factor, by
 	// the hash of their cookie. mu guards it.
 	pending     map[[sha256.Size]byte]*pendingSignIn

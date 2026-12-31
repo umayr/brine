@@ -105,6 +105,7 @@ func (h *clonePages) refs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.begin(cloneOf{auth.Identity(r), stack.ID})
+	audit.Repeats(r.Context()) // an agent may fetch every minute
 	w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
 	// As git http-backend answers: version 2 says which service it is itself.
 	if protocol != "version=2" {

@@ -624,7 +624,7 @@ func TestAStalledCloneBlocksNoSave(t *testing.T) {
 	f.gitOK(dir, f.ownerToken, "clone", f.url+"/git/local/media.git", "after")
 }
 
-func TestWrongTokensCountAsWrongPasswords(t *testing.T) {
+func TestWrongTokensAreHeldBack(t *testing.T) {
 	t.Parallel()
 	f := newCloneFixture(t)
 	f.stack("media", "// here\n")
@@ -644,9 +644,10 @@ func TestWrongTokensCountAsWrongPasswords(t *testing.T) {
 			t.Error(code)
 		}
 	}
-	// And the form that signs in is held to them.
+	// The password still signs in from there: a machine with an old token keeps
+	// nobody beside it out.
 	form := url.Values{"user": {"admin"}, "password": {f.password}}.Encode()
-	if code, _, _ := f.ask(http.MethodPost, "/login", "", map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, []byte(form)); code != http.StatusTooManyRequests {
+	if code, _, _ := f.ask(http.MethodPost, "/login", "", map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, []byte(form)); code != http.StatusSeeOther {
 		t.Error("login:", code)
 	}
 }

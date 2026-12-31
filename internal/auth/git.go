@@ -60,10 +60,12 @@ func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next ht
 		askForToken(w)
 		return
 	}
-	// A wrong token counts as a wrong password does. The attempt is taken before
-	// the token is looked at, and given back when it is right.
+	// A wrong token counts as a wrong password does, but apart from those: a
+	// machine that goes on asking with an old token must not refuse anyone beside
+	// it the password. The attempt is taken before the token is looked at, and
+	// given back when it is right.
 	network := clientNetwork(r)
-	if !a.allowAttempt(network) {
+	if !a.allow(&a.gitTries, network) {
 		noteRefusal(r.Context())
 		http.Error(w, "Too many sign-ins from your address. Wait some minutes.", http.StatusTooManyRequests)
 		return
@@ -77,7 +79,7 @@ func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next ht
 		askForToken(w)
 		return
 	}
-	a.giveBackAttempt(network)
+	a.giveBack(&a.gitTries, network)
 
 	refuse := func(status int, why string) {
 		noteIdentity(r.Context(), info.method, info.user)
@@ -139,11 +141,11 @@ func (a *Authenticator) gitToken(secret string) (info requestInfo, expires time.
 	return requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer, token: a.tokenID(secret)}, expires, revoked, true
 }
 
-// giveBackAttempt undoes one allowAttempt.
-func (a *Authenticator) giveBackAttempt(key string) {
+// giveBack undoes one allow.
+func (a *Authenticator) giveBack(t *attemptTable, key string) {
 	a.attemptMu.Lock()
 	defer a.attemptMu.Unlock()
-	if att := a.attempts[key]; att != nil && att.count > 0 {
+	if att := t.attempts[key]; att != nil && att.count > 0 {
 		att.count--
 	}
 }

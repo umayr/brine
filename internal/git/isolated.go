@@ -39,8 +39,10 @@ func (r *Runner) Isolated(ctx context.Context, gitDir string, held *os.File, in 
 var ErrProtocol = errors.New("unknown Git protocol version")
 
 // uploadPack is what a repository lets a client of UploadPack see: main, and
-// nothing else.
+// nothing else. Only upload-pack looks at who owns the repository, which on a
+// share can be anyone.
 var uploadPack = []string{
+	"-c", "safe.directory=*",
 	"-c", "uploadpack.hideRefs=refs/", "-c", "uploadpack.hideRefs=!refs/heads/main",
 }
 
