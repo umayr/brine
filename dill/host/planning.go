@@ -387,7 +387,7 @@ func (ev *evaluated) replacement() core.Replacement {
 // review is the plan of what was found, with its digest.
 func (h *Host) review(ev *evaluated, engineID string, computed *plan.Plan, found observed) (Plan, error) {
 	request, cfg, stack := ev.request, ev.cfg, ev.stack
-	found.ship = ev.ship.changes()
+	found.ship, found.restarted = ev.ship.changes(), ev.ship.restarted()
 	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images, Held: ev.heldList()}
 	markDefaults(result.Changes, ev.given)
 	result.Snapshots = snapshotSteps(cfg, request, computed, found)
@@ -494,7 +494,7 @@ func (ev *evaluated) checkRollback() error {
 	}
 	for _, service := range slices.Sorted(maps.Keys(ev.ship.replaced)) {
 		if why := core.ReplaceRefusal(ev.cfg, service); why != "" {
-			return refuse(ev.ship.replaced[service], ", and "+why)
+			return refuse(ev.ship.replaced[service][0], ", and "+why)
 		}
 	}
 	return nil
@@ -582,6 +582,8 @@ type observed struct {
 	pulls []Change
 	kept  []Change
 	ship  []Change // files and folders ShipBinds puts into BindRoot
+	// restarted is the files each service is restarted for.
+	restarted map[string][]string
 	// makes are the stack's own network and the plain named volumes that are
 	// created with the containers.
 	makes []Change
@@ -1019,6 +1021,9 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 		for _, diff := range plan.Readable(change.Diffs) {
 			item.Fields = append(item.Fields, Field{Name: diff.Field, Before: diff.Before, After: diff.After,
 				Redacted: diff.Before == redactedValue || diff.After == redactedValue})
+			if diff.Field == "reason" && diff.After == restartReason {
+				item.Detail = strings.Join(found.restarted[change.Service], "\n")
+			}
 		}
 		out = append(out, item)
 		if item.Verb != VerbRecreate {
