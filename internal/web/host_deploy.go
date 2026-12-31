@@ -371,7 +371,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	d.Rollback = rec.Rollback()
 	d.RemovesGone, d.Recreates = rec.RemovesServices(), rec.Recreates()
 	if rec.ActionName() == hostdeploy.ActionUp {
-		d.Replaces = offerTakeOver(rec.Stack, plan.GetHeld(), len(rec.TakesOver()) > 0)
+		d.Replaces = offerTakeOver(ctx, rec.Stack, plan.GetHeld(), len(rec.TakesOver()) > 0)
 	}
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
 	for _, name := range d.Volumes {
@@ -800,7 +800,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
 		var refused *hostdeploy.Refused
 		if (action == "" || action == hostdeploy.ActionUp) && errors.As(err, &refused) {
-			if n.Replaces = offerTakeOver(stack.Name, refused.Refusal.GetHeld(), len(in.Replace) > 0); n.Replaces != nil && !n.Replaces.Chosen {
+			if n.Replaces = offerTakeOver(r.Context(), stack.Name, refused.Refusal.GetHeld(), len(in.Replace) > 0); n.Replaces != nil && !n.Replaces.Chosen {
 				// The offer below says what stands in the way.
 				n.Title, n.Text = "Containers already run here", "Nothing was sent."
 				n.WithoutRollback, n.Diagnostics = "", nil

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -24,7 +25,7 @@ type takeOverOffer struct {
 	Chosen, Refused bool
 }
 
-func offerTakeOver(stack string, held []*agentapi.HeldContainer, chosen bool) *takeOverOffer {
+func offerTakeOver(ctx context.Context, stack string, held []*agentapi.HeldContainer, chosen bool) *takeOverOffer {
 	if len(held) == 0 {
 		return nil
 	}
@@ -38,6 +39,8 @@ func offerTakeOver(stack string, held []*agentapi.HeldContainer, chosen bool) *t
 		o.Refused = o.Refused || c.GetRefused() != ""
 	}
 	o.IDs, o.Of = strings.Join(ids, ","), stack
+	// Whoever may not take over is told what is in the way, with no choice.
+	o.Refused = o.Refused || !auth.MayTakeOver(ctx)
 	if len(projects) == 1 {
 		o.Of = projects[0]
 	}
