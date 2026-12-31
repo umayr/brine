@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -141,13 +142,22 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		return
 	}
 
-	files, err := h.Stacks.Files(id)
+	listed, err := h.Git.StackFiles(r.Context(), h.Stacks, stack)
 	if err != nil {
 		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
 		return
 	}
 	activeFile := stack.EffectiveEntrypoint()
-	files = entrypointFirst(files, activeFile)
+	// A pending change's new files are listed with what was typed; of the others
+	// the repository's text is shown, which is what deploys use.
+	change, _, changeErr := h.repositories.pending(stack)
+	files := listed.Names
+	added := map[string]string{}
+	for name, f := range change.Files {
+		if !f.Deleted && !slices.Contains(files, name) {
+			added[name], files = f.Text, append(files, name)
+		}
+	}
 
 	// A viewer is given no source, and only an owner variables or Git changes.
 	role := mayOf(r)
@@ -156,7 +166,13 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	}
 	fileContents := make(map[string]string, len(files))
 	for _, f := range files {
-		content, err := h.Stacks.ReadFile(id, f)
+		content, typed := added[f]
+		if !typed {
+			content, err = h.Stacks.ReadFile(id, f)
+		}
+		if stack.Git != nil && !store.IsPklFile(path.Base(f)) && store.IsBinary([]byte(content)) {
+			content = fmt.Sprintf("%d bytes, not text", len(content))
+		}
 		if err != nil {
 			http.Error(w, "Unable to read stack file", http.StatusInternalServerError)
 			return
@@ -208,6 +224,8 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		pageData:        h.head(r, "stacks").under("/stacks"),
 		Stack:           stack,
 		Files:           files,
+		MoreFiles:       role.CanRun() && listed.More,
+		FilesUnlisted:   role.CanRun() && (listed.Unlisted || changeErr != nil),
 		ActiveFile:      activeFile,
 		FileContents:    fileContents,
 		EngineAlignment: h.engineAlignmentFor(stack, fileContents),
@@ -505,21 +523,24 @@ type stackDetailData struct {
 	// BroughtServices names the services when it was a part of it.
 	BroughtProject, BroughtServices string
 	// Updates is nil for a stack never deployed.
-	Updates         *updateView
-	UpdateRule      updateRuleView
-	Reliability     *stackReliability
-	GitRevision     string
-	GitModules      submodulesView
-	GitState        string
-	GitStateDetail  string
-	GitUnpushed     string
-	GitCanCommit    bool
-	ReadOnly        bool // nothing of the stack's files is edited here
-	Stack           *store.Stack
-	Files           []string
-	ActiveFile      string
-	FileContents    map[string]string
-	EngineAlignment engineAlignment
+	Updates        *updateView
+	UpdateRule     updateRuleView
+	Reliability    *stackReliability
+	GitRevision    string
+	GitModules     submodulesView
+	GitState       string
+	GitStateDetail string
+	GitUnpushed    string
+	GitCanCommit   bool
+	ReadOnly       bool // nothing of the stack's files is edited here
+	Stack          *store.Stack
+	Files          []string
+	// MoreFiles says that the stack has more files than are listed, and
+	// FilesUnlisted that some could not be listed.
+	MoreFiles, FilesUnlisted bool
+	ActiveFile               string
+	FileContents             map[string]string
+	EngineAlignment          engineAlignment
 	// Overview is the head and the services as read when the page was built;
 	// the Overview tab reads them again.
 	Overview stackOverview

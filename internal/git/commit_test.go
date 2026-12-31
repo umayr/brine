@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/umayr/brine/internal/store"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -230,7 +231,7 @@ func TestCommitAndPushRefusesSecretsByName(t *testing.T) {
 		t.Fatal("a refusal changed something")
 	}
 	for name, want := range map[string]bool{"a/tls.KEY": true, "id_ed25519": true, "prod.env": true, ".env.example": false, "id_rsa.pub": false, "compose.pkl": false, "environment.pkl": false} {
-		if looksSecret(name) != want {
+		if store.LooksSecret(name) != want {
 			t.Errorf("looksSecret(%q) = %v", name, !want)
 		}
 	}

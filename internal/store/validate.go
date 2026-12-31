@@ -115,15 +115,15 @@ func validateSourceFilename(filename string) error {
 	return nil
 }
 
-// validateFilenameFor is the filename rule for a stack's files: a Pkl file
-// anywhere, and any other plain file name in a workspace stack. A Git stack's
-// folder is a checkout, where the editor writes Pkl files only.
+// validateFilenameFor is the filename rule for a stack's files: a Pkl file at
+// the top level, or a plain file name, with folders. A Git stack also refuses a
+// name that looks like a secret, which a push would refuse.
 func validateFilenameFor(stack *Stack, filename string) error {
+	if stack != nil && stack.Git != nil {
+		return ValidateGitFile(filename)
+	}
 	if validateFilename(filename) == nil {
 		return nil
-	}
-	if stack != nil && stack.Git != nil {
-		return validateFilename(filename)
 	}
 	return validateSourceFilename(filename)
 }
@@ -134,7 +134,36 @@ func isPklName(name string) bool { return strings.HasSuffix(name, ".pkl") || nam
 
 // ValidateGitFile is the rule for a file the editor writes in a Git stack's
 // folder.
-func ValidateGitFile(filename string) error { return validateFilename(filename) }
+func ValidateGitFile(filename string) error {
+	if validateFilename(filename) != nil {
+		if err := validateSourceFilename(filename); err != nil {
+			return err
+		}
+	}
+	if LooksSecret(filename) {
+		return SecretName(filename)
+	}
+	return nil
+}
+
+// secretName matches the names that files holding keys and passwords commonly
+// have. Contents are not read.
+var secretName = regexp.MustCompile(`(?i)^(\.env(\..+)?|.+\.env|.+\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)|\.htpasswd|\.netrc)$`)
+
+// LooksSecret reports whether a file's name says it holds keys or passwords. A
+// name marked as an example does not.
+func LooksSecret(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".example", ".sample", ".template":
+		return false
+	}
+	return secretName.MatchString(path.Base(name))
+}
+
+// SecretName is why a file that looks like a secret is not committed.
+func SecretName(name string) error {
+	return fmt.Errorf("%s: the name says it holds keys or passwords, so it is not committed", name)
+}
 
 // IsPklFile reports whether a stack file is Pkl, which Dill validates and
 // formats, and not a plain file the stack binds.

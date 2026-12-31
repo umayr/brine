@@ -11,7 +11,8 @@
   </div>
   {{if not .ReadOnlyStack}}<button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" data-dialog-open="new-file-modal" title="Add file" aria-label="Add file">{{icon "plus"}}</button>{{end}}
 </div>
-{{if .NestedListWarning}}{{template "ui/alert" (dict "Level" "unknown" "Subject" "Files not listed" "Why" "The files in the stack's folders could not be listed. The others are here.")}}{{end}}{{end}}
+{{if .NestedListWarning}}{{template "ui/alert" (dict "Level" "unknown" "Subject" "Files not listed" "Why" "The files in the stack's folders could not be listed. The others are here.")}}{{end}}
+{{if .MoreFiles}}<p class="ui-note" id="files-more">More files not listed.</p>{{end}}{{end}}
 
 {{define "editor-delete"}}<button type="button" class="ui-button ui-button-ghost ui-button-sm nf-danger"
   hx-delete="/web/stacks/{{.Ref}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
@@ -34,7 +35,7 @@
       <a class="ui-button ui-button-outline ui-button-sm" href="{{.DownloadURL}}" download>Download</a>
       {{if and (not .ReadOnlyFile) (ne .ActiveFile .Stack.EffectiveEntrypoint)}}{{template "editor-delete" .}}{{end}}
     </div>
-    {{if not .ReadOnlyFile}}<form id="replace-file-form" hx-post="/web/stacks/{{.Ref}}/files/upload" hx-encoding="multipart/form-data" hx-target="#edit-result" hx-swap="innerHTML" class="ui-actions">
+    {{if not (or .ReadOnlyFile .Stack.Git)}}<form id="replace-file-form" hx-post="/web/stacks/{{.Ref}}/files/upload" hx-encoding="multipart/form-data" hx-target="#edit-result" hx-swap="innerHTML" class="ui-actions">
       <input type="hidden" name="path" value="{{.ActiveFile}}">
       <input type="file" name="file" aria-label="Replace with" required>
       <button type="submit" class="ui-button ui-button-outline ui-button-sm">Replace</button>
@@ -79,7 +80,7 @@
 {{if not .ReadOnlyStack}}<dialog id="new-file-modal" class="ui-dialog" aria-labelledby="new-file-modal-title">
   <div class="ui-dialog-panel">
     <h3 id="new-file-modal-title" class="ui-dialog-title">Add file</h3>
-    {{if not .Pending}}<div class="ui-seg" role="group" aria-label="Add file">
+    {{if not .Stack.Git}}<div class="ui-seg" role="group" aria-label="Add file">
       <button type="button" aria-pressed="true" data-add="new-file-form">New</button>
       <button type="button" aria-pressed="false" data-add="upload-file-form">Upload</button>
     </div>{{end}}
@@ -87,7 +88,7 @@
       data-tell="new-file-result" data-tell-busy="" data-tell-lost="Not confirmed. Check your connection." data-tell-failed="Brine refused it. Reload the page.">
       <div class="ui-field">
         <label class="ui-label" for="new-file-name"><span class="ui-label-text">Name</span></label>
-        <input id="new-file-name" autofocus type="text" name="filename" class="ui-input ui-mono" placeholder="{{if .Pending}}db.pkl{{else}}conf/nginx.conf{{end}}" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-\/]*" maxlength="255" required>
+        <input id="new-file-name" autofocus type="text" name="filename" class="ui-input ui-mono" placeholder="conf/nginx.conf" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-\/]*" maxlength="255" required>
       </div>
       <div id="new-file-result" role="status" aria-live="polite"></div>
       <div class="ui-dialog-actions">
@@ -95,7 +96,7 @@
         <button type="submit" class="ui-button ui-button-primary">Create</button>
       </div>
     </form>
-    {{if not .Pending}}<form id="upload-file-form" hx-post="/web/stacks/{{.Ref}}/files/upload" hx-encoding="multipart/form-data" hx-target="#upload-file-result" hx-swap="innerHTML" hidden
+    {{if not .Stack.Git}}<form id="upload-file-form" hx-post="/web/stacks/{{.Ref}}/files/upload" hx-encoding="multipart/form-data" hx-target="#upload-file-result" hx-swap="innerHTML" hidden
       data-tell="upload-file-result" data-tell-busy="" data-tell-lost="Not confirmed. Check your connection." data-tell-failed="Brine refused it. Reload the page.">
       <div class="ui-field">
         <label class="ui-label" for="upload-file-input"><span class="ui-label-text">File</span><span class="ui-label-hint">Up to 4 MiB</span></label>

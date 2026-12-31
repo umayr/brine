@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/tar"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -214,7 +215,8 @@ func TestChangeOfARepositorysStackByAPI(t *testing.T) {
 	f.api(http.MethodPut, file, `{"contents":"x"}`, 400, "unknown field")
 	f.api(http.MethodPut, file, `{}`, 400, "ontent")
 	f.api(http.MethodDelete, file, "", 400, "entrypoint")
-	f.api(http.MethodPut, "/api/stacks/local/web/change/files/nginx.conf", body(""), 400)
+	f.api(http.MethodPut, "/api/stacks/local/web/change/files/.env", body(""), 400)
+	f.api(http.MethodPut, "/api/stacks/local/web/change/files/certs%2Fserver.pem", body(""), 400, "keys or passwords")
 	f.api(http.MethodPut, "/api/stacks/local/web/change/files/..%2Fdb%2Fcompose.pkl", body(""), 400)
 	stale := withToken(f.ownerToken, http.MethodPut, file)
 	stale.Header.Set("If-Match", store.ContentHash([]byte(changeRecipe)))
@@ -279,6 +281,9 @@ func TestChangeRoutesRefuse(t *testing.T) {
 		{http.MethodPost, "/api/stacks/local/NAME/change/keep", token},
 		{http.MethodPut, "/api/stacks/local/NAME/change/files/compose.pkl", `{"content":"x = 1"}`},
 		{http.MethodDelete, "/api/stacks/local/NAME/change/files/part.pkl", ""},
+		{http.MethodPut, "/api/stacks/local/NAME/change/files/rules%2Fdisk.yml", `{"content":"x: 1"}`},
+		{http.MethodPut, "/web/stacks/local/NAME/files/rules%2Fdisk.yml", ""},
+		{http.MethodDelete, "/web/stacks/local/NAME/files/rules%2Fdisk.yml", ""},
 	} {
 		send := func(r *http.Request) *httptest.ResponseRecorder {
 			r.Body, r.ContentLength = io.NopCloser(strings.NewReader(route.body)), int64(len(route.body))
@@ -301,7 +306,7 @@ func TestChangeRoutesRefuse(t *testing.T) {
 				t.Errorf("%s %s, %s: %d", route.method, path, who, w.Code)
 			}
 		}
-		if !strings.Contains(route.path, "NAME") {
+		if !strings.Contains(route.path, "NAME") || !strings.Contains(route.path, "/change") {
 			continue
 		}
 		// Stacks without such a change: a workspace stack, and none.
@@ -356,5 +361,69 @@ func TestAChangeIsToTheStackThatWasLocked(t *testing.T) {
 	unlock()
 	if w := <-answer; w.Code != http.StatusNoContent {
 		t.Fatal(w.Code, w.Body)
+	}
+}
+
+func TestPlainFilesOfARepositorysStack(t *testing.T) {
+	f := newChangeFixture(t)
+	f.commit("web/prometheus.yml", "scrape: 1\n")
+	f.commit("web/certs/server.pem", "made-up\n")
+	f.api(http.MethodPost, "/api/repositories/homelab/sync", "", 200)
+	web := func() *store.Stack {
+		st, err := f.s.Stacks.Get("web")
+		testutil.OK(t, err)
+		return st
+	}
+	// What a container wrote beside them is none of the stack's files.
+	repo, err := f.s.Stacks.RepoDir("web")
+	testutil.OK(t, err)
+	testutil.OK(t, os.WriteFile(filepath.Join(repo, "web", "data.db"), []byte("rows"), 0o600))
+
+	// Read only shows them too.
+	f.web(http.MethodGet, "/stacks/local/web/edit", nil, "file=prometheus.yml", "Read only")
+	f.web(http.MethodGet, "/stacks/local/web", nil, `data-file="prometheus.yml"`, "scrape: 1")
+	list := f.api(http.MethodGet, "/api/stacks/local/web/files", "", 200, `"prometheus.yml"`)
+	if strings.Contains(list, "data.db") || strings.Contains(list, "server.pem") {
+		t.Error("listed:", list)
+	}
+
+	f.web(http.MethodPost, "/web/repositories/homelab/changes", url.Values{"allow_changes": {"on"}}, "Saved")
+	f.goes(f.web(http.MethodPost, "/web/stacks/local/web/files", url.Values{"filename": {"rules/disk.yml"}}), "/stacks/local/web/edit?file=rules%2Fdisk.yml")
+	f.web(http.MethodGet, "/stacks/local/web/edit?file=rules%2Fdisk.yml", nil, `id="pkl-editor"`, "Delete file")
+	f.web(http.MethodGet, "/stacks/local/web", nil, `data-file="rules/disk.yml"`)
+	f.web(http.MethodPost, "/web/stacks/local/web/files", url.Values{"filename": {"data.db"}}, "not in the repository")
+	f.web(http.MethodPost, "/web/stacks/local/web/files", url.Values{"filename": {"prometheus.yml/x"}}, "not a folder")
+	f.web(http.MethodPost, "/web/stacks/local/web/files", url.Values{"filename": {"rules"}}, "cannot be beside")
+	f.web(http.MethodPost, "/web/stacks/local/web/files", url.Values{"filename": {"api.key"}}, "keys or passwords")
+	f.api(http.MethodPut, "/api/stacks/local/web/change/files/rules%2Fdisk.yml", `{"content":"disk: 90\n"}`, 204)
+	f.api(http.MethodPut, "/api/stacks/local/web/change/files/prometheus.yml", `{"content":"scrape: 2\n"}`, 204)
+
+	f.git("config", "receive.denyCurrentBranch", "ignore")
+	f.goes(f.web(http.MethodPost, "/web/stacks/local/web/change/push", url.Values{"token": {f.token("web")}}), "/stacks/local/web")
+	if got := f.git("diff-tree", "-r", "--name-status", "--no-commit-id", "main"); got != "M\tweb/prometheus.yml\nA\tweb/rules/disk.yml\n" {
+		t.Errorf("the commit has %q", got)
+	}
+	// What a deploy now ships is what was pushed, and not what a container wrote.
+	source, err := f.s.web.Deploys.Source(t.Context(), web(), nil)
+	testutil.OK(t, err)
+	archive, err := source.Archive()
+	testutil.OK(t, err)
+	defer archive.Close()
+	shipped := map[string]string{}
+	for r := tar.NewReader(archive); ; {
+		h, err := r.Next()
+		if err == io.EOF {
+			break
+		}
+		testutil.OK(t, err)
+		data, err := io.ReadAll(r)
+		testutil.OK(t, err)
+		shipped[h.Name] = string(data)
+	}
+	if shipped["prometheus.yml"] != "scrape: 2\n" || shipped["rules/disk.yml"] != "disk: 90\n" {
+		t.Errorf("shipped: %q", shipped)
+	}
+	if _, ok := shipped["data.db"]; ok {
+		t.Error("the data is shipped")
 	}
 }
