@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"unicode"
 
 	"github.com/umayr/brine/internal/store"
@@ -39,6 +40,22 @@ func (f draftFile) How() string {
 		return "new"
 	}
 	return "changed"
+}
+
+// Says is How for the page. Of a changed file the count of its lines says it,
+// where there is one.
+func (f draftFile) Says() string {
+	var says []string
+	switch {
+	case f.New:
+		says = append(says, "new file")
+	case f.Deleted, f.Added+f.Removed == 0:
+		says = append(says, f.How())
+	}
+	if f.Conflict {
+		says = append(says, "also changed in the repository")
+	}
+	return strings.Join(says, ", ")
 }
 
 const (
