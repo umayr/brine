@@ -121,11 +121,11 @@ func missedOf(schedules map[string]scheduledJob) map[string]Overdue {
 	return out
 }
 
-// savesScheduled reports whether a save of the stack's data has a schedule, or
-// whether one has cannot be told.
-func (s *Service) savesScheduled(stack *store.Stack) bool {
+// savesScheduled reports whether a save of the stack's data has a schedule that
+// counts, or whether one has cannot be told.
+func (s *Service) savesScheduled(stack *store.Stack, counts func(scheduledJob) bool) bool {
 	for _, j := range s.schedulesOf(stack).Saves {
-		if j.scheduled() {
+		if j.scheduled() && counts(j) {
 			return true
 		}
 	}
@@ -137,8 +137,17 @@ func (s *Service) savesScheduled(stack *store.Stack) bool {
 }
 
 // HasSaveSchedules is whether the last deploy gave a save a schedule, as far as
-// Brine noted it, or true where that cannot be told. The host is not asked.
-func (s *Service) HasSaveSchedules(stack *store.Stack) bool { return s.savesScheduled(stack) }
+// Brine noted it, paused or not, or true where that cannot be told. The host is
+// not asked.
+func (s *Service) HasSaveSchedules(stack *store.Stack) bool {
+	return s.savesScheduled(stack, func(scheduledJob) bool { return true })
+}
+
+// savesBySchedule is HasSaveSchedules of one that is not paused: a paused one saves
+// nothing, and is no backup.
+func (s *Service) savesBySchedule(stack *store.Stack) bool {
+	return s.savesScheduled(stack, func(j scheduledJob) bool { return j.Paused == nil })
+}
 
 // PauseJob keeps the job from being started by its schedule until it is resumed.
 func (s *Service) PauseJob(ctx context.Context, id store.StackID, by, job string) error {

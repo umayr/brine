@@ -371,6 +371,14 @@ func TestPauseAndResumeASave(t *testing.T) {
 	t.Parallel()
 	sv := saving(t, monday, dbAndFiles())
 	testutil.OK(t, sv.PauseSave(t.Context(), "web", "sam", "db"))
+	if !sv.savesBySchedule(sv.stack(t)) {
+		t.Fatal("the save of files is no backup")
+	}
+	testutil.OK(t, sv.PauseSave(t.Context(), "web", "sam", "files"))
+	if sv.savesBySchedule(sv.stack(t)) || !sv.HasSaveSchedules(sv.stack(t)) {
+		t.Fatal("paused saves are a backup, or are not there to be resumed")
+	}
+	testutil.OK(t, sv.ResumeSave(t.Context(), "web", "files"))
 	sv.restart(t)
 	sv.to(t, "2031-03-10T10:15:00Z")
 	sv.sends(t, "db is paused", "files")
@@ -440,7 +448,7 @@ func TestAScheduleFileThatCannotBeReadSavesNothing(t *testing.T) {
 		t.Fatal(got)
 	}
 	// What may have saves by a schedule still counts as having them.
-	if !sv.savesScheduled(sv.stack(t)) {
+	if !sv.savesBySchedule(sv.stack(t)) {
 		t.Fatal("no saves")
 	}
 	if data, err := os.ReadFile(sv.deps.ScheduleFile); err != nil || string(data) != "{" {
