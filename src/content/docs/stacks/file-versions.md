@@ -3,7 +3,7 @@ title: Restore earlier files
 description: Compare earlier versions of a stack's files and restore one.
 ---
 
-Every save keeps a version of the files that you can bring back.
+Every save, and every [push with Git](/stacks/git-access/), keeps a version of the files that you can bring back.
 
 ## Restore a version
 
