@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"unicode"
 
 	"github.com/umayr/brine/internal/store"
@@ -30,25 +31,31 @@ type draftFile struct {
 	Added, Removed int
 }
 
-// How is what becomes of the file, in a word or two. Of a changed file the count
-// of its lines says it, where there is one.
+// How is what becomes of the file, in a word.
 func (f draftFile) How() string {
-	how := ""
 	switch {
 	case f.Deleted:
-		how = "deleted"
+		return "deleted"
 	case f.New:
-		how = "new file"
-	case f.Added == 0 && f.Removed == 0:
-		how = "changed"
+		return "new"
 	}
+	return "changed"
+}
+
+// Says is How for the page. Of a changed file the count of its lines says it,
+// where there is one.
+func (f draftFile) Says() string {
+	var says []string
 	switch {
-	case !f.Conflict:
-		return how
-	case how == "":
-		return "also changed in the repository"
+	case f.New:
+		says = append(says, "new file")
+	case f.Deleted, f.Added+f.Removed == 0:
+		says = append(says, f.How())
 	}
-	return how + ", also changed in the repository"
+	if f.Conflict {
+		says = append(says, "also changed in the repository")
+	}
+	return strings.Join(says, ", ")
 }
 
 const (

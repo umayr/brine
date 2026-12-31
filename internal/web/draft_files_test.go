@@ -108,7 +108,7 @@ func TestDraftFilesCountTheirLines(t *testing.T) {
 }
 
 // A changed file's count says that it changed, so no word does.
-func TestDraftFileHow(t *testing.T) {
+func TestDraftFileSays(t *testing.T) {
 	for want, f := range map[string]draftFile{
 		"":        {Added: 2, Removed: 1},
 		"changed": {},
@@ -116,7 +116,7 @@ func TestDraftFileHow(t *testing.T) {
 		"new file, also changed in the repository": {New: true, Added: 1, Conflict: true},
 		"also changed in the repository":           {Added: 1, Conflict: true},
 	} {
-		if got := f.How(); got != want {
+		if got := f.Says(); got != want {
 			t.Errorf("%+v: %q, want %q", f, got, want)
 		}
 	}
