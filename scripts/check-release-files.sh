@@ -7,7 +7,9 @@ set -euo pipefail
 arch=$1 version=$2 pkl=$3
 cp "/dist/dill-linux-$arch" /usr/local/bin/dill
 cp "/dist/brine-linux-$arch" /usr/local/bin/brine
+cp "/dist/brinectl-linux-$arch" /usr/local/bin/brinectl
 export HOME=/root
+test "$(brinectl version)" = "$version"
 
 uri=$(brine --print-schema)
 # The package that holds the program's own files; the name, and the address of
@@ -46,4 +48,6 @@ body=${recipe//\"/\\\"}
 request POST /api/stacks "{\"name\":\"alone\",\"pkl_content\":\"${body//$'\n'/\\n}\"}" | grep -q '"name":"alone"'
 request GET /api/stacks/local/alone/validate '' | grep -q '"valid":true' || { cat /tmp/log; exit 1; }
 grep -F "using Pkl $pkl " /tmp/log | grep -qF "at $HOME/data/pkl/$pkl/pkl"
+printf 'check\n' | brinectl login http://127.0.0.1:8080
+grep -q 'local/alone' <<<"$(brinectl stacks)"
 echo "the released programs work alone"

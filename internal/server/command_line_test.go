@@ -15,8 +15,8 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// The command line against a real Brine, with a limited token.
-func TestTheCommandLineWithALimitedToken(t *testing.T) {
+// brinectl against a real Brine, with a limited token.
+func TestBrinectlWithALimitedToken(t *testing.T) {
 	t.Parallel()
 	rig := newLimitedRig(t)
 	rig.host.outcome, rig.host.images = "succeeded", &agentapi.PlanImages{}
@@ -27,7 +27,7 @@ func TestTheCommandLineWithALimitedToken(t *testing.T) {
 		t.Helper()
 		var out bytes.Buffer
 		env := map[string]string{"BRINE_URL": srv.URL, "BRINE_TOKEN": token}
-		if code := cli.Run(t.Context(), args, cli.Env{Getenv: func(k string) string { return env[k] }, Version: "test", Out: &out, Err: &out}); code != want {
+		if code := cli.Run(t.Context(), args, cli.Env{Getenv: func(k string) string { return env[k] }, Version: "test", Dir: t.TempDir(), Out: &out, Err: &out}); code != want {
 			t.Fatalf("%v: %d, want %d: %s", args, code, want, &out)
 		}
 		return out.String()
@@ -61,14 +61,14 @@ func TestTheCommandLineWithALimitedToken(t *testing.T) {
 	brine(deploys, 0, "plan", "local/app")
 	has(brine(deploys, 3, "apply", "local/app", plan.RequestID), "review_replaced")
 	testutil.OK(t, json.Unmarshal([]byte(brine(deploys, 0, "plan", "local/app", "--json")), &plan))
-	has(brine(deploys, 0, "apply", "local/app", plan.RequestID), "local/app: apply done")
+	has(brine(deploys, 0, "apply", "local/app", plan.RequestID), "local/app: apply succeeded")
 	brine(deploys, 3, "apply", "local/app", plan.RequestID)
-	has(brine(deploys, 0, "update", "local/app"), "local/app: update done")
-	has(brine(deploys, 0, "restart", "local/app"), "local/app: restart done")
+	has(brine(deploys, 0, "update", "local/app"), "local/app: update succeeded")
+	has(brine(deploys, 0, "restart", "local/app"), "local/app: restart succeeded")
 	if sent := rig.host.appliesNow(); sent != 3 {
 		t.Error("sent", sent)
 	}
-	has(brine(reads, 0, "status", "local/app"), "Last request: restart", "success", "token:d")
+	has(brine(reads, 0, "status", "local/app"), "Last request: restart", "Succeeded", "token:d")
 	rig.host.verb = "none"
 	brine(deploys, 5, "plan", "local/app")
 }
