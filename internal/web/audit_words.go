@@ -114,9 +114,12 @@ var auditActions = map[string]string{
 	"container.start":   "Start container",
 	"container.stop":    "Stop container",
 
-	"draft.accept":  "Accept draft",
-	"draft.discard": "Discard draft",
-	"draft.review":  "Review draft",
+	"draft.accept":   "Accept draft",
+	"draft.discard":  "Discard draft",
+	"draft.propose":  "Propose change",
+	"draft.check":    "Check proposal",
+	"draft.withdraw": "Take back proposal",
+	"draft.review":   "Review draft",
 
 	"files.settings":        "Change file access",
 	"git.credential.check":  "Check Git fingerprint",

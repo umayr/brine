@@ -70,7 +70,7 @@ func main() {
 	noStacks := flag.Bool("no-stacks", false, "start with no stacks, as a new Brine does")
 	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
 	syntheticFactors := flag.Bool("synthetic-factors", false, "the login can be given second factors, kept in the fixture's own temporary data; requires --auth")
-	syntheticPeople := flag.Bool("synthetic-people", false, "people who signed in through a provider, whose access can be changed in the fixture's own temporary data; requires --auth; the provider is never contacted")
+	syntheticPeople := flag.Bool("synthetic-people", false, "people who signed in through a provider of the fixture's own, whose access can be changed and who can propose changes, in the fixture's own temporary data; requires --auth")
 	flag.Parse()
 	if *syntheticAgents || *syntheticFactors || *syntheticPeople {
 		*withAuth = true
@@ -322,7 +322,9 @@ func main() {
 				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + pantryStack + "/waiting", "/api/stacks/local/" + gardenStack + "/waiting"}, r.URL.Path))
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			peopleOnly := *syntheticPeople && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/settings/people/")
+			// And a person's proposals and their review, of the fixture's own stacks.
+			peopleOnly := *syntheticPeople && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/people/") || strings.HasPrefix(r.URL.Path, "/drafts/") ||
+				strings.HasPrefix(r.URL.Path, "/web/stacks/local/") && (strings.HasSuffix(r.URL.Path, "/propose") || strings.HasSuffix(r.URL.Path, "/propose/check") || strings.HasSuffix(r.URL.Path, "/propose/withdraw")))
 			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
@@ -334,6 +336,10 @@ func main() {
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
+	if *syntheticPeople {
+		r.Get("/login/oidc", authn.HandleSSOStart)
+		r.Get("/login/oidc/callback", authn.HandleSSOCallback)
+	}
 	r.Get("/login/factor", authn.HandleSignInFactor)
 	r.Post("/login/factor", authn.HandleSignInFactor)
 	r.Get("/settings/second-factor", authn.HandleFactors)
@@ -423,6 +429,12 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if *syntheticPeople {
+		p.Agents.Service.MayPropose = authn.MayPropose
+		if p.Agents.Service.Dill, err = fixtureChecker(dir); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if *syntheticAgents {
 		if err := authn.EnablePeople(dir); err != nil {
 			log.Fatal(err)
@@ -464,6 +476,17 @@ func main() {
 	}
 	handler.Mount(r)
 	authn.SetPages(handler.Pages)
+	if *syntheticPeople {
+		// What a person's lines are read against, as Brine sets it.
+		authn.SetRoutes(r)
+		authn.SetStacks(func(_, name string) (store.StackID, time.Time, error) {
+			found, err := st.Find("", name)
+			if err != nil {
+				return "", time.Time{}, err
+			}
+			return found.ID, found.CreatedAt, nil
+		})
+	}
 	// The API's deploys are out of reach: the guard above refuses them.
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	answers, err := api.New(api.Deps{

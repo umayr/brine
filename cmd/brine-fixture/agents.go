@@ -16,15 +16,21 @@ import (
 	"github.com/umayr/brine/internal/registrylogin"
 )
 
+// fixtureChecker checks a draft's files with fixed answers.
+func fixtureChecker(dir string) (*dill.Runner, error) {
+	checker := dill.New()
+	var err error
+	checker.InProcess, err = fixtureDraftOptions(dir)
+	return checker, err
+}
+
 // seedFixtureAgents gives the service fixed checks, and drafts that
 // wait: two for "homepage", one for "status", and two of new stacks.
 func seedFixtureAgents(service *agents.Service, dir string) error {
-	checker := dill.New()
 	var err error
-	if checker.InProcess, err = fixtureDraftOptions(dir); err != nil {
+	if service.Dill, err = fixtureChecker(dir); err != nil {
 		return err
 	}
-	service.Dill = checker
 	stacks := service.Stacks
 	if _, err := stacks.Create("status", fixturePkl("status")); err != nil {
 		return err

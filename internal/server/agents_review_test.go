@@ -29,7 +29,7 @@ import (
 // unlimited forgets what each token did, where the limits are not the subject.
 func (rig *proposeRig) unlimited() {
 	old := rig.s.agents.Service
-	rig.s.agents.Service = &agents.Service{Stacks: old.Stacks, Drafts: old.Drafts, Dill: old.Dill, Deploy: old.Deploy, Host: old.Host, Variables: old.Variables, Attention: old.Attention}
+	rig.s.agents.Service = &agents.Service{Stacks: old.Stacks, Drafts: old.Drafts, Dill: old.Dill, Deploy: old.Deploy, Host: old.Host, Variables: old.Variables, MayPropose: old.MayPropose, Attention: old.Attention}
 }
 
 // findings is what the draft's page asks for once it is open.

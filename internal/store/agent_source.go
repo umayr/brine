@@ -27,6 +27,9 @@ type AgentSource struct {
 	// Restored says that it is held because an earlier version of the files was
 	// restored, and not for an agent's draft.
 	Restored bool `json:"restored,omitempty"`
+	// Proposed says that it is held because a person's proposal was accepted,
+	// and not for an agent's draft.
+	Proposed bool `json:"proposed,omitempty"`
 }
 
 // agentWrote marks the stack, whose SourceDigest was before until then. What an
@@ -35,7 +38,7 @@ func (s *Stack) agentWrote(before string) {
 	if s.Agent == nil {
 		s.Agent = &AgentSource{}
 	}
-	s.Agent.At, s.Agent.Moved, s.Agent.Restored = time.Now().UTC(), false, false
+	s.Agent.At, s.Agent.Moved, s.Agent.Restored, s.Agent.Proposed = time.Now().UTC(), false, false, false
 	if !s.Agent.Held {
 		s.Agent.Held, s.Agent.Before = true, before
 	}
@@ -83,10 +86,26 @@ func (s *FSStore) MarkAgentSource(id StackID, before string) error {
 // may hold an agent's text, and nobody has seen its plan since.
 func (s *FSStore) MarkRestored(id StackID, before string) error {
 	return s.mark(id, func(stack *Stack) {
-		agents := stack.Agent != nil && stack.Agent.Held && !stack.Agent.Restored
+		agents := stack.Agent != nil && stack.Agent.Held && !stack.Agent.Restored && !stack.Agent.Proposed
 		stack.agentWrote(before)
 		stack.Agent.Restored = !agents
 	})
+}
+
+// MarkProposed is MarkAgentSource for a person's proposal that an owner
+// accepted. Where an agent's text is held already, that is still what is said.
+func (s *FSStore) MarkProposed(id StackID, before string) error {
+	return s.mark(id, func(stack *Stack) {
+		agents := stack.Agent != nil && stack.Agent.Held && !stack.Agent.Restored && !stack.Agent.Proposed && !stack.Agent.Moved
+		stack.agentWrote(before)
+		stack.Agent.Proposed = !agents
+	})
+}
+
+// SourceProposed is whether what AgentUnseen reports is AgentSource.Proposed.
+func (s *FSStore) SourceProposed(id StackID) (bool, error) {
+	stack, err := s.Get(id)
+	return err == nil && stack.Agent != nil && stack.Agent.Held && stack.Agent.Proposed, err
 }
 
 func (s *FSStore) mark(id StackID, how func(*Stack)) error {
@@ -143,6 +162,6 @@ func (s *FSStore) AgentSourceSeen(id StackID, through time.Time) error {
 	if stack.Agent == nil || !stack.Agent.Held || !through.After(stack.Agent.At) {
 		return nil
 	}
-	stack.Agent.Held, stack.Agent.Before, stack.Agent.Moved, stack.Agent.Restored = false, "", false, false
+	stack.Agent.Held, stack.Agent.Before, stack.Agent.Moved, stack.Agent.Restored, stack.Agent.Proposed = false, "", false, false, false
 	return s.writeMetaRaw(stack)
 }

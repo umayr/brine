@@ -76,6 +76,8 @@ func versionWords(v history.Version) string {
 		return "Saved through the API"
 	case history.Agent:
 		return "An agent's draft, accepted"
+	case history.Proposed:
+		return "A proposal, accepted"
 	case history.UpdateRule:
 		return "Changed by the update rule"
 	case history.Restore:
@@ -117,6 +119,9 @@ func (h *versionPages) versionsOf(r *http.Request, stack *store.Stack, running *
 		who := v.By
 		if who != "" {
 			who = h.nameOf(who)
+		}
+		if v.AcceptedBy != "" {
+			who += ", accepted by " + h.nameOf(v.AcceptedBy)
 		}
 		out.Rows = append(out.Rows, versionRow{Version: v, may: mayOf(r), Stack: stack.Name, Ref: h.at(stack), Who: who, Newest: i == 0, First: i == len(versions)-1})
 	}

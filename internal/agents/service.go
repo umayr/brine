@@ -90,6 +90,9 @@ type Service struct {
 	Host func(*store.Stack) (string, bool)
 	// Variables are a stack's variables with their values, as a deploy gets them.
 	Variables func(stack store.StackID) (map[string]string, error)
+	// MayPropose is whether a person may, now, propose changes to the stack made
+	// then. Without it none may.
+	MayPropose func(handle string, stack store.StackID, made time.Time) bool
 	// Attention is what is wrong with those of stacks, gathered as for Needs
 	// attention.
 	Attention func(ctx context.Context, stacks []auth.BoundStack) findings.Answer
@@ -486,8 +489,12 @@ func (s *Service) draftRef(p auth.Proposer, d drafts.Draft) DraftRef {
 func Identity(st *store.Stack) string { return st.CreatedAt.UTC().Format(time.RFC3339Nano) }
 
 // sees reports whether the token may read d: one of a stack it is bound to, or
-// its own for a new stack while it may still propose one.
+// its own for a new stack while it may still propose one. A person's draft is
+// for them and the owners alone.
 func (s *Service) sees(p auth.Proposer, d drafts.Draft) bool {
+	if _, person := d.Person(); person {
+		return false
+	}
 	if d.New {
 		return p.New && d.AuthorID == p.TokenID
 	}
@@ -719,6 +726,9 @@ func (s *Service) open(ctx context.Context, d drafts.Draft) (proposal, error) {
 		return out, err
 	}
 	out.entrypoint = out.stack.EffectiveEntrypoint()
+	if !s.stillMay(d) {
+		return out, ErrNoLevel
+	}
 	if drafts.SourceDigest(out.entrypoint, out.source) != d.Base {
 		return out, ErrSourceChanged
 	}

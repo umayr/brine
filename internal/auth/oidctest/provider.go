@@ -1,4 +1,5 @@
-// Package oidctest is an OpenID Connect provider for tests.
+// Package oidctest is an OpenID Connect provider for tests and the fixture
+// program.
 package oidctest
 
 import (
@@ -12,7 +13,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -24,10 +24,20 @@ const (
 	ClientSecret = "synthetic-client-secret-0123456789"
 )
 
+// T is what the provider needs of a test. The fixture program, which is none,
+// gives its own.
+type T interface {
+	Helper()
+	Cleanup(func())
+	Error(...any)
+	Fatal(...any)
+	Fatalf(string, ...any)
+}
+
 // Provider is an OpenID Connect provider in a test. Its knobs each make
 // one thing wrong.
 type Provider struct {
-	t      *testing.T
+	t      T
 	server *httptest.Server
 	// URL is its issuer.
 	URL string
@@ -55,7 +65,7 @@ func (p *Provider) Close() { p.server.Close() }
 
 // New starts a provider that knows one client and one person, alice, in the
 // group "owners".
-func New(t *testing.T) *Provider {
+func New(t T) *Provider {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -106,6 +116,16 @@ func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		send(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &p.Key.PublicKey, KeyID: p.KID, Algorithm: "RS256", Use: "sig"}}})
+	case "/authorize":
+		// A browser that came here signs in at once, as the one Claims and
+		// UserInfo name. Tests call Authorize instead.
+		to, err := url.Parse(r.URL.Query().Get("redirect_uri"))
+		if err != nil || to.Hostname() != "127.0.0.1" {
+			http.Error(w, "bad redirect_uri", http.StatusBadRequest)
+			return
+		}
+		to.RawQuery = p.code(r.URL.Query()).Encode()
+		http.Redirect(w, r, to.String(), http.StatusSeeOther)
 	case "/userinfo":
 		send(p.UserInfo)
 	case "/token":
@@ -159,9 +179,14 @@ func (p *Provider) Authorize(location string) url.Values {
 	}
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
+	return p.code(u.Query())
+}
+
+// code issues a code for what was asked. The caller holds p.Mu.
+func (p *Provider) code(asked url.Values) url.Values {
 	p.n++
-	code := "synthetic-code-" + string(rune('a'+p.n%26)) + "-" + u.Query().Get("state")[:8]
-	p.Codes[code] = u.Query()
+	code := "synthetic-code-" + string(rune('a'+p.n%26)) + "-" + asked.Get("state")[:min(8, len(asked.Get("state")))]
+	p.Codes[code] = asked
 	p.Secrets = append(p.Secrets, code)
-	return url.Values{"code": {code}, "state": {u.Query().Get("state")}}
+	return url.Values{"code": {code}, "state": {asked.Get("state")}}
 }

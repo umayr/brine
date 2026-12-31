@@ -29,15 +29,15 @@ func TestPeopleFileLines(t *testing.T) {
 		return `{"people":[{"handle":"` + personPrefix + `a","issuer":"https://id.test","sub":"a",` + role + `"lines":[` + lines + `],"seen":"2026-01-02T03:04:05Z"}],"tokens":[]}`
 	}
 	stack := `{"stack":{"id":"web","name":"web","made":"2026-01-02T03:04:05Z"},"level":"deploy"}`
-	for _, good := range []string{`{"all_stacks":true,"level":"view"}`, `{"group":"g1","level":"deploy"}`, stack} {
+	for _, good := range []string{`{"all_stacks":true,"level":"view"}`, `{"group":"g1","level":"deploy"}`, `{"all_stacks":true,"level":"propose"}`, stack} {
 		if _, err := parsePeople([]byte(file("", good))); err != nil {
 			t.Errorf("%s is refused: %v", good, err)
 		}
 	}
 	many := strings.TrimSuffix(strings.Repeat(`{"all_stacks":true,"level":"view"},`, maxLines+1), ",")
 	for name, bad := range map[string]string{
-		"a level kept for later": `{"all_stacks":true,"level":"propose"}`,
-		"another":                `{"all_stacks":true,"level":"edit"}`,
+		"a level kept for later": `{"all_stacks":true,"level":"edit"}`,
+		"another":                `{"all_stacks":true,"level":"own"}`,
 		"no level":               `{"all_stacks":true}`,
 		"no target":              `{"level":"view"}`,
 		"two targets":            `{"all_stacks":true,"group":"g1","level":"view"}`,

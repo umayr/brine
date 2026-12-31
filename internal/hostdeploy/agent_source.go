@@ -25,6 +25,7 @@ import (
 var (
 	ErrMovedSource    error = alsoError{Named("repository_moved", NewNotSent("this stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since; open the stack and press Plan")), ErrAgentSource}
 	ErrRestoredSource error = alsoError{Named("source_restored", NewNotSent("an earlier version of this stack's files was restored, and nobody has applied a plan of it yet; open the stack and press Plan")), ErrAgentSource}
+	ErrProposedSource error = alsoError{Named("source_proposed", NewNotSent("a proposed change to this stack's files was accepted, and nobody has applied a plan of it yet; open the stack and press Plan")), ErrAgentSource}
 )
 
 var (
@@ -39,6 +40,7 @@ type AgentSources interface {
 	AgentUnseen(stack store.StackID) (bool, error)
 	SourceMoved(stack store.StackID) (bool, error)
 	SourceRestored(stack store.StackID) (bool, error)
+	SourceProposed(stack store.StackID) (bool, error)
 	AgentSourceSeen(stack store.StackID, through time.Time) error
 }
 
@@ -57,6 +59,9 @@ func (s *Service) AgentSourceHeld(stack store.StackID) error {
 		if restored, _ := s.Agents.SourceRestored(stack); restored {
 			return ErrRestoredSource
 		}
+		if proposed, _ := s.Agents.SourceProposed(stack); proposed {
+			return ErrProposedSource
+		}
 		return ErrAgentSource
 	}
 	return nil
@@ -65,8 +70,8 @@ func (s *Service) AgentSourceHeld(stack store.StackID) error {
 // HeldReason is the reason code of either refusal, or of one over a move, and its
 // words, or "" for another error.
 func HeldReason(err error) (code, words string) {
-	// The first two are ErrAgentSource too, so they are asked before it.
-	for _, held := range []error{ErrMovedSource, ErrRestoredSource, ErrAgentSource, ErrAgentSourceUnknown, ErrStackMoving, ErrMoveUnread} {
+	// The first three are ErrAgentSource too, so they are asked before it.
+	for _, held := range []error{ErrMovedSource, ErrRestoredSource, ErrProposedSource, ErrAgentSource, ErrAgentSourceUnknown, ErrStackMoving, ErrMoveUnread} {
 		if errors.Is(err, held) {
 			return WordOf(held, false), held.Error()
 		}

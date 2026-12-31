@@ -237,6 +237,8 @@ type draftPageData struct {
 	// one of the stack's own files. They need no check.
 	Warnings, OwnFiles []draftWarning
 	Others             []drafts.Ref
+	// ByPerson is a draft that a person wrote themselves, not an agent.
+	ByPerson bool
 }
 
 // draftWarning is one place in a draft. Line is 0 for the whole file.
@@ -293,6 +295,7 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 		return
 	default:
 		data.Review = review
+		_, data.ByPerson = review.Person()
 		data.Ref = h.refOf(review.StackID, review.Host, review.Stack)
 		data.ParentHref = stackHref(data.Ref)
 		if review.New {
@@ -300,7 +303,7 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 		}
 		data.Files = draftFiles(review.Before, review.After)
 		if data.Blocked = draftUnshown(data.Files); review.Blocked != nil {
-			data.Blocked = draftBlocked(review.Blocked)
+			data.Blocked = draftBlocked(review.Blocked, data.ByPerson)
 		}
 		data.warn(data.Files, review.Marks)
 		data.Others, _, _ = h.Agents.Waiting()
@@ -314,10 +317,16 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 }
 
 // draftBlocked is why a draft cannot be accepted, for a person.
-func draftBlocked(err error) string {
+func draftBlocked(err error, byPerson bool) string {
 	switch {
+	case errors.Is(err, agents.ErrNoLevel):
+		return "They no longer have Propose for this stack. Discard it."
 	case errors.Is(err, agents.ErrSourceChanged):
-		return "The stack's files changed since this draft was saved. Below is the difference to them as they are now. Have the agent save it again, or discard it."
+		again := "Have the agent save it again, or discard it."
+		if byPerson {
+			again = "Have them propose it again, or discard it."
+		}
+		return "The stack's files changed since this draft was saved. Below is the difference to them as they are now. " + again
 	case errors.Is(err, agents.ErrNoStack):
 		return "The stack this draft is for is gone."
 	case errors.Is(err, agents.ErrGit):

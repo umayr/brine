@@ -23,6 +23,7 @@
 .nf-plain { display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-panel); background: var(--surface-panel); }
 .nf-plain > *, .nf-editor .ui-alert { margin: 0; }
 .nf-danger { color: var(--status-err); }
+.nf-note { flex: 1 1 14rem; min-width: 0; }
 .nf-result { width: 100%; overflow-wrap: anywhere; }
 .nf-result:empty { display: none; }
 .nf-result .ui-alert-more > p { white-space: pre-wrap; }
@@ -42,6 +43,8 @@
 @media (max-width: 680px) {
   .nf-tab, .nf-bar > .ui-button { min-height: 2.75rem; }
   .nf-bar > .ui-button-icon { width: 2.75rem; }
+  #propose .nf-actions > :is(.ui-button, .ui-input), #propose .nf-add-row > * { min-height: 2.75rem; }
+  #propose .nf-note { flex-basis: 100%; }
   /* Beside Validate and Edit only the first file would be seen. */
   #stack-source .nf-bar:has(.nf-tab + .nf-tab) { flex-wrap: wrap; }
   #stack-source .nf-tabs:has(.nf-tab + .nf-tab) { flex: 1 0 100%; }

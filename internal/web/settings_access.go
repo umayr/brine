@@ -25,7 +25,7 @@ func personHref(handle string) string { return personPath + "?handle=" + url.Que
 var levelWords = []struct {
 	Level       auth.Level
 	Value, Name string
-}{{auth.LevelView, "view", "View"}, {auth.LevelDeploy, "deploy", "Deploy"}}
+}{{auth.LevelView, "view", "View"}, {auth.LevelDeploy, "deploy", "Deploy"}, {auth.LevelPropose, "propose", "Propose"}}
 
 func accessLevel(level auth.Level) string {
 	for _, l := range levelWords {

@@ -48,6 +48,10 @@ var Routes = map[string]Rule{
 	"POST /drafts/{id}/review":                 {"draft.review", []string{"id"}},
 	"POST /drafts/{id}/accept":                 {"draft.accept", []string{"id"}},
 	"POST /drafts/{id}/discard":                {"draft.discard", []string{"id"}},
+	// A person's own proposed change to a stack's files.
+	"POST /web/stacks/{host}/{name}/propose":          {"draft.propose", []string{"name"}},
+	"POST /web/stacks/{host}/{name}/propose/check":    {"draft.check", []string{"name"}},
+	"POST /web/stacks/{host}/{name}/propose/withdraw": {"draft.withdraw", []string{"name"}},
 
 	// Looking into a stack's data. The object of a view or a download is the
 	// place and the path, which the handler notes.

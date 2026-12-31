@@ -92,6 +92,8 @@ func (h *stackPages) pageNews(ctx context.Context, d *stackDetailData, stack *st
 			a.ID, a.Text, a.Why = "stack-moved-source", "Its repository moved", "It has another address, branch or folder."
 		case errors.Is(held, hostdeploy.ErrRestoredSource):
 			a.ID, a.Text, a.Why = "stack-restored-source", "Earlier files restored", "An earlier version of its files was restored."
+		case errors.Is(held, hostdeploy.ErrProposedSource):
+			a.ID, a.Text, a.Why = "stack-proposed-source", "A proposal was accepted", "Nobody has applied it yet."
 		case !errors.Is(held, hostdeploy.ErrAgentSource):
 			a.Level, a.Text, a.Why = levelUnknown, "Who wrote its source is not known", "Whether an agent wrote it cannot be read."
 		}

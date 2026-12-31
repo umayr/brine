@@ -16,7 +16,7 @@ import (
 // openAgents is what agents may do: the REST routes and the MCP server, which is
 // off until an owner switches it on in Settings.
 func (s *Server) openAgents() *agents.Server {
-	service := &agents.Service{Stacks: s.Stacks, Paired: s.Hosts.Paired, Names: hostNames{s}, Drafts: drafts.Open(s.Config.DataDir), Versions: s.versions, Dill: s.Agent.Dill(),
+	service := &agents.Service{Stacks: s.Stacks, Paired: s.Hosts.Paired, Names: hostNames{s}, Drafts: drafts.Open(s.Config.DataDir), Versions: s.versions, Dill: s.Agent.Dill(), MayPropose: s.Auth.MayPropose,
 		Deploy: func() *hostdeploy.Service { return s.deploys.Requests }, Host: s.deploys.Host, Variables: s.deploys.Variables,
 		// The pages, which gather it, are made after this.
 		Attention: func(ctx context.Context, stacks []auth.BoundStack) findings.Answer {

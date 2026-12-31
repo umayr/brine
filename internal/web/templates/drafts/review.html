@@ -15,7 +15,7 @@
   <div class="ui-statusline"><span>Saved by {{personName .Author}} {{template "stack-time" .Saved}}</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span>ends {{template "stack-time" .Expires}}</span></div>
   {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
   {{if .Blocked}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "id" "draft-blocked"))}}<b>Cannot be accepted</b>{{template "ui/alert-more"}}<span>{{.Blocked}}</span>{{template "ui/alert-end"}}{{end}}
-  {{with .Note}}<figure class="draft-note"><figcaption>The agent's note</figcaption><blockquote>{{.}}</blockquote></figure>{{end}}
+  {{with .Note}}<figure class="draft-note"><figcaption>{{if $.ByPerson}}Note{{else}}The agent's note{{end}}</figcaption><blockquote>{{.}}</blockquote></figure>{{end}}
   {{end}}
 
   {{if and .Review (not .Blocked)}}<form id="draft-accept" method="post" action="/drafts/{{.ID}}/accept" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="digest" value="{{.Digest}}"></form>{{end}}

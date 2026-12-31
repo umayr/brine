@@ -46,6 +46,7 @@
   </section>
   {{if .CanRun}}
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section"{{if ne .DefaultTab "Compose"}} hidden{{end}}>
+    {{if .Propose}}{{template "ui/propose" .Propose}}{{else}}
     <div id="stack-source" class="stack-contents" data-modes="{{static "vendor/modes.js"}}">
     {{template "ui/line-count-ask" (dict "Ref" $ref "On" "intersect once")}}
     <div class="nf-bar">
@@ -61,6 +62,7 @@
     <pre class="pk-panel ui-code language-pkl"{{if ne . $.ActiveFile}} hidden{{end}} data-file="{{.}}"><code class="language-pkl">{{index $.FileContents .}}</code></pre>
     {{end}}
     </div>
+    {{end}}
     <div id="compose-diagnostic" class="stack-diagnostic" role="status" aria-live="polite"></div>
 
     {{if .Stack.Git}}

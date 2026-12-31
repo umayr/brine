@@ -24,7 +24,7 @@ func (s *FSStore) MoveGitSource(id StackID, to GitSource, same *SameFiles) error
 		if stack.SameFiles = same; same != nil {
 			return nil
 		}
-		agents := stack.Agent != nil && stack.Agent.Held && !stack.Agent.Moved
+		agents := stack.Agent != nil && stack.Agent.Held && !stack.Agent.Moved && !stack.Agent.Proposed
 		stack.agentWrote("")
 		stack.Agent.Moved = !agents
 		return nil

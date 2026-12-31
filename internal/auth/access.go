@@ -22,15 +22,18 @@ import (
 // that their level for that stack gives.
 
 // Level is what a line gives on the stacks it covers. Each may do what the ones
-// below it may. "propose" and "edit" are kept for later and refused.
+// below it may. "edit" is kept for later and refused.
 type Level int
 
 const (
 	LevelView   Level = iota + 1 // what a viewer does
 	LevelDeploy                  // what a deployer does
+	// LevelPropose also suggests changes to the files, which an owner accepts.
+	// On every route it is a deployer's: see [ProposingPerson].
+	LevelPropose
 )
 
-var levelNames = map[Level]string{LevelView: "view", LevelDeploy: "deploy"}
+var levelNames = map[Level]string{LevelView: "view", LevelDeploy: "deploy", LevelPropose: "propose"}
 
 func (l Level) String() string { return levelNames[l] }
 
@@ -51,7 +54,7 @@ func (l Level) role() Role {
 	switch l {
 	case LevelView:
 		return RoleViewer
-	case LevelDeploy:
+	case LevelDeploy, LevelPropose:
 		return RoleDeployer
 	}
 	return 0
@@ -211,6 +214,37 @@ func LinesDeploy(ctx context.Context) bool {
 	return lines != nil && (lines.all >= LevelDeploy || slices.ContainsFunc(lines.stacks, func(s leveled) bool { return s.level >= LevelDeploy }))
 }
 
+// ProposingPerson is the person signed in with ctx's browser session whose
+// lines let them propose changes to this very stack. A token is never one.
+func ProposingPerson(ctx context.Context, id store.StackID, made time.Time) (handle string, ok bool) {
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	lines := cmp.Or(info.held, info.raised)
+	if info.method != "cookie" || info.person == "" || lines == nil || lines.level(id, made) < LevelPropose {
+		return "", false
+	}
+	return info.person, true
+}
+
+// MayPropose reports whether the person of handle may, as things are now,
+// propose changes to this very stack, or is an owner. Their open drafts can be
+// changed and accepted only while it is true. a.mu and no lock of a stack's
+// groups may be held.
+func (a *Authenticator) MayPropose(handle string, id store.StackID, made time.Time) bool {
+	a.mu.Lock()
+	var role Role
+	var lines []Line
+	if a.oidc != nil && a.people != nil && !a.people.broken {
+		if one := a.people.person(handle); one != nil && !one.Disabled && one.Issuer == a.oidc.issuer {
+			role, lines = one.role(), slices.Clone(one.Lines)
+		}
+	}
+	a.mu.Unlock()
+	if role != 0 {
+		return role == RoleOwner
+	}
+	return len(lines) > 0 && a.resolve(lines).level(id, made) >= LevelPropose
+}
+
 // MayTakeOver reports whether ctx's request may have a deploy take over
 // containers that Dill did not make, which are of no stack. Someone whose right
 // to deploy is from lines for chosen stacks may not.
@@ -321,19 +355,24 @@ var heldRoutes = map[string]bool{
 	"DELETE /api/stacks/{host}/{name}/waiting":                   true,
 	"POST /web/stacks/{host}/{name}/logs/save":                   true,
 	"POST /web/stacks/{host}/{name}/validate/saved":              true,
-	"POST /web/stacks/{host}/{name}/updates":                     true,
-	"POST /web/stacks/{host}/{name}/backups/run":                 true,
-	"POST /web/stacks/{host}/{name}/job-tab/{job}/run":           true,
-	"POST /web/stacks/{host}/{name}/job-tab/{job}/stop":          true,
-	"POST /web/stacks/{host}/{name}/job-tab/{job}/pause":         true,
-	"POST /web/stacks/{host}/{name}/job-tab/{job}/resume":        true,
-	"POST /web/stacks/{host}/{name}/save-tab/{service}/pause":    true,
-	"POST /web/stacks/{host}/{name}/save-tab/{service}/resume":   true,
-	"POST /web/stacks/{host}/{name}/host/plan":                   true,
-	"POST /web/stacks/{host}/{name}/host/apply":                  true,
-	"POST /web/stacks/{host}/{name}/host/update-pull":            true,
-	"POST /web/stacks/{host}/{name}/host/cancel":                 true,
-	"POST /web/stacks/{host}/{name}/host/discard":                true,
+	// Their own proposed change, which the handler gives to no level below
+	// propose.
+	"POST /web/stacks/{host}/{name}/propose":                   true,
+	"POST /web/stacks/{host}/{name}/propose/check":             true,
+	"POST /web/stacks/{host}/{name}/propose/withdraw":          true,
+	"POST /web/stacks/{host}/{name}/updates":                   true,
+	"POST /web/stacks/{host}/{name}/backups/run":               true,
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/run":         true,
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/stop":        true,
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/pause":       true,
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/resume":      true,
+	"POST /web/stacks/{host}/{name}/save-tab/{service}/pause":  true,
+	"POST /web/stacks/{host}/{name}/save-tab/{service}/resume": true,
+	"POST /web/stacks/{host}/{name}/host/plan":                 true,
+	"POST /web/stacks/{host}/{name}/host/apply":                true,
+	"POST /web/stacks/{host}/{name}/host/update-pull":          true,
+	"POST /web/stacks/{host}/{name}/host/cancel":               true,
+	"POST /web/stacks/{host}/{name}/host/discard":              true,
 
 	// Their stacks, and counts over those.
 	"GET /":                    true,
@@ -431,13 +470,13 @@ func Opens(ctx context.Context, address string) bool {
 }
 
 var (
-	ErrLines     = errors.New("choose up to 50 stacks or groups, each to view or to deploy")
+	ErrLines     = errors.New("choose up to 50 stacks or groups, each to view, deploy or propose")
 	ErrOwnAccess = errors.New("you cannot change your own access")
 )
 
 // SetAccess gives a person these lines in place of their role, or none, which
-// leaves them no access. Lines for all stacks alone are that role, and are kept
-// as it, so that saving it unchanged changes nothing. Where the provider's groups give their role, that role
+// leaves them no access. Lines for all stacks alone, to view or to deploy, are
+// that role, and are kept as it, so that saving it unchanged changes nothing. Where the provider's groups give their role, that role
 // wins and there is nothing to set. It ends what they have open.
 func (a *Authenticator) SetAccess(r *http.Request, handle string, lines []Line) error {
 	sess, ok := a.cookieSession(r)
@@ -463,7 +502,7 @@ func (a *Authenticator) SetAccess(r *http.Request, handle string, lines []Line) 
 	}
 	// What they are kept as: the lines, or the role that they amount to.
 	as, kept := "", given
-	if !a.oidc.groups() && len(given) > 0 && !slices.ContainsFunc(given, func(l Line) bool { return !l.All }) {
+	if !a.oidc.groups() && len(given) > 0 && !slices.ContainsFunc(given, func(l Line) bool { return !l.All || l.Level > LevelDeploy }) {
 		as, kept = mostRole(given).String(), nil
 	}
 	var was []Line

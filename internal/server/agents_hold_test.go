@@ -263,6 +263,9 @@ func (unreadableAgents) SourceMoved(store.StackID) (bool, error) {
 func (unreadableAgents) SourceRestored(store.StackID) (bool, error) {
 	return false, errors.New("synthetic")
 }
+func (unreadableAgents) SourceProposed(store.StackID) (bool, error) {
+	return false, errors.New("synthetic")
+}
 func (unreadableAgents) AgentSourceSeen(store.StackID, time.Time) error {
 	return errors.New("synthetic")
 }
