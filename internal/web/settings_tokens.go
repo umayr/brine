@@ -99,7 +99,7 @@ func (h *accountPages) tokenPage(w http.ResponseWriter, r *http.Request, status 
 		}
 		person, fresh := h.Auth.Person(r) != "", h.Auth.FreshSignIn(r)
 		// Someone without the owner password signs in again instead.
-		data.Runs = mayOf(r).CanRun() || auth.HeldDeploys(r.Context())
+		data.Runs = mayOf(r).CanRun() || auth.LinesDeploy(r.Context())
 		data.Password = !person || (!fresh && auth.RoleOf(r) == auth.RoleOwner)
 		data.CanMake = !person || fresh || data.Password
 		if data.CanMake {

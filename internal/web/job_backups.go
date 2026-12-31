@@ -6,6 +6,7 @@ package web
 // (Brine's backup of its own state is settings_backup.go.)
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -46,7 +47,7 @@ type backupTargets interface {
 // backupMetrics adds one stack's samples of what its recipe's schedules back it
 // up with. A stack with no such backup has none.
 func (h *backupPages) backupMetrics(e exposition, st *store.Stack, labels ...string) {
-	runs := h.recipeRuns(st)
+	runs := h.recipeRuns(context.Background(), st)
 	if !runs.Any {
 		return
 	}

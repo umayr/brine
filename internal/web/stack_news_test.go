@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func TestUndeployedAlert(t *testing.T) {
 	t.Parallel()
 	// The alert that says the source is ahead, and no other part of the page.
 	ahead := func(data *stackDetailData) string {
-		data.News = newHandler(t, Deps{Stacks: testutil.Stacks(t, "", data.Stack)}).stacks.pageNews(data, data.Stack)
+		data.News = newHandler(t, Deps{Stacks: testutil.Stacks(t, "", data.Stack)}).stacks.pageNews(context.Background(), data, data.Stack)
 		_, rest, _ := strings.Cut(renderDetail(t, data), `id="stack-ahead"`)
 		alert, _, _ := strings.Cut(rest, `id="stack-host-news"`)
 		return alert

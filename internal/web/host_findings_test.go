@@ -89,7 +89,7 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 	}
 	// The API says the same words.
 	_, err := r.handler.Deploys.Plan(context.Background(), "web", "api: admin", "up")
-	if words := r.handler.RefusalWords("web", err); err == nil ||
+	if words := r.handler.RefusalWords(context.Background(), "web", err); err == nil ||
 		!strings.Contains(words, "Secret files the host cannot use: api-token (owner_mismatch), db-password (missing).") {
 		t.Fatalf("API words: %q %v", words, err)
 	}
@@ -128,7 +128,7 @@ func TestAnEngineErrorIsSaidInItsOwnWords(t *testing.T) {
 		t.Errorf("page: %s", body)
 	}
 	_, err := r.handler.Deploys.Plan(context.Background(), "web", "api: admin", "up")
-	if words := r.handler.RefusalWords("web", err); !strings.Contains(words, want) {
+	if words := r.handler.RefusalWords(context.Background(), "web", err); !strings.Contains(words, want) {
 		t.Errorf("API: %q", words)
 	}
 }
@@ -136,7 +136,7 @@ func TestAnEngineErrorIsSaidInItsOwnWords(t *testing.T) {
 func TestAPIWordsKeepAFileNameAsItIs(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
-	words := r.handler.RefusalWords("web", &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "evaluation_failed",
+	words := r.handler.RefusalWords(context.Background(), "web", &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "evaluation_failed",
 		Diagnostics: []*agentapi.Diagnostic{{File: "compose.pkl", Line: 6, Message: "Expected a number."}}}})
 	if !strings.Contains(words, "compose.pkl:6: Expected a number.") {
 		t.Fatalf("words: %q", words)

@@ -187,7 +187,7 @@ func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 	}
 	items, images, err := h.Deploys.SavedData(r.Context(), stack.ID)
 	if err != nil {
-		unavailable(h.Deploys.ReasonInFull(err))
+		unavailable(h.Deploys.ReasonInFull(r.Context(), err))
 		return
 	}
 	writeJSON(w, http.StatusOK, snapshotsShown(items, images))

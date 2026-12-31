@@ -191,6 +191,8 @@ func (h *stackPages) stackRowOf(r *http.Request, stack *store.Stack, on hostRead
 	}
 	said = append(said, running...)
 	switch m, err := h.moves.moveOf(stack); {
+	case err == nil && m != nil && (m.Waits() || m.Active()) && auth.Held(r.Context()):
+		said = append(said, saying{levelWaiting, "being moved"})
 	case err != nil:
 		said = append(said, saying{levelUnknown, "its move cannot be read"})
 	case m != nil && m.Waits():

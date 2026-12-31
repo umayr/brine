@@ -16,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
@@ -56,7 +57,12 @@ type heldFixture struct {
 
 func newHeldFixture(t *testing.T) *heldFixture {
 	t.Helper()
-	f := &heldFixture{ssoServer: ssoServerOf(t, auth.OIDCConfig{}), dataDir: t.TempDir()}
+	return heldFixtureOf(t, auth.OIDCConfig{})
+}
+
+func heldFixtureOf(t *testing.T, oidc auth.OIDCConfig) *heldFixture {
+	t.Helper()
+	f := &heldFixture{ssoServer: ssoServerOf(t, oidc), dataDir: t.TempDir()}
 	f.stacks = testutil.Stacks(t, f.dataDir)
 	f.mine = testutil.Create(t, f.stacks, heldMine, "// mine\n")
 	f.other = testutil.Create(t, f.stacks, heldOther, "// theirs\n")
@@ -219,6 +225,70 @@ func TestAHeldPersonReachesOnlyTheirRoutes(t *testing.T) {
 	for _, route := range open {
 		if !opened[route] {
 			t.Errorf("%s is not a route of the router", route)
+		}
+	}
+	f.tellsNoStackApart(t)
+}
+
+var scriptNonce = regexp.MustCompile(`nonce="[^"]*"`)
+
+// tellsNoStackApart asks every route of each person about a stack that is not
+// theirs and about one that is not there, in the address and in what a page says
+// it shows: see shownStack. The two are answered alike.
+func (f *heldFixture) tellsNoStackApart(t *testing.T) {
+	t.Helper()
+	levels := []auth.Level{auth.LevelView, auth.LevelDeploy}
+	// One account's failed requests are limited, so another takes over.
+	named := 0
+	another := func(level auth.Level) principal {
+		named++
+		return f.held(t, fmt.Sprintf("apart%d", named), stackLine(f.mine, level))
+	}
+	people := []principal{another(levels[0]), another(levels[1])}
+	for _, route := range walkRoutes(t, f.s) {
+		method, pattern, _ := strings.Cut(route, " ")
+		// Signing out ends the session; a public route asks nothing about who.
+		if route == "POST /logout" || f.admits(fixtureRequest(method, heldPath(pattern, heldMine), "")) {
+			continue
+		}
+		for i, level := range levels {
+			p := people[i]
+			ask := func(path, stack, by string) (int, string) {
+				said := "local/" + stack + " 0000"
+				if by == "query" {
+					path += "?" + url.Values{shownField: {said}}.Encode()
+				}
+				r := f.as(p, true, method, path)
+				if by == "header" {
+					r.Header.Set(shownHeader, said)
+				}
+				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+				defer cancel()
+				w := f.do(r.WithContext(ctx), nil)
+				return w.Code, scriptNonce.ReplaceAllString(w.Body.String(), "")
+			}
+			for _, by := range []string{"", "header", "query"} {
+				// The address of their own stack, and of the one asked about.
+				for _, own := range []bool{true, false} {
+					at := func(stack string) (int, string) {
+						if own {
+							return ask(heldPath(pattern, heldMine), stack, by)
+						}
+						return ask(heldPath(pattern, stack), stack, by)
+					}
+					code, body := at(heldOther)
+					wantCode, want := at("nosuchstack")
+					if code == http.StatusTooManyRequests || wantCode == http.StatusTooManyRequests {
+						p = another(level)
+						people[i] = p
+						code, body = at(heldOther)
+						wantCode, want = at("nosuchstack")
+					}
+					if code != wantCode || body != want {
+						t.Errorf("%s by %q, own address %v, tells them apart: %d %.80q, %d %.80q", route, by, own, code, body, wantCode, want)
+					}
+				}
+			}
 		}
 	}
 }
@@ -471,6 +541,60 @@ func TestAHeldPersonIsOfferedNothingClosed(t *testing.T) {
 			if !f.admits(f.as(p, true, method, address)) {
 				t.Errorf("%s offers %s %s, which is closed", path, method, address)
 			}
+		}
+	}
+}
+
+// Every line that is given, changed or taken can be read in the audit log,
+// however many there are.
+func TestChangingLinesIsAuditedLineByLine(t *testing.T) {
+	f := newHeldFixture(t)
+	f.sso(t, "sub-ada", "ada", "")
+	long := strings.Repeat("g", 60)
+	group, err := f.s.groups.Save(groups.Group{Name: long, Stacks: []groups.Member{}})
+	testutil.OK(t, err)
+	people, err := f.authn.People()
+	testutil.OK(t, err)
+	handle := people[0].Handle
+	seen := 0
+	// give changes ada's lines as a request of the owner's browser would, and
+	// returns what was recorded of it.
+	give := func(lines ...auth.Line) (said []string) {
+		t.Helper()
+		form := url.Values{"subject": {"sub-ada"}}
+		r := f.as(f.owner, true, http.MethodPost, "/settings/people/role")
+		r.PostForm, r.Form = form, form
+		set := f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			testutil.OK(t, f.authn.SetAccess(r, handle, lines))
+		}))
+		audit.Middleware(f.s.audit, f.s.mux)(set).ServeHTTP(discard{}, r)
+		page, err := f.s.audit.Read("person.", 0, 200)
+		testutil.OK(t, err)
+		for _, e := range page.Entries[:len(page.Entries)-seen] {
+			said = append(said, strings.TrimPrefix(e.Object, handle+": "))
+		}
+		seen = len(page.Entries)
+		slices.Sort(said)
+		return said
+	}
+	all := auth.Line{All: true, Level: auth.LevelView}
+	grouped := auth.Line{Group: group.ID, Level: auth.LevelDeploy}
+	for _, step := range []struct {
+		lines []auth.Line
+		want  []string
+	}{
+		{[]auth.Line{all, stackLine(f.mine, auth.LevelView), stackLine(f.other, auth.LevelView), grouped},
+			[]string{"added all stacks (view)", "added group " + long + " (deploy)", "added stack " + heldMine + " (view)", "added stack " + heldOther + " (view)"}},
+		{[]auth.Line{stackLine(f.mine, auth.LevelDeploy), stackLine(f.other, auth.LevelView), grouped},
+			[]string{"changed stack " + heldMine + " (deploy)", "removed all stacks (view)"}},
+		{nil, []string{"removed group " + long + " (deploy)", "removed stack " + heldMine + " (deploy)", "removed stack " + heldOther + " (view)"}},
+		// Only a line for all stacks is stored as the role, which counts as that line
+		// in what is recorded next.
+		{[]auth.Line{all}, []string{"added all stacks (view)"}},
+		{[]auth.Line{all, stackLine(f.mine, auth.LevelDeploy)}, []string{"added stack " + heldMine + " (deploy)"}},
+	} {
+		if got := give(step.lines...); !slices.Equal(got, step.want) {
+			t.Errorf("recorded %q, want %q", got, step.want)
 		}
 	}
 }

@@ -371,7 +371,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	d.Rollback = rec.Rollback()
 	d.RemovesGone, d.Recreates = rec.RemovesServices(), rec.Recreates()
 	if rec.ActionName() == hostdeploy.ActionUp {
-		d.Replaces = offerTakeOver(rec.Stack, plan.GetHeld(), len(rec.TakesOver()) > 0)
+		d.Replaces = offerTakeOver(ctx, rec.Stack, plan.GetHeld(), len(rec.TakesOver()) > 0)
 	}
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
 	for _, name := range d.Volumes {
@@ -395,7 +395,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 	}
 	d.Imports, d.ImportsUnknown = plan.GetImports(), plan.GetImportsUnknown()
 	// Records that cannot be read leave the IDs without their tags.
-	records, _ := h.Deploys.Records(rec.StackID)
+	records, _ := h.Deploys.SeenRecords(ctx, rec.StackID)
 	d.planDiff = *h.deploys.planDiff(rec, plan, deploys.ImageRefs(records))
 	h.addPlanFiles(ctx, d, rec)
 	for _, c := range plan.GetChanges() {
@@ -503,9 +503,7 @@ func actionLabel(a hostdeploy.Action) string {
 // RefusalWords is what the stack page says of a refusal, for the API to say
 // too: the notice's text and its located lines. Like the page, it names secrets
 // and files and never a value.
-func (h *Handler) RefusalWords(stack store.StackID, err error) string {
-	// The caller has taken out what the one asking may not be told.
-	ctx := context.Background()
+func (h *Handler) RefusalWords(ctx context.Context, stack store.StackID, err error) string {
 	n := h.hostMessage(ctx, err)
 	if st, getErr := h.Stacks.Get(stack); getErr == nil {
 		n = h.deploys.stackMessage(ctx, st, err)
@@ -540,7 +538,7 @@ func (h *deployPages) stackMessage(ctx context.Context, stack *store.Stack, err 
 		n.SecretsOf = h.at(stack)
 	}
 	if refused.Reason() == hostdeploy.ReasonDataUnknown {
-		n.Unknown = h.unknownData(stack, nil, nil, nil)
+		n.Unknown = h.unknownData(ctx, stack, nil, nil, nil)
 	}
 	raw := refused.Refusal.GetDetail()
 	for _, d := range refused.Refusal.GetDiagnostics() {
@@ -800,7 +798,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
 		var refused *hostdeploy.Refused
 		if (action == "" || action == hostdeploy.ActionUp) && errors.As(err, &refused) {
-			if n.Replaces = offerTakeOver(stack.Name, refused.Refusal.GetHeld(), len(in.Replace) > 0); n.Replaces != nil && !n.Replaces.Chosen {
+			if n.Replaces = offerTakeOver(r.Context(), stack.Name, refused.Refusal.GetHeld(), len(in.Replace) > 0); n.Replaces != nil && !n.Replaces.Chosen {
 				// The offer below says what stands in the way.
 				n.Title, n.Text = "Containers already run here", "Nothing was sent."
 				n.WithoutRollback, n.Diagnostics = "", nil
@@ -910,7 +908,7 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 	var jobs *hostdeploy.JobsError
 	if errors.As(err, &jobs) && !jobs.Gone && len(jobs.Runs) > 0 {
 		var action hostdeploy.Action
-		if rec, loadErr := h.Deploys.Requests.Store.Load(stack.ID, in.RequestID); loadErr == nil {
+		if rec, loadErr := h.Deploys.SeenRecord(r.Context(), stack.ID, in.RequestID); loadErr == nil {
 			action = rec.ActionName()
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -946,7 +944,7 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 // noteApplied tells the audit log which request an apply sends, when it is not a
 // deploy: the address says only that one was applied.
 func (h *deployPages) noteApplied(ctx context.Context, stack store.StackID, request string) {
-	if rec, err := h.Deploys.Requests.Store.Load(stack, request); err == nil && rec.ActionName() != hostdeploy.ActionUp {
+	if rec, err := h.Deploys.SeenRecord(ctx, stack, request); err == nil && rec.ActionName() != hostdeploy.ActionUp {
 		audit.NoteOption(ctx, string(rec.ActionName()))
 	}
 }

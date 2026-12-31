@@ -95,7 +95,7 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 		var recs []*hostdeploy.Record
 		var unread []string
 		for _, stack := range stacks {
-			rows, err := h.Deploys.Requests.Store.List(stack)
+			rows, err := h.Deploys.SeenAll(ctx, stack)
 			if err != nil {
 				name := "a stack that cannot be read"
 				if st, getErr := h.Stacks.Get(stack); getErr == nil {

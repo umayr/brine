@@ -683,7 +683,7 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 	if see.records {
 		if in.StacksRead == findings.Done {
 			var unreadRecords, unreadNotes bool
-			in.Deploys, unreadRecords = h.readDeploys(stacks)
+			in.Deploys, unreadRecords = h.readDeploys(ctx, stacks)
 			in.Changed = h.stacks.changedStacks(stacks)
 			in.Noted, unreadNotes = h.readNoted(stacks)
 			in.DeploysRead = findings.Done
@@ -820,7 +820,7 @@ func (h *homePages) attentionCount(w http.ResponseWriter, r *http.Request) {
 
 // readDeploys reads the sent deploy records of the host that deploys each stack.
 // One unreadable stack makes the whole set unavailable rather than partial.
-func (h *homePages) readDeploys(stacks []*store.Stack) ([]findings.Deploy, bool) {
+func (h *homePages) readDeploys(ctx context.Context, stacks []*store.Stack) ([]findings.Deploy, bool) {
 	var out []findings.Deploy
 	hostName := h.hostNamer()
 	for _, st := range stacks {
@@ -828,7 +828,7 @@ func (h *homePages) readDeploys(stacks []*store.Stack) ([]findings.Deploy, bool)
 		if !hosted {
 			continue
 		}
-		recs, err := h.Deploys.Requests.Store.ListSince(st.ID, st.CreatedAt)
+		recs, err := h.Deploys.SeenSince(ctx, st.ID, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}

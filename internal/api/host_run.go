@@ -45,7 +45,7 @@ func (h *API) run(r *http.Request, stack store.StackID, send automated) HostRun 
 		return run
 	}
 	if err != nil && !out.Sent {
-		run.Refused, run.Words = h.Deploys.ReasonInFull(err), h.Words(stack, hostdeploy.ShownError(ctx, err))
+		run.Refused, run.Words = h.Deploys.ReasonInFull(ctx, err), h.Words(ctx, stack, err)
 		return run
 	}
 	return h.told(ctx, out)
@@ -74,7 +74,7 @@ func (h *API) takeDown(r *http.Request, stack store.StackID, confirm string) Hos
 		return run
 	}
 	if err != nil && !out.Sent {
-		run.Refused, run.Words = h.Deploys.ReasonInFull(err), h.Words(stack, hostdeploy.ShownError(ctx, err))
+		run.Refused, run.Words = h.Deploys.ReasonInFull(ctx, err), h.Words(ctx, stack, err)
 		return run
 	}
 	if out.Record != nil {
@@ -91,7 +91,7 @@ func (h *API) refuseFor(ctx context.Context, w http.ResponseWriter, what string,
 		writeHeld(w, what, held)
 		return
 	}
-	refuse(w, what, h.Deploys.ReasonInFull(err), h.Words(stack, hostdeploy.ShownError(ctx, err)), after)
+	refuse(w, what, h.Deploys.ReasonInFull(ctx, err), h.Words(ctx, stack, err), after)
 }
 
 // apiActor is who the records say asked for something through the API.

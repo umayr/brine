@@ -56,11 +56,11 @@ func (d deployedJobs) Jobs(ctx context.Context, stack *store.Stack) ([]StackJob,
 		}
 		jobs = append(jobs, job)
 	}
-	return append(jobs, d.saves(stack, list.Saves)...), nil
+	return append(jobs, d.saves(ctx, stack, list.Saves)...), nil
 }
 
 // saves are the saves that the recipe gave a schedule at the last deploy.
-func (d deployedJobs) saves(stack *store.Stack, deployed []host.DeployedSave) []StackJob {
+func (d deployedJobs) saves(ctx context.Context, stack *store.Stack, deployed []host.DeployedSave) []StackJob {
 	var out []StackJob
 	var records []*hostdeploy.Record
 	var unread bool
@@ -70,7 +70,7 @@ func (d deployedJobs) saves(stack *store.Stack, deployed []host.DeployedSave) []
 		}
 		if out == nil {
 			var err error
-			if records, err = d.h.Deploys.Records(stack.ID); err != nil {
+			if records, err = d.h.Deploys.SeenRecords(ctx, stack.ID); err != nil {
 				slog.Warn("the saves of a stack cannot be read", "stack", stack.Name, "err", err)
 				unread = true
 			}
