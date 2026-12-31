@@ -175,6 +175,7 @@ GET /web/stacks/{host}/{name}/managed-secrets	owner	-	POST:405 PUT:405 PATCH:405
 GET /web/stacks/{host}/{name}/move	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/needed-secrets	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{host}/{name}/used-by	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/variables	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/versions/{number}	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/volumes	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405

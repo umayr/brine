@@ -39,6 +39,8 @@ type Runner struct {
 	Coordinator secretbindings.Coordinator
 
 	live turns
+	// used is what [Copy.Uses] answered last for each stack.
+	used usesCache
 }
 
 // ErrStackUnresolved refuses a recipe that cannot be matched to one stack or read.

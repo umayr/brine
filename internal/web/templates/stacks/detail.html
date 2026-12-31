@@ -55,6 +55,7 @@
     </div>
     {{if .FilesUnlisted}}{{template "ui/alert" (dict "Level" "unknown" "Subject" "Files not listed")}}{{end}}
     {{if .MoreFiles}}<p class="ui-note" id="files-more">More files not listed.</p>{{end}}
+    {{if gt (len .Files) 1}}{{template "ui/used-by" $ref}}{{end}}
     {{range .Files}}
     <pre class="pk-panel ui-code language-pkl"{{if ne . $.ActiveFile}} hidden{{end}} data-file="{{.}}"><code class="language-pkl">{{index $.FileContents .}}</code></pre>
     {{end}}

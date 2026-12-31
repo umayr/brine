@@ -152,7 +152,9 @@ var routeRoles = map[string]Role{
 	"GET /api/stacks/{host}/{name}/validate":          RoleDeployer,
 	"GET /web/stacks/{host}/{name}/download":          RoleDeployer,
 	"GET /web/stacks/{host}/{name}/jobs":              RoleDeployer,
-	"POST /web/stacks/{host}/{name}/validate/saved":   RoleDeployer,
+	// Who uses each file the Compose tab shows.
+	"GET /web/stacks/{host}/{name}/used-by":         RoleDeployer,
+	"POST /web/stacks/{host}/{name}/validate/saved": RoleDeployer,
 
 	// Running what is already written. Some of their fields are the owner's:
 	// see OwnerAct.
