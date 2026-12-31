@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hosts"
 )
 
 // accountPages are the people, tokens and agents that may use Brine, and what
@@ -151,8 +152,9 @@ func (h *accountPages) createLimitedToken(r *http.Request, name string, life tim
 
 // boundStacks are the stacks at those "host/name" as they are now.
 func (h *accountPages) boundStacks(refs []string) (out []auth.BoundStack, ok bool) {
+	find := hosts.Finder(h.Stacks, h)
 	for _, at := range refs {
-		st, err := h.findAt(at)
+		st, err := find(at)
 		if err != nil {
 			return nil, false
 		}

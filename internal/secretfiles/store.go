@@ -306,6 +306,22 @@ func (s *Store) change(stack store.StackID, name string, expected int64, actor s
 	return previous, entry.Revision, s.save(d)
 }
 
+// Forget drops the bindings of a stack that was deleted, by its ID. What was
+// written to targets stays on record, so that it can still be removed.
+func (s *Store) Forget(stack store.StackID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return err
+	}
+	if _, ok := d.Stacks[stack]; !ok {
+		return nil
+	}
+	delete(d.Stacks, stack)
+	return s.save(d)
+}
+
 // Stacks lists the stacks that currently have bindings.
 func (s *Store) Stacks() ([]store.StackID, error) {
 	s.mu.Lock()
