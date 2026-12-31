@@ -211,3 +211,77 @@ for (const [theme, width] of [['dark', 1280], ['light', 390]]) {
     expect(errors).toEqual([]);
   });
 }
+
+// The fixture's host starts nothing, so a run that waits is played: the tab is
+// given what reads it again until the run ended.
+test('a backup is followed while the tab is shown', async ({ page }) => {
+  let waiting = true, reads = 0;
+  await page.route(/\/web\/stacks\/.*\/backups$/, async route => {
+    reads++;
+    const response = await route.fetch();
+    let body = await response.text();
+    const url = new URL(route.request().url()).pathname;
+    if (waiting) {
+      body = body.replace('data-backup-last>', `data-backup-last><span class="sr-only" data-backup-following hx-get="${url}" hx-trigger="every 3s" hx-target="closest [data-backup-last]" hx-select="[data-backup-last]" hx-swap="outerHTML" data-poll-seen></span>`);
+    }
+    await route.fulfill({ response, body });
+  });
+  await page.clock.install();
+  await page.goto(root + `${stackPath('lantern')}?tab=backups`);
+  const panel = page.locator('[data-stack-backups]');
+  const following = panel.locator('[data-backup-following]');
+  await expect(following).toHaveCount(1);
+  await page.clock.runFor(3500);
+  await expect.poll(() => reads).toBe(2);
+  await page.locator('#tab-Overview').click();
+  await page.clock.runFor(10000);
+  expect(reads).toBe(2);
+  waiting = false;
+  await page.locator('#tab-Backups').click();
+  await page.clock.runFor(3500);
+  await expect(following).toHaveCount(0);
+  await expect(panel.locator('[data-backup-last]')).toHaveCount(1);
+  await expect(panel.locator('[data-backup-job-state], #backup-chosen')).toHaveCount(1);
+  expect(reads).toBe(3);
+});
+
+test('switches of their own forms stand as close as the rows of one form', async ({ page }) => {
+  const pitch = async (path, rows) => {
+    await page.goto(root + path);
+    const tops = await page.locator(rows).evaluateAll(all => all.map(box => box.getBoundingClientRect().top));
+    return Math.round(tops[1] - tops[0]);
+  };
+  const agents = await pitch('/settings/agents', 'input.ui-switch[name="tool"]');
+  expect(await pitch('/settings/alerts', '#needs-attention input.ui-switch')).toBe(agents);
+});
+
+test('at 320 px the tabs of a stack scroll in one line, with the chosen one in view', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(root + `${stackPath('orchard')}?tab=jobs`);
+  const list = page.getByRole('tablist', { name: 'Stack sections' });
+  await expect(page.locator('#tab-Jobs')).toHaveAttribute('aria-selected', 'true');
+  const tops = await list.locator('[role="tab"]:visible').evaluateAll(all => all.map(tab => tab.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+  const inView = id => list.evaluate((box, id) => {
+    const outer = box.getBoundingClientRect(), own = document.getElementById(id).getBoundingClientRect();
+    return own.left >= outer.left - 1 && own.right <= outer.right + 1;
+  }, id);
+  await expect.poll(() => inView('tab-Jobs')).toBe(true);
+  await page.locator('#tab-Jobs').press('Home');
+  await expect.poll(() => inView('tab-Overview')).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('the heading Hidden stands clear of the queue above it', async ({ page }) => {
+  await page.goto(root + '/attention');
+  const row = page.locator('#attention-queue [data-stacks]');
+  await row.locator('[aria-expanded]').first().click();
+  await row.locator('li [data-hide]').first().click();
+  await page.locator('[data-hide-for="keep"]:visible').click();
+  const heading = page.locator('#hidden-heading');
+  await expect(heading).toBeVisible();
+  const gap = await heading.evaluate(h => h.getBoundingClientRect().top - document.querySelector('[aria-label="Needs attention"]').getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(32);
+  await page.locator('.hidden-list [data-show]').click();
+  await expect(heading).toHaveCount(0);
+});

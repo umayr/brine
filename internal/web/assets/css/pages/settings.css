@@ -67,6 +67,10 @@
 /* A switch asks for the password only once it is turned the way that weakens protection, and the backup's schedule once
    it is opened. */
 .set-switch { margin-bottom: var(--space-4); }
+/* One switch under another stands as rows of one form do: without the room of a
+   Save that does not show. */
+.set-switch:has(+ .set-switch) { margin-bottom: 0; }
+.set-switch:has(+ .set-switch) > .ui-save:has(> button[hidden]:only-child) { display: none; }
 .set-weaken { display: none; }
 .set-switch[data-weakens="on"]:has(input[name="on"]:checked:not([checked])) .set-weaken,
 .set-switch[data-weakens="off"]:has(input[name="on"][checked]:not(:checked)) .set-weaken,

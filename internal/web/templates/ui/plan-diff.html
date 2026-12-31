@@ -22,7 +22,7 @@
         {{- range .Fields}}<div class="ui-diff-field"><span class="ui-diff-label">{{.Name}}</span>
           <div class="ui-diff-lines">
             {{- if .Redacted}}<div class="ui-diff-note">Value hidden by the host; it changes.</div>{{end}}
-            {{- if not .Same}}{{template "plan-diff-lines" .}}{{end}}
+            {{- if not .Same}}{{if or .BeforeExact .AfterExact}}{{template "plan-diff-sizes" .}}{{else}}{{template "plan-diff-lines" .}}{{end}}{{end}}
             {{- with .Default}}<span class="ui-cell-sub" data-host-default>host default: {{.}}</span>{{end}}
             {{- if .IDs}}{{$ids := partID $d.ID $of .Name}}{{template "ui/opens" (dict "ID" $ids "Text" "ID")}}<div class="ui-diff-ids" id="{{$ids}}" hidden>{{range .IDs}}<div>{{.}}</div>{{end}}</div>{{end}}
           </div></div>{{end}}
@@ -62,3 +62,7 @@
 {{define "plan-diff-lines"}}
             {{- if .Before}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">−</span><span class="ui-diff-v ui-diff-del"><span class="sr-only">removed: </span>{{.Before}}</span></div>{{end}}
             {{- if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{.After}}</span></div>{{end}}{{end}}
+{{define "plan-diff-sizes"}}
+            {{- if .Before}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">−</span><span class="ui-diff-v ui-diff-del"><span class="sr-only">removed: </span>{{template "plan-diff-size" (dict "Words" .Before "Exact" .BeforeExact)}}</span></div>{{end}}
+            {{- if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{template "plan-diff-size" (dict "Words" .After "Exact" .AfterExact)}}</span></div>{{end}}{{end}}
+{{define "plan-diff-size"}}{{if .Exact}}<span class="relative-time"><span data-exact tabindex="0" title="{{.Exact}}">{{.Words}}</span><span class="exact-time" hidden>{{.Exact}}</span></span>{{else}}{{.Words}}{{end}}{{end}}

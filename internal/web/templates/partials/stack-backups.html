@@ -1,11 +1,12 @@
 {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
 {{with .Notice}}{{template "ui/okline" .}}{{end}}
-<section class="stack-part" aria-labelledby="backup-last-title">
+<section class="stack-part" aria-labelledby="backup-last-title" data-backup-last>
+  {{if .Following}}<span class="sr-only" data-backup-following hx-get="/web/stacks/{{.Ref}}/backups" hx-trigger="every 3s" hx-target="closest [data-backup-last]" hx-select="[data-backup-last]" hx-swap="outerHTML" data-poll-seen></span>{{end}}
   <div class="stack-section-head">
     <h2 id="backup-last-title" class="ui-section-title">Last backup</h2>
     <div class="ui-actions">
-      <button type="button" class="ui-live" hx-get="/web/stacks/{{.Ref}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Refresh</span></button>
-      {{if and .CanRun .Lines}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Ref}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Backup</button>{{end}}
+      <button type="button" class="ui-live" id="backup-refresh" hx-get="/web/stacks/{{.Ref}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Refresh</span></button>
+      {{if and .CanRun .Lines}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now id="backup-now" hx-post="/web/stacks/{{.Ref}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Backup</button>{{end}}
     </div>
   </div>
   {{if .Single}}{{with index .Lines 0}}

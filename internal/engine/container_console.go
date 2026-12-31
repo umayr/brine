@@ -42,7 +42,7 @@ const (
 	ErrConsoleHostNamespace ConsoleRefusal = "No console: the container shares a host namespace (network, PID, IPC, UTS or user)."
 	ErrConsoleEngineSocket  ConsoleRefusal = "No console: the container mounts the engine socket."
 	ErrConsoleNoShell       ConsoleRefusal = "No console: the image has neither /bin/bash nor /bin/sh."
-	ErrConsoleBusy          ConsoleRefusal = "A console is already open on this host."
+	ErrConsoleBusy          ConsoleRefusal = "A console is already open. Only one can be open at a time, for all hosts."
 )
 
 // ConsoleRefusalOf is the refusal with this text. Any other text, such as an

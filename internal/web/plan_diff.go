@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,9 @@ type hostField struct {
 	// plan does not change, of which only that is shown.
 	Default string
 	Same    bool
+	// BeforeExact and AfterExact are what the host reported, where Before and
+	// After say a size as people write it.
+	BeforeExact, AfterExact string
 }
 
 type hostChange struct {
@@ -138,6 +142,10 @@ func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan
 			if f.GetName() == "image_id" || f.GetName() == "image" {
 				field.nameImages(rec, func(id string) string { return refOf(ch.Service, id) })
 			}
+			if f.GetName() == "memLimit" || f.GetName() == "memReservation" {
+				field.Before, field.BeforeExact = sizeWords(field.Before)
+				field.After, field.AfterExact = sizeWords(field.After)
+			}
 			ch.Fields = append(ch.Fields, field)
 		}
 		ch.addDefaults(c)
@@ -222,4 +230,21 @@ func (c *hostChange) oneImage() {
 		c.Fields[image].IDs = c.Fields[id].IDs
 		c.Fields = slices.Delete(c.Fields, id, id+1)
 	}
+}
+
+// sizeWords says a number of bytes in the largest unit that holds it with at
+// most two decimals, so that it is never rounded, and gives the number itself as
+// the exact value. What is no such number stays as reported.
+func sizeWords(reported string) (words, exact string) {
+	n, err := strconv.ParseInt(reported, 10, 64)
+	if err != nil || n < 1<<10 {
+		return reported, ""
+	}
+	for i, unit := range []string{"GiB", "MiB", "KiB"} {
+		size := int64(1) << (30 - 10*i)
+		if n >= size && n%size*100%size == 0 {
+			return strconv.FormatFloat(float64(n)/float64(size), 'f', -1, 64) + " " + unit, reported + " bytes"
+		}
+	}
+	return reported + " bytes", ""
 }

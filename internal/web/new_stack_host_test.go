@@ -44,3 +44,15 @@ func TestANewStackIsMadeOnTheHostNamed(t *testing.T) {
 		t.Fatal(there, err)
 	}
 }
+
+// Brine's own host is offered by the name it has now.
+func TestNewStackNamesBrinesOwnHost(t *testing.T) {
+	t.Parallel()
+	r := newDeployRig(t)
+	if w := r.post("/hosts/local/name", url.Values{"name": {"attic"}}); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code, w.Body)
+	}
+	page := r.page("/stacks/new")
+	hasAll(t, "new stack", page, `<option value="">attic</option>`)
+	lacks(t, page, "This machine</option>")
+}

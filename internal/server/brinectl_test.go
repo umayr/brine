@@ -97,7 +97,8 @@ func newBrinectlRig(t *testing.T) *brinectlRig {
 
 // person is someone with a home of their own, logged in with token.
 type person struct {
-	rig  *brinectlRig
+	t    *testing.T
+	url  string
 	home string
 	// dir is where the commands are run, and typed what the person types.
 	dir, typed string
@@ -106,22 +107,34 @@ type person struct {
 
 func (rig *brinectlRig) login(token string) (*person, string) {
 	rig.t.Helper()
-	p := &person{rig: rig, home: rig.t.TempDir(), dir: rig.t.TempDir(), typed: rig.url + "\n" + token + "\n"}
+	return loggedIn(rig.t, rig.url, token)
+}
+
+func loggedIn(t *testing.T, url, token string) (*person, string) {
+	t.Helper()
+	p := &person{t: t, url: url, home: t.TempDir(), dir: t.TempDir(), typed: url + "\n" + token + "\n"}
 	out := p.run(0, "login")
 	if strings.Contains(out, token) {
-		rig.t.Fatal("login printed the token")
+		t.Fatal("login printed the token")
 	}
 	p.typed = ""
 	return p, out
 }
 
+// environ is what the person's git sees: their own settings and no others.
+func (p *person) environ() []string {
+	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + p.home, "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1"}
+}
+
 func (p *person) run(want int, args ...string) string {
-	t := p.rig.t
+	t := p.t
 	t.Helper()
+	self, err := os.Executable() // see TestMain
+	testutil.OK(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	var out bytes.Buffer
-	code := cli.Run(ctx, args, cli.Env{Getenv: func(string) string { return "" }, Home: p.home, Version: "test", Dir: p.dir,
+	code := cli.Run(ctx, args, cli.Env{Getenv: func(string) string { return "" }, Home: p.home, Version: "test", Dir: p.dir, Self: self, Environ: p.environ(),
 		In: strings.NewReader(p.typed), Terminal: p.terminal, Out: &out, Err: &out})
 	t.Logf("$ brinectl %s\n%s[exit %d]", strings.Join(args, " "), &out, code)
 	if code != want {

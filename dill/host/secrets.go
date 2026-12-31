@@ -121,7 +121,7 @@ func secretGrants(cfg *config.DillConfig) ([]SecretGrant, error) {
 	grants := []SecretGrant{}
 	for _, need := range secretfiles.Requirements(cfg) {
 		if need.Conflict {
-			return nil, &Error{Reason: ReasonInvalidConfig, Detail: "secret " + need.Name + " is granted with different ownership or mode",
+			return nil, &Error{Reason: ReasonInvalidConfig, Detail: need.ConflictText,
 				Secrets: []SecretState{{SecretGrant: SecretGrant{Name: need.Name}, Status: SecretConflictingGrants}}}
 		}
 		grants = append(grants, SecretGrant{Name: need.Name, UID: need.Grant.UID, GID: need.Grant.GID, Mode: uint32(need.Grant.Mode)})

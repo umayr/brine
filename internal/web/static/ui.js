@@ -235,11 +235,11 @@ if (globalThis.htmx) globalThis.htmx.config.defaultSettleDelay = 0;
     });
   }
 
-  // data-poll-seen is not read again while the page is hidden or a part of it
-  // is open.
+  // data-poll-seen is not read again while the page or what holds it is hidden,
+  // or a part of it is open.
   document.addEventListener('htmx:beforeRequest', event => {
     const polls = event.detail.elt;
-    if (polls.hasAttribute('data-poll-seen') && (document.hidden || polls.querySelector('details[open]'))) event.preventDefault();
+    if (polls.hasAttribute('data-poll-seen') && (document.hidden || polls.closest('[hidden]') || polls.querySelector('details[open]'))) event.preventDefault();
   });
 
   // A new schedule starts with the browser's time zone. An input that asks for it
