@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/fleet"
+	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
@@ -49,15 +50,49 @@ jobs {
 }
 `
 
+// realPkl is the Pkl to evaluate with; a test that needs one is skipped without.
+func realPkl(t *testing.T) string {
+	t.Helper()
+	if pkl := os.Getenv("DILL_PKL_PATH"); pkl != "" {
+		return pkl
+	}
+	pkl, err := exec.LookPath("pkl")
+	if err != nil {
+		t.Skip("Pkl unavailable")
+	}
+	return pkl
+}
+
+// askUsedBy is the answer for a stack.
+func askUsedBy(t *testing.T, h *Handler, stack *store.Stack) string {
+	t.Helper()
+	at, name, _ := strings.Cut(h.at(stack), "/")
+	route := chi.NewRouteContext()
+	route.URLParams.Add("host", at)
+	route.URLParams.Add("name", name)
+	r := httptest.NewRequest("GET", "/", nil)
+	w := httptest.NewRecorder()
+	h.stacks.stackUsedBy(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	return w.Body.String()
+}
+
+// usedLine is what the answer says above file, or "".
+func usedLine(body, file string) string {
+	_, rest, found := strings.Cut(body, `data-used-file="`+file+`"`)
+	if !found {
+		return ""
+	}
+	rest, _, _ = strings.Cut(rest, "</p>")
+	_, rest, _ = strings.Cut(rest, ">")
+	return rest
+}
+
 func TestStackUsedBy(t *testing.T) {
 	t.Parallel()
-	pkl := os.Getenv("DILL_PKL_PATH")
-	if pkl == "" {
-		var err error
-		if pkl, err = exec.LookPath("pkl"); err != nil {
-			t.Skip("Pkl unavailable")
-		}
-	}
+	pkl := realPkl(t)
 	// Pkl, keeping count of what it was asked to do.
 	bin := filepath.Join(t.TempDir(), "pkl")
 	testutil.OK(t, os.WriteFile(bin, []byte("#!/bin/sh\necho \"$1\" >> \"$0.ran\"\nexec '"+pkl+"' \"$@\"\n"), 0o700))
@@ -98,28 +133,8 @@ func TestStackUsedBy(t *testing.T) {
 	stack, err := st.Get("monitoring")
 	testutil.OK(t, err)
 
-	ask := func() string {
-		t.Helper()
-		route := chi.NewRouteContext()
-		route.URLParams.Add("host", "local")
-		route.URLParams.Add("name", "monitoring")
-		r := httptest.NewRequest("GET", "/", nil)
-		w := httptest.NewRecorder()
-		h.stacks.stackUsedBy(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route)))
-		if w.Code != http.StatusOK {
-			t.Fatalf("%d %s", w.Code, w.Body)
-		}
-		return w.Body.String()
-	}
-	line := func(body, file string) string {
-		_, rest, found := strings.Cut(body, `data-used-file="`+file+`"`)
-		if !found {
-			return ""
-		}
-		rest, _, _ = strings.Cut(rest, "</p>")
-		_, rest, _ = strings.Cut(rest, ">")
-		return rest
-	}
+	ask := func() string { t.Helper(); return askUsedBy(t, h, stack) }
+	line := usedLine
 	link := func(href, name string) string { return `<a href="` + href + `">` + name + `</a>` }
 	plain := func(name string) string { return `<b>` + name + `</b>` }
 	of := "/containers/" + hosttest.ContainerID("monitoring-prometheus")
@@ -181,6 +196,73 @@ func TestStackUsedBy(t *testing.T) {
 	before = runs()
 	if got := ask(); strings.Contains(got, "data-used-file") || runs() != before {
 		t.Errorf("a broken recipe, again: %q", got)
+	}
+}
+
+// A Git stack's plain files have their lines too, at the top and in a folder,
+// and an entrypoint that is a link has none: its binds are named from the folder
+// it leads to.
+func TestStackUsedByOfAGitStack(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	pkl := realPkl(t)
+	origin, bare := t.TempDir(), filepath.Join(t.TempDir(), "nas.git")
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = origin
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	recipe := `amends "dill:schema"
+name = "monitoring"
+services {
+  ["prometheus"] {
+    image = "busybox"
+    mounts {
+      ["/etc/prometheus.yml"] { bind = "./prometheus.yml" }
+      ["/etc/disk.yml"] { bind = "./rules/disk.yml" }
+    }
+  }
+}
+`
+	for name, content := range map[string]string{
+		"apps/monitoring/compose.pkl":      recipe,
+		"apps/monitoring/main/compose.pkl": recipe,
+		"apps/monitoring/prometheus.yml":   "global: {}\n",
+		"apps/monitoring/rules/disk.yml":   "groups: []\n",
+	} {
+		file := filepath.Join(origin, name)
+		testutil.OK(t, os.MkdirAll(filepath.Dir(file), 0o700))
+		testutil.OK(t, os.WriteFile(file, []byte(content), 0o600))
+	}
+	run("init", "-q", "-b", "main")
+	run("add", "-A")
+	run("commit", "-qm", "first")
+	run("clone", "-q", "--bare", origin, bare)
+
+	st := testutil.Stacks(t, t.TempDir())
+	repos := gitpkg.New()
+	made, err := gitpkg.CreateStack(t.Context(), st, repos, "", "monitoring", &store.GitSource{URL: "file://" + bare, Branch: "main", Folder: "apps/monitoring"}, "compose.pkl")
+	testutil.OK(t, err)
+	runner := dill.New()
+	runner.ResolveStack = func(string) (store.StackID, string, error) { return made.ID, made.Name, nil }
+	runner.InProcess = &host.ValidateOptions{PklPath: pkl}
+	h := newHandler(t, Deps{Stacks: st, Git: repos, Agent: agent.NewLocalAgent(hosttest.NewEngine("here"), runner)})
+
+	body := askUsedBy(t, h, made)
+	for _, file := range []string{"prometheus.yml", "rules/disk.yml"} {
+		if got := usedLine(body, file); got != "Used by <b>prometheus</b>" {
+			t.Errorf("%s: %q in %q", file, got, body)
+		}
+	}
+
+	entrypoint := made.PklPath
+	testutil.OK(t, os.Remove(entrypoint))
+	testutil.OK(t, os.Symlink("main/compose.pkl", entrypoint))
+	if got := askUsedBy(t, h, made); strings.Contains(got, "data-used-file") {
+		t.Errorf("a linked entrypoint: %q", got)
 	}
 }
 

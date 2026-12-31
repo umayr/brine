@@ -1,11 +1,12 @@
 package web
 
 import (
-	"context"
+	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
-	"path"
+	"os"
 	"slices"
 	"sync"
 
@@ -35,8 +36,9 @@ func (h *stackPages) stackUsedBy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	lines, err := h.fileUses(r.Context(), id)
-	if err != nil {
+	lines, err := h.fileUses(r, id)
+	// A failure that was logged when the recipe was evaluated is not again.
+	if err != nil && !errors.Is(err, dill.ErrStillUnevaluated) {
 		// The error may name what the recipe holds, so it is not repeated.
 		log.Printf("stack %s: who uses its files is not known", h.Stacks.Label(id))
 	}
@@ -45,7 +47,8 @@ func (h *stackPages) stackUsedBy(w http.ResponseWriter, r *http.Request) {
 
 // fileUses reads the stack's files under its lock and evaluates a private copy
 // of them once the lock is released.
-func (h *stackPages) fileUses(ctx context.Context, id store.StackID) ([]fileUsed, error) {
+func (h *stackPages) fileUses(r *http.Request, id store.StackID) ([]fileUsed, error) {
+	ctx := r.Context()
 	unlock, err := h.holdStack(ctx, id, (*dill.Runner).ReadStackContext)
 	if err != nil {
 		return nil, err
@@ -56,7 +59,12 @@ func (h *stackPages) fileUses(ctx context.Context, id store.StackID) ([]fileUsed
 	if err != nil {
 		return nil, err
 	}
-	files, err := h.Stacks.Files(id)
+	// Dill names binds from the folder a linked entrypoint leads to, which is
+	// not the one these files are listed in.
+	if info, err := os.Lstat(stack.PklPath); err != nil || info.Mode()&fs.ModeSymlink != 0 {
+		return nil, err
+	}
+	listed, _, err := h.pageFiles(r, stack)
 	if err != nil {
 		return nil, err
 	}
@@ -70,20 +78,17 @@ func (h *stackPages) fileUses(ctx context.Context, id store.StackID) ([]fileUsed
 	if err != nil {
 		return nil, err
 	}
-	return usedFiles(stack, files, uses, h.serviceLinks(h.at(stack), stack)), nil
+	return usedFiles(stack, listed.Names, uses, h.serviceLinks(h.at(stack), stack)), nil
 }
 
 // usedFiles are the files that something is known to use, each with who does:
 // services, then jobs, then the recipe that imports it.
 func usedFiles(stack *store.Stack, files []string, uses dill.Uses, links map[string]string) []fileUsed {
 	entrypoint := stack.EffectiveEntrypoint()
-	// The recipe's names are relative to the entrypoint's folder.
-	folder := path.Dir(entrypoint)
 	var out []fileUsed
 	for _, file := range files {
 		var services, jobs []string
 		for _, b := range uses.Binds {
-			b.Path = path.Join(folder, b.Path)
 			if b.Covers(file) {
 				services, jobs = append(services, b.Services...), append(jobs, b.Jobs...)
 			}
@@ -97,7 +102,7 @@ func usedFiles(stack *store.Stack, files []string, uses dill.Uses, links map[str
 		for _, name := range slices.Compact(jobs) {
 			by = append(by, fileUser{Name: "job " + name})
 		}
-		if file != entrypoint && slices.ContainsFunc(uses.Imports, func(at string) bool { return path.Join(folder, at) == file }) {
+		if file != entrypoint && slices.Contains(uses.Imports, file) {
 			by = append(by, fileUser{Name: entrypoint})
 		}
 		if len(by) > 0 {

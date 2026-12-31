@@ -29,17 +29,69 @@ type Uses struct {
 	Imports []string
 }
 
+// ErrStillUnevaluated answers for a recipe that did not evaluate before, with
+// everything that was evaluated the same since.
+var ErrStillUnevaluated = errors.New("the recipe still does not evaluate")
+
 // usesCache keeps the last answer for each stack, with the digest of everything
 // that was evaluated for it, so that the same is not evaluated again.
 type usesCache struct {
 	mu sync.Mutex
 	by map[store.StackID]cachedUses
+	// one is taken by whoever evaluates: opening tabs starts one Pkl at a time.
+	one chan struct{}
 }
 
 type cachedUses struct {
 	digest [sha256.Size]byte
 	uses   Uses
-	err    error
+	failed bool
+}
+
+// kept is the answer for the stack, if it is of digest.
+func (u *usesCache) kept(id store.StackID, digest [sha256.Size]byte) (Uses, error, bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	last, ok := u.by[id]
+	switch {
+	case !ok || last.digest != digest:
+		return Uses{}, nil, false
+	case last.failed:
+		return Uses{}, ErrStillUnevaluated, true
+	}
+	return last.uses, nil, true
+}
+
+func (u *usesCache) keep(id store.StackID, answer cachedUses) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.by == nil {
+		u.by = map[store.StackID]cachedUses{}
+	}
+	u.by[id] = answer
+}
+
+// turn waits until no one else evaluates, or ctx ends. done gives the turn up.
+func (u *usesCache) turn(ctx context.Context) (done func(), err error) {
+	u.mu.Lock()
+	if u.one == nil {
+		u.one = make(chan struct{}, 1)
+	}
+	one := u.one
+	u.mu.Unlock()
+	select {
+	case one <- struct{}{}:
+		return func() { <-one }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// ForgetUses drops what [Copy.Uses] keeps of a stack that was deleted.
+func (r *Runner) ForgetUses(id store.StackID) {
+	r.used.mu.Lock()
+	defer r.used.mu.Unlock()
+	delete(r.used.by, id)
 }
 
 // Uses evaluates the copied recipe and says who uses its files. An error means
@@ -54,11 +106,17 @@ func (c *Copy) Uses(ctx context.Context) (Uses, error) {
 		return Uses{}, errors.New("the copied files cannot be read")
 	}
 	cache := &c.runner.used
-	cache.mu.Lock()
-	last, ok := cache.by[c.id]
-	cache.mu.Unlock()
-	if ok && last.digest == digest {
-		return last.uses, last.err
+	if uses, err, ok := cache.kept(c.id, digest); ok {
+		return uses, err
+	}
+	done, err := cache.turn(ctx)
+	if err != nil {
+		return Uses{}, err
+	}
+	defer done()
+	// Whoever had the turn may have asked for the same.
+	if uses, err, ok := cache.kept(c.id, digest); ok {
+		return uses, err
 	}
 	options := *c.runner.InProcess
 	options.Stack, options.MemoryLimit = c.stack, c.memory
@@ -77,17 +135,15 @@ func (c *Copy) Uses(ctx context.Context) (Uses, error) {
 		}
 	case result.Reason == host.ReasonEvaluationFailed || result.Reason == host.ReasonInvalidConfig:
 		// The same files fail the same way.
-		answered.err = errors.New("the recipe does not evaluate")
+		answered.failed = true
 	default:
 		return Uses{}, errors.New("the recipe cannot be evaluated now")
 	}
-	cache.mu.Lock()
-	defer cache.mu.Unlock()
-	if cache.by == nil {
-		cache.by = map[store.StackID]cachedUses{}
+	cache.keep(c.id, answered)
+	if answered.failed {
+		return Uses{}, errors.New("the recipe does not evaluate")
 	}
-	cache.by[c.id] = answered
-	return answered.uses, answered.err
+	return answered.uses, nil
 }
 
 // hasModules is whether the copy holds a module besides the recipe.
