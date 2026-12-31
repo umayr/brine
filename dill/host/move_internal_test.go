@@ -22,9 +22,11 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/datareader"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
+	"github.com/umayr/brine/dill/internal/takeover"
 )
 
 // moveEngine is an engine whose volumes hold one archive each.
@@ -72,6 +74,9 @@ func (e *moveEngine) ListStackVolumes(_ context.Context, stack string) (names []
 		}
 	}
 	return names, nil
+}
+func (e *moveEngine) ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error) {
+	return &orchestrator.ContainerStatus{State: "exited"}, nil
 }
 func (e *moveEngine) InspectConfig(_ context.Context, name string) (*orchestrator.LiveConfig, error) {
 	if live := e.live[name]; live != nil {
@@ -367,6 +372,47 @@ func TestMoveDamagedCopyIsDeleted(t *testing.T) {
 	none("changed")
 	_, err = target.FinishMove(t.Context(), "app", testMove)
 	wantReason(t, "finish", err, ReasonMoveState)
+}
+
+// What a take-over kept on the old host is not listed for a stack that may be
+// another of the same name, and goes off the record when the mark is ended for
+// one. A cancel of the moved stack's own move brings the list back.
+func TestKeptContainersOfAMovedStack(t *testing.T) {
+	t.Parallel()
+	for name, another := range map[string]bool{"the same stack": false, "another stack": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newMoveHost(t, "old")
+			engineID := engineIDOf(t, h)
+			kept := orchestrator.TakenName("web")
+			h.engine.live = map[string]*orchestrator.LiveConfig{kept: {ID: "old-web"}}
+			if err := takeover.Write(h.stateDir, takeover.Record{Version: 1, Engine: engineID, Stack: "app",
+				Kept: []dag.Taken{{ID: "old-web", Name: "web", Service: "web"}}}); err != nil {
+				t.Fatal(err)
+			}
+			list := func(want int) {
+				t.Helper()
+				got, err := h.KeptContainers(t.Context(), "app")
+				if err != nil || len(got) != want {
+					t.Fatalf("kept %v %s, want %d", got, reasonText(err), want)
+				}
+			}
+			list(1)
+			h.mark(t, MoveSource)
+			list(0)
+			if removed, err := h.RemoveKept(t.Context(), "app", []string{"old-web"}); err != nil || len(removed) != 0 {
+				t.Fatalf("removed %v of a moved stack: %s", removed, reasonText(err))
+			}
+			cancel, want := h.CancelMove, 1
+			if another {
+				cancel, want = h.CancelMoveForAnother, 0
+			}
+			if _, err := cancel(t.Context(), "app", testMove); err != nil {
+				t.Fatal(reasonText(err))
+			}
+			list(want)
+		})
+	}
 }
 
 // A volume that the move did not make is neither written nor deleted.

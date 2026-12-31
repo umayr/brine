@@ -54,18 +54,23 @@ func (h *Host) jobBusy(ctx context.Context, engine orchestrator.Engine, engineID
 	return nil
 }
 
-// recordedJobs tells core what the records say of the stack's jobs: which
+func (h *Host) recordedJobs(ctx context.Context, engineID func() string, stack string) context.Context {
+	return RecordedJobs(ctx, stack, engineID, h.state.ReadJobs)
+}
+
+// RecordedJobs tells core what the records say of the stack's jobs: which
 // containers made for a run were never started and never will be, those of a run
 // that no records name or that ended, and which jobs have a run that has not
 // ended. Records that cannot be read say nothing of the first, so that the
-// container stays in the way, and refuse the second.
-func (h *Host) recordedJobs(ctx context.Context, engineID func() string, stack string) context.Context {
+// container stays in the way, and refuse the second. read gives the records as
+// the state folder holds them. While engineID is empty nothing is read.
+func RecordedJobs(ctx context.Context, stack string, engineID func() string, read func(engineID, stack string) ([]byte, error)) context.Context {
 	ctx = core.WithUnstartedRuns(ctx, func(job, run string) bool {
 		id := engineID()
 		if id == "" {
 			return false
 		}
-		file, err := h.readJobs(id, stack)
+		file, err := readJobFile(read, id, stack)
 		if err != nil {
 			return false
 		}
@@ -77,9 +82,9 @@ func (h *Host) recordedJobs(ctx context.Context, engineID func() string, stack s
 		if id == "" {
 			return false, nil
 		}
-		file, err := h.readJobs(id, stack)
+		file, err := readJobFile(read, id, stack)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("the records of the stack's jobs cannot be read: %w", err)
 		}
 		notes := file.Jobs[job]
 		return notes != nil && notes.current() != nil, nil

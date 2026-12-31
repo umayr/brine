@@ -62,7 +62,7 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	if _, err := giveHostDefaults(ctx, o, engine, cfg); err != nil {
 		return err
 	}
-	return core.RunJob(ctx, engine, stack, cfg, name, *retry)
+	return core.RunJob(held.recordedJobs(ctx, stack), engine, stack, cfg, name, *retry)
 }
 
 // noteSchedules says, once, that this command saves nothing and runs no job at

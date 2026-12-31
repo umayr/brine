@@ -226,14 +226,18 @@ func TestDataChecks(t *testing.T) {
 		{Name: "backup", For: "db", Folder: "/srv/old"},
 		{Name: "systemd-db", Unit: "db.service", For: "db", Volume: "old_data", Running: true},
 		{Name: "old-web-1", For: "web", Volume: "old_data", Running: true},
+		{For: "db", Volume: "shop_data", Unread: "shop_data"},
+		{Name: "films-1", For: "db", Folder: "/srv/media", Unread: "films", Running: true},
 	})
-	if len(got) != 3 {
+	if len(got) != 5 {
 		t.Fatalf("checks = %#v", got)
 	}
 	for i, want := range []struct{ name, detail, remedy string }{
 		{"old_data", "of Compose project old, service db, is running", "unless both are meant to share it"},
 		{"/srv/old", "restart policy always", "change its restart policy"},
 		{"old_data", "of systemd unit db.service is running", "stop that unit"},
+		{"shop_data", "volume shop_data cannot be read, so whether a container", "volume's driver"},
+		{"/srv/media", "films-1 writes volume films, which cannot be read, so whether that is folder /srv/media is not known", "volume's driver"},
 	} {
 		c := got[i]
 		if c.ID != CheckData || c.Status != CheckUnknown || c.Resource.Name != want.name ||
