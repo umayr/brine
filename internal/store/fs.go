@@ -454,6 +454,9 @@ func (s *FSStore) files(id StackID, strict, keepLinks bool, notes, missing *[]st
 			}
 			// A Git stack's may be gone with what was pulled.
 			if strict && !(stack.Git != nil && errors.Is(err, unix.ENOENT)) {
+				if errors.Is(err, unix.ENOENT) {
+					return nil, fmt.Errorf("%s is recorded as a file of this stack but is missing", kept)
+				}
 				return nil, fmt.Errorf("%s is recorded as a file of this stack but cannot be read", kept)
 			}
 			continue
