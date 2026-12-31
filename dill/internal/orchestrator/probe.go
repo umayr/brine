@@ -86,6 +86,14 @@ func (e *ProbeError) Error() string {
 	if e.Field == "ulimits" && strings.Contains(msg, "not permitted") {
 		reason = " (the host does not let it raise them so far)"
 	}
+	// Without all of root's rights an engine binds the host's device in place of
+	// making one, and looks for that at the container's path.
+	if strings.HasSuffix(e.Field, "].containerPath") && reason != "" {
+		reason = " (inside an LXC a device keeps the path it has on the host)"
+	}
+	if e.Field == "sysctls" && strings.Contains(msg, "read-only") {
+		reason = " (the host does not let it set them)"
+	}
 	kind := "service"
 	if e.Job {
 		kind = "job"
@@ -118,6 +126,9 @@ func rejectedField(svc *config.Service, volumes []config.VolumeMount, err error)
 		if has(d.HostPath) {
 			return fmt.Sprintf("devices[%d].hostPath", i)
 		}
+		if has(d.ContainerPath) {
+			return fmt.Sprintf("devices[%d].containerPath", i)
+		}
 	}
 	for _, v := range volumes {
 		if has(v.Target) {
@@ -125,7 +136,7 @@ func rejectedField(svc *config.Service, volumes []config.VolumeMount, err error)
 		}
 	}
 	for _, f := range []struct{ word, field string }{
-		{"propagation", "mounts"}, {"mount", "mounts"}, {"volume", "mounts"}, {"device", "devices"},
+		{"/proc/sys/", "sysctls"}, {"propagation", "mounts"}, {"mount", "mounts"}, {"volume", "mounts"}, {"device", "devices"},
 		{"sysctl", "sysctls"}, {"ulimit", "ulimits"}, {"rlimit", "ulimits"}, {"memory", "memLimit or memReservation"},
 		{"cpu", "cpu limits"}, {"capability", "capAdd or capDrop"}, {"logging", "logging"}, {"log driver", "logging"},
 		{"image", "image"},
@@ -159,8 +170,8 @@ func finishProbe(ctx context.Context, name string, svc *config.Service, volumes 
 
 // ProbeService creates, without starting, a throwaway container with svc's
 // mounts, devices, image and options and no network, reads the storage markers
-// its mounts expect, then removes it. Devices, GPUs and ulimits, which an engine
-// refuses only at a start, are tried with a second one, in which nothing runs.
+// its mounts expect, then removes it. What an engine refuses only at a start is
+// tried with a second one, in which nothing runs: see tryStart.
 func (d *DockerEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string, o StartOptions) error {
 	_, err := d.create(ctx, &creation{name: name, stack: stack, svc: svc, options: o, probe: probeName()})
 	return err
