@@ -314,7 +314,7 @@ func TestUpdatesSaysWhatItDoesNotKnow(t *testing.T) {
 		"GET /api/stacks/local/gone/updates": says(500, `{"error":"no"}`),
 	})
 	got := b.run("updates")
-	for _, want := range []string{"web      nginx:1     tag 2", "newer than the pinned digest", "Not known: local/app cache: login_required", "Not known: local/gone: no", "Not known: broken: the stack cannot be read"} {
+	for _, want := range []string{"web      nginx:1     tag 2", "newer than the pinned digest", "Not known: local/app cache: login required", "Not known: local/gone: no", "Not known: broken: the stack cannot be read"} {
 		if got.code != exitFailed || !strings.Contains(got.out, want) {
 			t.Errorf("no %q: %+v", want, got)
 		}

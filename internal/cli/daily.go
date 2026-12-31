@@ -321,7 +321,7 @@ func updates(ctx context.Context, c *call) (int, error) {
 			case "pin_outdated":
 				newer = append(newer, "newer than the pinned digest")
 			case "cannot_tell":
-				unknown = append(unknown, ref+" "+s.Service+": "+strings.ReplaceAll(s.Reason, "_", " "))
+				unknown = append(unknown, ref+" "+s.Service+": "+reasonWords(s.Reason))
 			}
 			if s.Versions != nil && len(s.Versions.Newer) > 0 {
 				var tags []string
