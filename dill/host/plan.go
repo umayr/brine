@@ -165,6 +165,18 @@ type Plan struct {
 	// only an Up has this host know of them. They are not part of Digest, which
 	// covers the recipe.
 	Jobs []PlanJob `json:",omitempty"`
+	// SaveSchedules are, of an [Up], the services whose snapshot block has a
+	// schedule that is not as the last up on this host left it, in name order.
+	// Nothing is saved or replaced for it, and only an Up has this host know of
+	// it. As Jobs, they are not part of Digest.
+	SaveSchedules []PlanSaveSchedule `json:",omitempty"`
+}
+
+// PlanSaveSchedule is a service whose data is saved on another schedule than
+// the last up had. Where that noted none, each schedule of the recipe is added.
+type PlanSaveSchedule struct {
+	Service string
+	Change  JobChange
 }
 
 // PlanJob is a job that differs from the last up. Where that left no record,
@@ -174,7 +186,7 @@ type PlanJob struct {
 	Change JobChange
 }
 
-// JobChange is what became of a job since the last up.
+// JobChange is what became of a job, or of a save's schedule, since the last up.
 type JobChange string
 
 const (

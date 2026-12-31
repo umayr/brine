@@ -105,11 +105,18 @@ func jobList(m *agentapi.Jobs) (host.JobList, error) {
 		}
 		out.Jobs = append(out.Jobs, status)
 	}
+	for _, s := range m.GetSaves() {
+		schedule, err := jobSchedule(s.GetSchedule())
+		if err != nil {
+			return host.JobList{}, err
+		}
+		out.Saves = append(out.Saves, host.DeployedSave{Service: s.GetService(), Schedule: schedule, WhileRunning: s.GetWhileRunning()})
+	}
 	return out, nil
 }
 
 // jobSchedule refuses a schedule that no recipe can say: none would read as a
-// job that does not run by itself.
+// job or a save that does not run by itself.
 func jobSchedule(m *agentapi.JobSchedule) (host.JobSchedule, error) {
 	if m == nil {
 		return host.JobSchedule{}, nil

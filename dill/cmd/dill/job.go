@@ -65,8 +65,15 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	return core.RunJob(ctx, engine, stack, cfg, name, *retry)
 }
 
-// noteSchedules says that this command runs no job at its time.
+// noteSchedules says, once, that this command saves nothing and runs no job at
+// its time.
 func noteSchedules(cfg *config.DillConfig) {
+	for _, service := range cfg.Services {
+		if service != nil && service.Snapshot != nil && service.Snapshot.Schedule != nil {
+			fmt.Fprintln(os.Stderr, "Note: Only Brine saves data and runs jobs on a schedule.")
+			return
+		}
+	}
 	for _, job := range cfg.Jobs {
 		if job != nil && job.Schedule != nil {
 			fmt.Fprintln(os.Stderr, "Note: Only Brine runs jobs on a schedule.")

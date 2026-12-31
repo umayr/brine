@@ -10,8 +10,9 @@ import (
 	_ "time/tzdata"
 )
 
-// Schedule is when Brine runs a job by itself. It is about its runs: no
-// revision, digest of down hooks or label covers it.
+// Schedule is when Brine runs a job, or saves a service's data, by itself. It
+// is about the times only: no revision, digest of down hooks, label or
+// snapshot's place covers it.
 type Schedule struct {
 	Every *GracePeriod `json:"every,omitempty"` // nil for a daily or weekly one
 	At    string       `json:"at,omitempty"`    // "HH:MM"
@@ -62,20 +63,23 @@ func CheckSchedule(every time.Duration, at, day, zone string) error {
 	return nil
 }
 
+// check is [CheckSchedule] of what a recipe says.
+func (s *Schedule) check() error {
+	// A period of nothing is not one that was left out.
+	if s.Every != nil && *s.Every == 0 {
+		return errEvery
+	}
+	return CheckSchedule(s.Period(), s.At, s.Day, s.Zone)
+}
+
 func validateSchedule(name string, j *Job) error {
-	s := j.Schedule
-	if s == nil {
+	if j.Schedule == nil {
 		return nil
 	}
 	if j.Trigger != "manual" {
 		return fmt.Errorf(`job %q: only a manual job can have a schedule: write trigger = "manual", or leave schedule out`, name)
 	}
-	err := CheckSchedule(s.Period(), s.At, s.Day, s.Zone)
-	// A period of nothing is not one that was left out.
-	if s.Every != nil && *s.Every == 0 {
-		err = errEvery
-	}
-	if err != nil {
+	if err := j.Schedule.check(); err != nil {
 		return fmt.Errorf("job %q: %w", name, err)
 	}
 	return nil

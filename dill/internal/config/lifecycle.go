@@ -84,6 +84,9 @@ type Snapshot struct {
 	SaveWhile   string            `json:"saveWhile,omitempty"` // "" or "stopped", or "running"
 	Keep        SnapshotKeep      `json:"keep"`
 	Timeout     *GracePeriod      `json:"timeout,omitempty"`
+	// Schedule changes nothing of the container, of when a save is needed or of
+	// where a copy is. Omitted when unset, so digests stay as they were.
+	Schedule *Schedule `json:"schedule,omitempty"`
 
 	// Set by the loader, as on a service.
 	DeclaredVolumes map[string]VolumeDeclaration `json:"-"`
@@ -151,6 +154,11 @@ func validateSnapshots(cfg *DillConfig) error {
 		}
 		if s.Timeout != nil && *s.Timeout < 1 {
 			return refuse("timeout must be at least 1s")
+		}
+		if s.Schedule != nil {
+			if err := s.Schedule.check(); err != nil {
+				return refuse("%w", err)
+			}
 		}
 	}
 	return nil

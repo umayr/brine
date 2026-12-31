@@ -1327,7 +1327,7 @@ def backup(case):
            "nothing was sent again", (runs(), read()))
 
 
-def save_recipe(s, note="1"):
+def save_recipe(s, note="1", app_extra=""):
     """three services: app stops while its data is saved, and its save fails
     while /ctl/fail is there; db runs on; web has no snapshot block"""
     def snapshot(mounts, script, extra=""):
@@ -1340,7 +1340,7 @@ def save_recipe(s, note="1"):
       keep {{ count = 5 }}
     }}'''
     app, db = f'{mount("data")} {mount("ctl")}', mount("db", "/data")
-    app_snapshot = snapshot(f'{app} {mount("bak")}', "[ ! -f /ctl/fail ] || exit 3\n" + SNAPSHOT_SCRIPT)
+    app_snapshot = snapshot(f'{app} {mount("bak")}', "[ ! -f /ctl/fail ] || exit 3\n" + SNAPSHOT_SCRIPT, app_extra)
     db_snapshot = snapshot(f'{db} {mount("dbbak", "/bak")}', SNAPSHOT_SCRIPT, '\n      saveWhile = "running"')
     same = 'pullPolicy = "never"; stopGracePeriod = 1.s'
     return f'''amends "dill.pkl"
@@ -1409,6 +1409,15 @@ def save(case):
                and all(c[1] == "running" for c in after.values()), "the same containers run", (before, after))
         ensure(after["app"] != before["app"], "app was stopped and started again", (before, after))
         ensure(after["db"] == before["db"] and after["web"] == before["web"], "db and web never stopped", (before, after))
+
+    before = containers()
+    scheduled_recipe = save_recipe(s, app_extra='\n      schedule { at = "03:00" }')
+    status, body = brine.api("PUT", f"/api/stacks/{s.at}", {"pkl_content": scheduled_recipe})
+    ensure(status == 200, "saved a schedule of app's data", (status, body))
+    s.reviewed()
+    after = containers()
+    ensure([c[:2] for c in after.values()] == [c[:2] for c in before.values()] and not s.snapshots(),
+           "a deployed schedule keeps the containers and saves nothing", (before, after, s.snapshots()))
 
     ensure('value="data"' in brine.get(f"/web/stacks/{s.at}/backups"), "the form offers the stack's data")
     day = time.strftime("%a", time.gmtime(time.time() + 3 * 86400)).lower()

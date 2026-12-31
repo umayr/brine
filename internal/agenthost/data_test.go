@@ -44,6 +44,10 @@ func TestSnapshotRequestFieldsAndPlanReachDill(t *testing.T) {
 		t.Fatal(request, err)
 	}
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	saves := planMessage(host.Plan{SaveSchedules: []host.PlanSaveSchedule{{Service: "db", Change: host.JobChanged}}}).GetSaveSchedules()
+	if len(saves) != 1 || saves[0].GetService() != "db" || saves[0].GetChange() != "changed" {
+		t.Error(saves)
+	}
 	if jobs := planMessage(host.Plan{Jobs: []host.PlanJob{{Job: "hello", Change: host.JobRemoved}}}).GetJobs(); len(jobs) != 1 || jobs[0].GetJob() != "hello" || jobs[0].GetChange() != "removed" {
 		t.Fatal(jobs)
 	}
