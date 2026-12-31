@@ -70,7 +70,7 @@ At most 50 people wait. Beyond that, a new one replaces the one who has waited l
 <details>
 <summary>How long access lasts after a change</summary>
 
-A session lasts up to `--session-ttl` (12 hours). A person's [tokens](/access/tokens/) work up to 30 days after their last sign-in. **Disable** stops sessions, tokens, open log streams and consoles at once. An operation already sent to a host still finishes.
+A session lasts up to `--session-ttl` (12 hours). A person's [tokens](/access/tokens/) work up to 30 days after their last sign-in. **Disable** stops sessions, tokens, open log streams and consoles at once. An operation already sent to a host still finishes. To let the person in again, press **Enable** on their page.
 
 </details>
 
