@@ -1,9 +1,7 @@
 package history
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -23,47 +21,6 @@ func gitIn(t *testing.T, repository, in string, args ...string) string {
 	return string(out)
 }
 
-// A repository whose messages are only the JSON, as they were written before, is
-// read, added to and listed.
-func TestMessagesOfOneLine(t *testing.T) {
-	t.Parallel()
-	data := t.TempDir()
-	h := open(t, data)
-	first := keep(t, h, web, text("one"))
-	second := keep(t, h, web, text("two"))
-	repository := repositories(t, data)[0]
-
-	var stream strings.Builder
-	block := func(content string) { fmt.Fprintf(&stream, "data %d\n%s\n", len(content), content) }
-	stream.WriteString("reset refs/heads/main\n")
-	for i, v := range []Version{first, second} {
-		message, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fmt.Fprintf(&stream, "commit refs/heads/main\ncommitter Brine <brine@localhost> %d +0000\n", v.At.Unix())
-		block(string(message))
-		for name, f := range text([]string{"one", "two"}[i]) {
-			fmt.Fprintf(&stream, "M 100644 inline %s\n", name)
-			block(string(f.Content))
-		}
-	}
-	stream.WriteString("done\n")
-	gitIn(t, repository, "", "update-ref", "-d", branch)
-	gitIn(t, repository, stream.String(), "fast-import", "--quiet", "--done")
-
-	reads(t, h, web, 1, text("one"))
-	third := keep(t, h, web, text("three"))
-	if got := numbers(t, h, web); fmt.Sprint(got) != "[3 2 1]" || third.Number != 3 {
-		t.Fatal(got)
-	}
-	reads(t, h, web, 2, text("two"))
-	list, err := h.List(t.Context(), web, 0, -1)
-	if err != nil || !same(list[1], second) || list[0].Changed != 1 || list[2].Changed != 2 {
-		t.Fatalf("%+v %v", list, err)
-	}
-}
-
 func TestACommitSaysWhoInItsFirstLine(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
@@ -80,10 +37,9 @@ func TestACommitSaysWhoInItsFirstLine(t *testing.T) {
 	} {
 		h.Name = func(string) string { return c.name }
 		v := keep(t, h, web, text(c.name+"."))
-		message := gitIn(t, repositories(t, data)[0], "", "log", "--format=%B", "-1", branch)
-		lines := strings.Split(strings.TrimRight(message, "\n"), "\n")
-		if len(lines) != 3 || lines[0] != c.want || lines[1] != "" || !json.Valid([]byte(lines[2])) {
-			t.Errorf("%d: %q", i, lines)
+		said := gitIn(t, repositories(t, data)[0], "", "log", "--format=%B", "-1", branch)
+		if strings.TrimRight(said, "\n") != c.want {
+			t.Errorf("%d: %q", i, said)
 		}
 		if list, err := h.List(t.Context(), web, 0, 1); err != nil || !same(list[0], v) {
 			t.Errorf("%d: %+v %v", i, list, err)
@@ -91,14 +47,11 @@ func TestACommitSaysWhoInItsFirstLine(t *testing.T) {
 	}
 	for how, want := range map[How]string{API: "Saved through the API by x", Agent: "An agent's draft, accepted by x",
 		UpdateRule: "Changed by the update rule by x", Restore: "Version 3 restored by x", Outside: "Changed outside Brine by x"} {
-		got, err := message(Version{How: how, From: 3}, "x")
-		if first, _, _ := strings.Cut(string(got), "\n"); err != nil || first != want {
-			t.Errorf("%s: %q %v", how, first, err)
+		if got := string(message(Version{How: how, From: 3}, "x")); got != want+"\n" {
+			t.Errorf("%s: %q", how, got)
 		}
 	}
 }
-
-func pktLine(line string) string { return fmt.Sprintf("%04x%s", len(line)+4, line) }
 
 func TestFetchSendsOnlyWhatMainReaches(t *testing.T) {
 	t.Parallel()

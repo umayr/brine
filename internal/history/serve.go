@@ -106,12 +106,16 @@ func (h *History) served(ctx context.Context, stack *store.Stack, do func(contex
 	})
 }
 
-// reaches says that every one of commits is on main.
+// reaches says that the newest version has every one of commits.
 func (r *repository) reaches(ctx context.Context, commits []string) error {
 	if len(commits) == 0 {
 		return nil
 	}
-	out, err := r.read(ctx, nil, "rev-list", branch)
+	records, err := r.records(ctx)
+	if err != nil {
+		return err
+	}
+	out, err := r.read(ctx, nil, "rev-list", records[len(records)-1].Commit)
 	if err != nil {
 		return err
 	}

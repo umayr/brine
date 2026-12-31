@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/umayr/brine/internal/durable"
@@ -35,7 +36,13 @@ func (r *Runner) Isolated(ctx context.Context, gitDir string, held *os.File, in 
 	return out.Bytes(), nil
 }
 
-// ErrProtocol is a protocol version that UploadPack is not asked to speak.
+// IsolatedTo is Isolated that writes what is printed to out. A command that
+// writes to out without success is stopped once ctx ends.
+func (r *Runner) IsolatedTo(ctx context.Context, gitDir string, held *os.File, out io.Writer, args ...string) error {
+	return r.isolatedTo(ctx, gitDir, held, nil, out, nil, args[0], args)
+}
+
+// ErrProtocol is a protocol version that Git is not asked to speak.
 var ErrProtocol = errors.New("unknown Git protocol version")
 
 // uploadPack is what a repository lets a client of UploadPack see: main, and
@@ -52,19 +59,52 @@ var uploadPack = []string{
 // writes what the client is told first, and reads nothing; without, it answers
 // the request in in. A command that writes to out without success is stopped.
 func (r *Runner) UploadPack(ctx context.Context, gitDir string, held *os.File, protocol string, advertise bool, in io.Reader, out io.Writer) error {
-	var env []string
-	switch protocol {
-	case "":
-	case "version=1", "version=2":
-		env = []string{"GIT_PROTOCOL=" + protocol}
-	default:
-		return ErrProtocol
+	env, err := protocolEnv(protocol)
+	if err != nil {
+		return err
 	}
 	args := append(slices.Clone(uploadPack), "upload-pack", "--stateless-rpc", "--strict")
 	if advertise {
 		args = append(args, "--advertise-refs")
 	}
 	return r.isolatedTo(ctx, gitDir, held, in, out, env, "upload-pack", append(args, gitDir))
+}
+
+// ReceivePack is UploadPack for a push: what a client is told first, or the
+// taking of the request in in, with Git's answer written to out. A push is only
+// ever taken into a repository that was made for it, so the client decides
+// nothing about another. main is all it can change, and not delete or force.
+// limit bounds the pack it may send.
+func (r *Runner) ReceivePack(ctx context.Context, gitDir string, held *os.File, protocol string, advertise bool, limit int64, in io.Reader, out io.Writer) error {
+	env, err := protocolEnv(protocol)
+	if err != nil {
+		return err
+	}
+	args := []string{
+		"-c", "safe.directory=*",
+		"-c", "receive.hideRefs=refs/", "-c", "receive.hideRefs=!refs/heads/main",
+		"-c", "receive.denyDeletes=true", "-c", "receive.denyNonFastForwards=true",
+		"-c", "receive.fsckObjects=true", "-c", "transfer.fsckObjects=true",
+		"-c", "receive.maxInputSize=" + strconv.FormatInt(limit, 10),
+		"-c", "receive.advertisePushOptions=true", "-c", "receive.autogc=false",
+		"-c", "core.bigFileThreshold=8m",
+		"receive-pack", "--stateless-rpc",
+	}
+	if advertise {
+		args = append(args, "--advertise-refs")
+	}
+	return r.isolatedTo(ctx, gitDir, held, in, out, env, "receive-pack", append(args, gitDir))
+}
+
+// protocolEnv is what tells Git the protocol version a client speaks.
+func protocolEnv(protocol string) ([]string, error) {
+	switch protocol {
+	case "":
+		return nil, nil
+	case "version=1", "version=2":
+		return []string{"GIT_PROTOCOL=" + protocol}, nil
+	}
+	return nil, ErrProtocol
 }
 
 func (r *Runner) isolatedTo(ctx context.Context, gitDir string, held *os.File, in io.Reader, out io.Writer, env []string, name string, args []string) error {

@@ -2,14 +2,21 @@
 // private Git repository for each stack below Brine's data folder:
 //
 //	history/<stack>-<when it was made>/lock
-//	history/<stack>-<when it was made>/1/      a bare repository
+//	history/<stack>-<when it was made>/1/          a bare repository
+//	history/<stack>-<when it was made>/1/versions  what its versions are
 //
-// A version is a commit on one branch without merges: its tree is the files, and
-// its message is a line for people, an empty line and, as its last line, the
-// Version as JSON. A repository is made whole under the name
-// "new" and then renamed to its number, so one that has a number and no version
-// is damaged, never empty. Clearing makes the next number and removes the one
-// before it. Every command holds a lock on the file beside them.
+// A version is a commit that "versions" records, one line of JSON for each, and
+// nothing in a commit's message says what it is: a commit that was pushed is the
+// person's own. The commits between two recorded ones, as a push of several
+// leaves, are there for Git and are no versions. Lines are only ever added, each
+// synced before its version counts, and the branch main is at the commit of the
+// last one. Whoever holds the history alone puts main back there, and drops half
+// a line, where a crash left them: that version was never confirmed.
+//
+// A repository is made whole under the name "new" and then renamed to its
+// number, so one that has a number and no version is damaged, never empty.
+// Clearing makes the next number and removes the one before it. Every command
+// holds a lock on the file beside them.
 package history
 
 import (
@@ -67,6 +74,7 @@ const (
 	UpdateRule How = "update-rule"
 	Restore    How = "restore"
 	Outside    How = "outside" // changed in the folder, not through Brine
+	Pushed     How = "push"
 )
 
 // File is one source file.
@@ -85,6 +93,8 @@ type Version struct {
 	How        How       `json:"how"`
 	From       int       `json:"from,omitempty"` // the version a restore brought back
 	At         time.Time `json:"at"`
+	// Subject is that of the last commit of a push, in its writer's words.
+	Subject string `json:"subject,omitempty"`
 
 	// Changed is how many files differ from the version before it, and of the first
 	// one how many it has. Only List sets it.
@@ -119,6 +129,13 @@ func Open(ctx context.Context, dataDir string, stacks *store.FSStore, run *git.R
 	}
 	for _, stack := range folders {
 		if !stack.IsDir() {
+			continue
+		}
+		if strings.HasPrefix(stack.Name(), incomingPrefix) {
+			// What a push that was cut off received.
+			if err := os.RemoveAll(filepath.Join(h.dir, stack.Name())); err != nil {
+				slog.Warn("what a push left could not be removed", "error", err)
+			}
 			continue
 		}
 		r, err := h.hold(ctx, filepath.Join(h.dir, stack.Name()), unix.LOCK_EX)

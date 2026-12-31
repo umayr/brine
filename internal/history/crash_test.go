@@ -19,8 +19,13 @@ import (
 )
 
 // TestMain is also the Brine that TestKilled kills: it saves without end, says
-// each number once it is kept, and clears the history now and then.
+// each number once it is kept, and clears the history now and then. And it is
+// the one that TestPushKilled kills.
 func TestMain(m *testing.M) {
+	if push := os.Getenv("HISTORY_TEST_PUSH"); push != "" {
+		fmt.Println(pushAndDie(push))
+		os.Exit(1)
+	}
 	data := os.Getenv("HISTORY_TEST_SAVES")
 	if data == "" {
 		os.Exit(m.Run())
@@ -129,10 +134,10 @@ func TestCutShort(t *testing.T) {
 			t.Fatal(err)
 		}
 		broken := Open(t.Context(), data, nil, &git.Runner{Binary: cut})
-		// What was kept has a digest, two files and "done": more than 500 bytes.
+		// A version has a commit, two files and "done": more than 250 bytes.
 		_, err := broken.Keep(t.Context(), web, Version{Entrypoint: "compose.pkl"}, text("two"))
 		if err == nil {
-			if bytes < 400 {
+			if bytes < 250 {
 				t.Fatalf("kept from %d bytes", bytes)
 			}
 			break
