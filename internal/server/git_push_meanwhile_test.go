@@ -413,3 +413,24 @@ func TestPushPlanningHoldsNoPlace(t *testing.T) {
 		t.Fatal(code, said)
 	}
 }
+
+// A small push can unpack to more than the machine has. Git is refused the
+// memory for it while it receives, before anything of it is looked at.
+func TestPushThatUnpacksToTooMuch(t *testing.T) {
+	t.Parallel()
+	f := newPushFixture(t)
+	// Two that are nearly alike are sent as one and what differs.
+	big := strings.Repeat("a", 40<<20)
+	f.write(f.clone, "one.bin", big)
+	f.write(f.clone, "two.bin", "b"+big)
+	f.commit(f.clone, "Add them")
+	testutil.OK(t, os.Remove(filepath.Join(f.clone, "one.bin")))
+	testutil.OK(t, os.Remove(filepath.Join(f.clone, "two.bin")))
+	f.commit(f.clone, "Take them away")
+	looked := filepath.Join(t.TempDir(), "looked")
+	f.gitDoes(`case "$*" in *.push-*rev-list*) : > "` + looked + `" ;; esac`)
+	f.refused(f.clone, nil, "a stack keeps at most 128 files and 4 MiB of source")
+	if _, err := os.Stat(looked); !errors.Is(err, os.ErrNotExist) {
+		t.Error("Git unpacked it", err)
+	}
+}
