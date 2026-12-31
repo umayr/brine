@@ -103,6 +103,7 @@ type Service struct {
 	facts   factsCache
 	drifts  driftCache
 	sources sourceCache
+	counts  countCache
 	saved   savedChecks
 	// last is what the last Git auto-deploy pass of each stack came to.
 	lastMu sync.Mutex
