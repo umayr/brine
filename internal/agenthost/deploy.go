@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -328,7 +329,9 @@ func applyEnd(ctx context.Context, result host.Result, err error) (*agentapi.App
 	if result.RequestID != "" {
 		message := resultMessage(result)
 		var declined *host.Error
-		if result.Outcome == host.OutcomeDeclined && errors.As(err, &declined) {
+		// The same of one that failed in its checks: no resource says why.
+		inChecks := result.Outcome == host.OutcomeFailed && !slices.ContainsFunc(result.Resources, func(r host.ResourceResult) bool { return r.State != host.ResourceNotAttempted })
+		if (result.Outcome == host.OutcomeDeclined || inChecks) && errors.As(err, &declined) {
 			message.Detail, message.Checks = declined.Detail, checkMessages(declined.Checks)
 		}
 		return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: message}}, nil

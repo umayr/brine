@@ -89,17 +89,19 @@ func (p *PodmanEngine) CheckDevices(ctx context.Context, service string, devices
 // exist, so nothing ever runs in one.
 const noProgram = "/dill-no-such-program"
 
-// tryDevices has Docker give svc's devices and GPUs to a container of the image.
-// Docker looks for them at a start, not at a create. It gets as far as looking
-// for the program only when it has given them.
-func (d *DockerEngine) tryDevices(ctx context.Context, name, image string, svc *config.Service, stack string) error {
-	if len(svc.Devices) == 0 && svc.GPUs == nil {
+// tryStart has Docker give svc's devices, GPUs and ulimits to a container of the
+// image. Docker looks for devices at a start, not at a create, and an engine
+// without all of root's rights, as inside an LXC, learns only then that it may
+// not raise a limit. It gets as far as looking for the program only when it has
+// given them.
+func (d *DockerEngine) tryStart(ctx context.Context, name, image string, svc *config.Service, stack string) error {
+	if len(svc.Devices) == 0 && svc.GPUs == nil && len(svc.Ulimits) == 0 {
 		return nil
 	}
 	probe := probeName()
 	_, err := d.cli.ContainerCreate(ctx,
 		&container.Config{Image: image, Entrypoint: []string{noProgram}, User: "0", Labels: map[string]string{ProbeLabel: stack}},
-		&container.HostConfig{NetworkMode: "none", Resources: container.Resources{Devices: toDeviceMappings(svc.Devices), DeviceRequests: dockerGPUs(svc.GPUs)}},
+		&container.HostConfig{NetworkMode: "none", Resources: container.Resources{Devices: toDeviceMappings(svc.Devices), DeviceRequests: dockerGPUs(svc.GPUs), Ulimits: dockerUlimits(svc)}},
 		nil, dockerPlatform(svc), probe)
 	if err == nil {
 		err = d.cli.ContainerStart(ctx, probe, container.StartOptions{})
@@ -107,10 +109,10 @@ func (d *DockerEngine) tryDevices(ctx context.Context, name, image string, svc *
 	return finishTry(ctx, name, svc, probe, err, d.removeProbe)
 }
 
-// tryDevices is DockerEngine.tryDevices for Podman, which looks for devices at a
-// create and for GPUs when it prepares a start.
-func (p *PodmanEngine) tryDevices(ctx context.Context, name, image string, svc *config.Service, stack string) error {
-	if svc.GPUs == nil {
+// tryStart is DockerEngine.tryStart for Podman, which looks for devices at a
+// create, and for GPUs and ulimits when it prepares a start.
+func (p *PodmanEngine) tryStart(ctx context.Context, name, image string, svc *config.Service, stack string) error {
+	if svc.GPUs == nil && len(svc.Ulimits) == 0 {
 		return nil
 	}
 	s := specgen.NewSpecGenerator(image, false)
@@ -118,6 +120,7 @@ func (p *PodmanEngine) tryDevices(ctx context.Context, name, image string, svc *
 	s.Entrypoint, s.User = []string{noProgram}, "0"
 	s.NetNS = specgen.Namespace{NSMode: specgen.NoNetwork}
 	s.Devices = podmanDevices(nil, svc.GPUs)
+	s.Rlimits = podmanUlimits(svc)
 	if svc.Platform != "" {
 		s.ImageOS, s.ImageArch, s.ImageVariant = config.SplitPlatform(svc.Platform)
 	}
@@ -135,7 +138,7 @@ func finishTry(ctx context.Context, name string, svc *config.Service, probe stri
 	}
 	err = finishProbe(ctx, name, svc, nil, probe, err, remove)
 	var rejected *ProbeError
-	if svc.GPUs != nil && errors.As(err, &rejected) && !strings.HasPrefix(rejected.Field, "devices[") {
+	if svc.GPUs != nil && errors.As(err, &rejected) && rejected.Field != "ulimits" && !strings.HasPrefix(rejected.Field, "devices[") {
 		rejected.Field = gpuField
 	}
 	return err
