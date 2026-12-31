@@ -221,7 +221,8 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 		}
 	}
 	now := s.now()
-	// A trigger saved without a date has none. An update rule never has one: one that stopped by itself would go unnoticed.
+	// A trigger saved without a date has none. An update rule never has one: one
+	// that stopped by itself would go unnoticed.
 	if t.stackOwn() || t.ExpiresAt.IsZero() {
 		t.NoEndDate, t.ExpiresAt = true, time.Time{}
 	} else if t.NoEndDate || t.Expired(now) {

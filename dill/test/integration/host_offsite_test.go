@@ -135,22 +135,45 @@ volumes { ["data"] {}; ["backup-tools"] {} }
 	return r
 }
 
-func (f *offsiteFixture) job(name, id string) (host.Result, error) {
+func (f *offsiteFixture) job(name string) (host.Result, error) {
 	f.t.Helper()
 	r := f.use(applyImage, f.address)
 	r.Action, r.JobName, r.Timeout = host.Job, name, 0
-	r.Recipe.Variables["BRINE_BACKUP_ID"] = id
 	return f.apply(r, f.plan(r))
 }
 
-func (f *offsiteFixture) ran(name, id string) {
+func (f *offsiteFixture) ran(name string) {
 	f.t.Helper()
-	if res, err := f.job(name, id); err != nil || res.Outcome != host.OutcomeSucceeded {
+	if res, err := f.job(name); err != nil || res.Outcome != host.OutcomeSucceeded {
 		for job := range strings.FieldsSeq(runEngine(f.t, f.env, "ps", "-a", "--format", "{{.Names}}", "--filter", "name=dill-job-")) {
 			f.t.Log(runEngine(f.t, f.env, "logs", job))
 		}
 		f.t.Fatal(name, err, failureDetail(err))
 	}
+}
+
+// Copies as earlier releases named them: one of a run by hand, and a newer one
+// that Brine named.
+const (
+	namedByHand  = "20260101T000000Z-manual"
+	namedByBrine = "20260102T000000Z-0123abcd"
+)
+
+// backUp runs the backup job and checks that the two newest are kept: the one
+// before it, and the new one, named by the second it ran. It returns that name.
+func (f *offsiteFixture) backUp(before string, names func() []string) string {
+	f.t.Helper()
+	time.Sleep(time.Second) // two runs of one second would share a name
+	f.ran("backup")
+	kept := names()
+	slices.Sort(kept)
+	if len(kept) != 2 || kept[0] != before {
+		f.t.Fatal("kept", kept, "after", before)
+	}
+	if _, err := time.Parse("20060102T150405Z", kept[1]); err != nil {
+		f.t.Fatal("named", kept[1])
+	}
+	return kept[1]
 }
 
 // refused updates to the other image and expects the save to stop it, with the
@@ -322,15 +345,15 @@ func TestOffsiteRestic(t *testing.T) {
 	f.write("first")
 
 	f.refused("no repository", f.address)
-	f.ran("init", "")
-	f.ran("init", "")
+	f.ran("init")
+	f.ran("init")
 
 	f.damageAndRestore()
 
 	// A wrong password stops an update, and the job says it failed.
 	f.secret("backup-password", "wrong")
 	f.refused("wrong password", f.address)
-	if _, err := f.job("backup", "20260101T000000Z-wrong"); err == nil {
+	if _, err := f.job("backup"); err == nil {
 		t.Fatal("a backup with a wrong password succeeded")
 	}
 	f.secret("backup-password", offsitePassword)
@@ -338,7 +361,7 @@ func TestOffsiteRestic(t *testing.T) {
 	// A destination with no room.
 	good := f.address
 	f.address = "rest:http://full:8000/app"
-	f.ran("init", "")
+	f.ran("init")
 	runEngine(t, f.env, "exec", f.name(), "sh", "-c", "dd if=/dev/urandom of=/data/big bs=1M count=4 2>/dev/null")
 	f.refused("full destination", f.address)
 	runEngine(t, f.env, "exec", f.name(), "rm", "/data/big")
@@ -372,17 +395,16 @@ func TestOffsiteRestic(t *testing.T) {
 	up.AcceptData = []string{"db"}
 	f.succeed(up)
 
-	f.ran("backup", "20260101T000000Z-a")
+	for _, name := range []string{namedByHand, namedByBrine} {
+		f.restic("backup", "--host", "app", "--tag", "brine-backup", "--tag", "backup-"+name, "/etc/os-release")
+	}
+	names := func() []string { return f.tags("backup-") }
+	last := f.backUp(namedByBrine, names)
 	if len(f.tags("read-at-")) != 1 {
 		t.Fatal("the first backup was not read back")
 	}
-	for _, id := range []string{"20260102T000000Z-b", "20260103T000000Z-c"} {
-		f.ran("backup", id)
-	}
-	kept := f.tags("backup-")
-	slices.Sort(kept)
-	if !slices.Equal(kept, []string{"20260102T000000Z-b", "20260103T000000Z-c"}) {
-		t.Fatal("kept", kept)
+	for range 2 {
+		last = f.backUp(last, names)
 	}
 
 	f.cut(nas)
@@ -419,8 +441,8 @@ func TestOffsiteRclone(t *testing.T) {
 	f.write("first")
 
 	f.refused("never made", f.address)
-	f.ran("init", "")
-	f.ran("init", "")
+	f.ran("init")
+	f.ran("init")
 
 	f.damageAndRestore()
 
@@ -430,7 +452,7 @@ func TestOffsiteRclone(t *testing.T) {
 
 	good := f.address
 	f.address = "full:backups"
-	f.ran("init", "")
+	f.ran("init")
 	runEngine(t, f.env, "exec", f.name(), "sh", "-c", "dd if=/dev/urandom of=/data/big bs=1M count=4 2>/dev/null")
 	f.refused("full destination", f.address)
 	runEngine(t, f.env, "exec", f.name(), "rm", "/data/big")
@@ -455,10 +477,22 @@ func TestOffsiteRclone(t *testing.T) {
 	up.AcceptData = []string{"db"}
 	f.succeed(up)
 
-	for _, id := range []string{"20260101T000000Z-a", "20260102T000000Z-b", "20260103T000000Z-c"} {
-		f.ran("backup", id)
+	for _, name := range []string{namedByHand, namedByBrine} {
+		runEngine(t, f.env, "exec", nas, "sh", "-c", "mkdir -p /data/backups/app/backup-"+name+" && touch /data/backups/app/backup-"+name+"/data.tar.sha256")
 	}
-	want := []string{"backup-20260102T000000Z-b", "backup-20260103T000000Z-c", "last-read-back"}
+	names := func() (out []string) {
+		for _, folder := range f.folders("backups/app") {
+			if name, ok := strings.CutPrefix(folder, "backup-"); ok {
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+	before, last := namedByBrine, f.backUp(namedByBrine, names)
+	for range 2 {
+		before, last = last, f.backUp(last, names)
+	}
+	want := []string{"backup-" + before, "backup-" + last, "last-read-back"}
 	if got := f.folders("backups/app"); !slices.Equal(got, want) {
 		t.Fatal(got)
 	}
@@ -555,11 +589,10 @@ volumes { ["db"] {}; ["dump"] {}; ["backup-tools"] {} }
 		t.Helper()
 		return runEngine(t, f.env, "exec", f.name(), "psql", "-h", "127.0.0.1", "-U", "app", "-d", "app", "-tAc", query)
 	}
-	job := func(name, id string) {
+	job := func(name string) {
 		t.Helper()
 		r := use(pg)
 		r.Action, r.JobName, r.Timeout = host.Job, name, 0
-		r.Recipe.Variables["BRINE_BACKUP_ID"] = id
 		if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
 			for job := range strings.FieldsSeq(runEngine(t, f.env, "ps", "-a", "--format", "{{.Names}}", "--filter", "name=dill-job-")) {
 				t.Log(runEngine(t, f.env, "logs", job))
@@ -568,7 +601,7 @@ volumes { ["db"] {}; ["dump"] {}; ["backup-tools"] {} }
 		}
 	}
 	f.succeed(use(pg))
-	job("init", "")
+	job("init")
 	sql("create table notes(text text); insert into notes values ('kept')")
 	f.succeed(use(pgOther))
 	record := f.latest()
@@ -584,5 +617,5 @@ volumes { ["db"] {}; ["dump"] {}; ["backup-tools"] {} }
 	if got := sql("select to_regclass('later') is null"); got != "t" {
 		t.Fatal("a table made after the snapshot is still there")
 	}
-	job("backup", "20260101T000000Z-a")
+	job("backup")
 }

@@ -94,7 +94,7 @@ backupScript =
   """
   folder='\(folder)'
   stack="$d/\(name)"
-  bid=${BACKUP_ID:-$(date -u +%Y%m%dT%H%M%SZ)-manual}
+  bid=$(date -u +%Y%m%dT%H%M%SZ)
   \(before)
   now=$(date +%s)
   # The first copy of a stack has no folder to list yet.

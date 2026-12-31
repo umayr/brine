@@ -128,8 +128,6 @@ local function job(body: String): dill.Job = new {
   command { body }
   environment {
     ...ownEnvironment
-    // Brine names each run; a run by hand gets a name of its own.
-    ["BACKUP_ID"] = read?("env:BRINE_BACKUP_ID") ?? ""
   }
   secrets {
     for (secret in secretNames) {
@@ -142,8 +140,9 @@ local function job(body: String): dill.Job = new {
   }
 }
 
-/// A manual job that saves [folder]: the one to name on the stack's Backups tab.
-/// It keeps [keep] backups and deletes older ones.
+/// A manual job that saves [folder]. Give it a `schedule`, and choose it as the
+/// stack's backup job on the Backups tab. It keeps [keep] backups and deletes
+/// older ones.
 backupJob: dill.Job = job(shell(backupScript))
 
 /// A manual job that makes the destination. Run it once; nothing else ever

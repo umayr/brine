@@ -87,7 +87,7 @@ removeScript =
 
 backupScript =
   """
-  bid=${BACKUP_ID:-$(date -u +%Y%m%dT%H%M%SZ)-manual}
+  bid=$(date -u +%Y%m%dT%H%M%SZ)
   \(before)
   r backup --host '\(name)' --tag brine-backup --tag "backup-$bid" '\(folder)'
   one "backup-$bid"
