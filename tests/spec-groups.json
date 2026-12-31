@@ -60,6 +60,7 @@
     "editor-add-file.spec.js",
     "editor-assist.spec.js",
     "editor-binary-file.spec.js",
+    "editor-colours.spec.js",
     "editor-diagnostics.spec.js",
     "editor-live-check.spec.js",
     "editor-nested.spec.js",
