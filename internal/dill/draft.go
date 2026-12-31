@@ -68,19 +68,25 @@ func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files
 // ValidateFiles checks files, all of a workspace stack's source, before they are
 // saved, with the stack's variables. It answers as [Runner.Validate] does.
 func (r *Runner) ValidateFiles(ctx context.Context, id store.StackID, stack, entrypoint string, files map[string]string) error {
+	_, err := r.CheckFiles(ctx, id, stack, entrypoint, files)
+	return err
+}
+
+// CheckFiles is [Runner.ValidateFiles] with what the check found.
+func (r *Runner) CheckFiles(ctx context.Context, id store.StackID, stack, entrypoint string, files map[string]string) (host.Validation, error) {
 	var variables map[string]string
 	if r != nil && r.Variables != nil {
 		var err error
 		if variables, err = r.Variables.Effective(id); err != nil {
-			return errors.New("configuration variables unavailable")
+			return host.Validation{}, errors.New("configuration variables unavailable")
 		}
 	}
 	result, err := r.CheckDraft(ctx, stack, entrypoint, files, variables)
 	if err != nil {
-		return err
+		return result, err
 	}
 	_, err = answer(result, stack)
-	return err
+	return result, err
 }
 
 var errDraftCopy = errors.New("the draft's files could not be copied for checking")
