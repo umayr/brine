@@ -24,7 +24,7 @@ Check what Brine does not do before you rely on it.
 
 ## Git
 
-- Changes from Brine reach only Pkl files directly in a stack's folder.
+- Changes from Brine reach only text files in a stack's own folder, not files shared from elsewhere.
 - Git LFS files are not fetched. A stack's folder cannot be inside a submodule.
 
 ## Containers and networks
@@ -33,6 +33,7 @@ Check what Brine does not do before you rely on it.
 - Logs are read only from containers that exist.
 - Shared networks are bridge networks with IPv4 that you choose. Routes of a VPN such as Tailscale, in their own table, are not checked.
 - Brine knows that a stack uses an external network only once it has planned it.
+- [Git access](/stacks/git-access/) is only for stacks without a repository of their own.
 - Some engines report no container stats.
 
 ## Moving a stack with data

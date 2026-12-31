@@ -21,7 +21,7 @@ A route that your role does not allow answers `403`:
 | Deployer | Also read files and Git, validate, plan, apply and run actions |
 | Owner | Everything else, teardown included |
 
-A [limited token](/access/tokens/) reaches only a few routes, for its own stacks.
+A [limited token](/access/tokens/) reaches only a few routes, for its own stacks. A token of a person with [only some stacks](/access/people/#give-access) gets `404` for any other stack.
 
 ## Stacks
 
@@ -39,7 +39,7 @@ A stack is `/api/stacks/{host}/{name}`, written `…` below. `local` is Brine's 
 | `GET`, `PATCH …/git`; `POST …/git/pull` | Git source |
 | `GET`, `POST …/git/push` | `GET` gives a `token`; `POST {"token","message"?}` pushes |
 | `PUT …/auto-rollback` | `{"auto_rollback":true}` |
-| `GET`, `POST …/backup` | The last backup and the chosen `backup_job`. `POST` backs up now and answers the started `backup_job`, or the `request_id` of the save |
+| `GET`, `POST …/backup` | `GET` gives the chosen `backup_job`. `POST` backs up now and answers the started `backup_job`, or the `request_id` of the save |
 | `GET …/move` | The last move |
 | `GET …/updates`, `POST …/updates` | Newer images; `POST` checks now |
 | `GET`, `PUT`, `DELETE …/update-rule` | Update rule. Changes need a browser session |

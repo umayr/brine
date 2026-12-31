@@ -85,7 +85,7 @@ The file never holds a secret. It names a file that does: an absolute path, one 
 | `warnings` | `noBackup`, `changedOutside`, `diskFull`, `triggerExpired` |
 | `metricsHistory` | `enabled`, `keep` |
 | `signIn` | `publicUrl`, `issuer`, `clientId`, `clientSecretFile`, `ownerGroup`, `deployerGroup`, `viewerGroup`, `groupsClaim` |
-| `metrics`, `webhooks`, `console` | `true` or `false` |
+| `metrics`, `webhooks`, `console`, `gitAccess` | `true` or `false` |
 
 A destination's `secret` and `variables` name a secret provider: `connection`, `path`, `key` and an optional `version`. A `secret` without a `connection` is typed on each stack.
 
@@ -94,10 +94,10 @@ A destination's `secret` and `variables` name a secret provider: `connection`, `
 | `webhooks` | On: events and signed requests |
 | `warnings` | All on |
 | Charts, backups of Brine | On; backups daily, 7 kept |
-| `metrics`, `console` | Off |
+| `metrics`, `console`, `gitAccess` | Off |
 
 With `folder` and `keep` but no `every`, Brine backs up only by hand.
 
 ## What it cannot set
 
-People, passwords, tokens, keys, paired hosts, stacks, variables, repositories, Git and registry logins, catalogs, secret providers, webhooks, schedules of backups and triggers, requiring a second factor, the Files page, what a stack made from a running app starts with, and which stacks an alert is about.
+People, passwords, tokens, keys, paired hosts, stacks, variables, repositories, Git and registry logins, catalogs, secret providers, webhooks, schedules and triggers, requiring a second factor, the Files page, what a stack made from a running app starts with, and which stacks an alert is about.
