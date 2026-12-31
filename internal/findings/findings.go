@@ -111,7 +111,8 @@ const (
 	// JobNotStarted is a job that a deploy stopped and that could not be
 	// started again.
 	JobNotStarted Kind = "job_not_started"
-	// JobOverdue is a job that was not started at a time of its schedule.
+	// JobOverdue is a job that was not started at a time of its schedule, or the
+	// data of a service, Subject.Service, that was not saved at one of its own.
 	JobOverdue Kind = "job_overdue"
 
 	// Brine's backup of itself.

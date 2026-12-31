@@ -197,7 +197,8 @@ func (in *PlanInput) check(ctx context.Context) error {
 	up, deploys, data := in.Action == ActionUp, IsDeploy(in.Action), in.data()
 	_, chosen := protoChoices[in.Recover]
 	switch {
-	case in.scoped() && in.Action != ActionStart && in.Action != ActionStop && in.Action != ActionRestart:
+	// A save that names services is a schedule's, of those that are due.
+	case in.scoped() && in.Action != ActionStart && in.Action != ActionStop && in.Action != ActionRestart && in.Action != ActionSave:
 		return ErrServices
 	case IsJob(in.Action) != (in.Job != ""), !IsJob(in.Action) && in.RetryJob, len(in.Job) > MaxJobName,
 		in.Deployed && in.Action != ActionJobStart:

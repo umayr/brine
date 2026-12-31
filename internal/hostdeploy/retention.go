@@ -17,8 +17,9 @@ import (
 // keptRecords is how many of a stack's newest resolved records are always kept.
 const keptRecords = 20
 
-// keptFailedRuns is how many of the newest scheduled starts of a job that did
-// not succeed are kept, besides its newest start.
+// keptFailedRuns is how many of the newest scheduled starts of a job, and
+// scheduled saves of the same services, that did not succeed are kept, besides
+// the newest and the newest save that succeeded.
 const keptFailedRuns = 20
 
 // retire drops what a stack no longer needs, once a request Brine sent has its
@@ -81,7 +82,8 @@ func (s *Service) prune(ctx context.Context, stack store.StackID) error {
 // needed are the records, of all newest first, that are kept for their own
 // sake: the newest resolved ones, every unresolved or reviewed one, those that
 // say what is on each host now, and the deploys those were made from. Scheduled
-// starts are counted by job and apart, as there may be many a day.
+// starts are counted by job and scheduled saves by their services, apart, as
+// there may be many a day.
 func needed(all []*Record, noted Noted) map[string]bool {
 	kept := map[string]bool{}
 	byID := map[string]*Record{}
@@ -90,6 +92,9 @@ func needed(all []*Record, noted Noted) map[string]bool {
 	// started are the jobs whose newest scheduled start was seen, and failed how
 	// many of each did not succeed.
 	started, failed := map[string]bool{}, map[string]int{}
+	// saved are the services whose newest scheduled save was seen, and whose
+	// newest that succeeded.
+	saved, succeeded := map[string]bool{}, map[string]bool{}
 	for _, r := range all {
 		byID[r.RequestID] = r
 		hosts[r.Host] = append(hosts[r.Host], r)
@@ -106,6 +111,19 @@ func needed(all []*Record, noted Noted) map[string]bool {
 				if failed[job]++; failed[job] <= keptFailedRuns {
 					kept[r.RequestID] = true
 				}
+			}
+		case r.Scheduled && r.ActionName() == ActionSave:
+			// No job's name has a NUL.
+			of := "\x00" + strings.Join(r.SavedNames(), ",")
+			if !saved[of] {
+				saved[of], kept[r.RequestID] = true, true
+			}
+			if r.Outcome != OutcomeSucceeded {
+				if failed[of]++; failed[of] <= keptFailedRuns {
+					kept[r.RequestID] = true
+				}
+			} else if !succeeded[of] {
+				succeeded[of], kept[r.RequestID] = true, true
 			}
 		default:
 			if resolved++; resolved <= keptRecords {

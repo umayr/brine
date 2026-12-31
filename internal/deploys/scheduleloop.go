@@ -1,7 +1,8 @@
 package deploys
 
-// The clock of the job schedules. It sleeps until the next time that is due, and
-// asks a host only then, when a deploy ended and when the host connects.
+// The clock of the schedules of jobs and saves. It sleeps until the next time
+// that is due, and asks a host only then, when a deploy ended and when the host
+// connects.
 
 import (
 	"context"
@@ -19,7 +20,8 @@ const (
 	// scheduleSleep is the longest the loop sleeps without looking at the clock:
 	// a timer follows neither a clock that is set nor a machine that slept.
 	scheduleSleep = time.Minute
-	// startsPerHost is how many starts go to one host side by side.
+	// startsPerHost is how many starts of jobs go to one host side by side, and
+	// how many saves. A save runs long, so it takes no start's place.
 	startsPerHost = 2
 )
 
@@ -31,16 +33,21 @@ type scheduler struct {
 	// host did not answer, and busy those being worked on.
 	asked, busy map[store.StackID]bool
 	unread      map[store.StackID]lookAgain
+	// saving are those whose saves are being worked on, apart from busy: a save
+	// runs long, and jobs are not kept waiting for its goroutine.
+	saving map[store.StackID]bool
 	// retries are the due times that are asked again.
-	retries map[jobOf]retry
+	retries map[dueKey]retry
 	// slots holds back the starts of each host.
 	slots map[string]chan struct{}
 	going sync.WaitGroup
 }
 
-type jobOf struct {
+// dueKey is a job of a stack, or with save the save of one service's data.
+type dueKey struct {
 	stack store.StackID
-	job   string
+	name  string
+	save  bool
 }
 
 // retry is one due time that did not start yet, why, and when it is tried again.
@@ -52,7 +59,7 @@ type retry struct {
 
 func newScheduler() scheduler {
 	return scheduler{wake: make(chan struct{}, 1), asked: map[store.StackID]bool{}, busy: map[store.StackID]bool{},
-		unread: map[store.StackID]lookAgain{}, retries: map[jobOf]retry{}, slots: map[string]chan struct{}{}}
+		unread: map[store.StackID]lookAgain{}, saving: map[store.StackID]bool{}, retries: map[dueKey]retry{}, slots: map[string]chan struct{}{}}
 }
 
 func (s *Service) wakeSchedules() {
@@ -62,8 +69,8 @@ func (s *Service) wakeSchedules() {
 	}
 }
 
-// RunSchedules starts jobs at the times of their schedules until ctx ends.
-// Nothing is asked of a host while no job has one.
+// RunSchedules starts jobs, and saves services' data, at the times of their
+// schedules until ctx ends. Nothing is asked of a host while nothing has one.
 func (s *Service) RunSchedules(ctx context.Context) {
 	defer s.sched.going.Wait()
 	s.rezoneSchedules()
@@ -104,20 +111,24 @@ func (s *Service) schedulePass(ctx context.Context) (next time.Time) {
 			sooner(again.at)
 		}
 	}
-	due := map[store.StackID][]string{}
+	due, saves := map[store.StackID][]string{}, map[store.StackID][]string{}
 	for id, e := range all {
-		for name, j := range e.Jobs {
-			slot, loc := s.dueSlot(j, now)
-			if loc == nil {
-				continue
-			}
-			sooner(jobclock.Next(j.Schedule, loc, now))
-			switch r, again := s.sched.retries[jobOf{id, name}]; {
-			case slot.IsZero():
-			case again && r.due.Equal(slot) && now.Before(r.at):
-				sooner(r.at)
-			default:
-				due[id] = append(due[id], name)
+		for _, save := range []bool{false, true} {
+			for name, j := range e.kind(save) {
+				slot, loc := s.dueSlot(j, now)
+				if loc == nil {
+					continue
+				}
+				sooner(jobclock.Next(j.Schedule, loc, now))
+				switch r, again := s.sched.retries[dueKey{id, name, save}]; {
+				case slot.IsZero():
+				case again && r.due.Equal(slot) && now.Before(r.at):
+					sooner(r.at)
+				case save:
+					saves[id] = append(saves[id], name)
+				default:
+					due[id] = append(due[id], name)
+				}
 			}
 		}
 	}
@@ -136,6 +147,15 @@ func (s *Service) schedulePass(ctx context.Context) (next time.Time) {
 		delete(s.sched.asked, id)
 		s.sched.busy[id] = true
 		s.sched.going.Go(func() { s.scheduleWork(ctx, id, read, due[id]) })
+	}
+	// After the stack's jobs, whose end wakes the loop: a job that is due with a
+	// save is started before the save holds the stack.
+	for id, services := range saves {
+		if s.sched.busy[id] || s.sched.saving[id] {
+			continue
+		}
+		s.sched.saving[id] = true
+		s.sched.going.Go(func() { s.scheduleSaves(ctx, id, services) })
 	}
 	return next
 }
@@ -221,15 +241,16 @@ func (s *Service) askAllSchedules() {
 }
 
 func (s *Service) forgetSchedules(id store.StackID) {
-	s.schedules.note(id, func(e *scheduledStack) { e.Jobs = nil })
+	s.schedules.note(id, func(e *scheduledStack) { e.Jobs, e.Saves = nil, nil })
 }
 
 // scheduleRequestEnded hears each request that got its outcome. A deploy or a
 // removal may have changed the schedules, and any other may have freed a stack.
 func (s *Service) scheduleRequestEnded(rec *hostdeploy.Record) {
 	// A start of the clock's own says nothing new, and would be tried again at
-	// once.
-	if rec.Scheduled {
+	// once, as would a save that the host declined. A save that ran frees the
+	// stack for what waited for it.
+	if rec.Scheduled && (rec.ActionName() != hostdeploy.ActionSave || rec.Outcome == hostdeploy.OutcomeDeclined) {
 		return
 	}
 	action := rec.ActionName()

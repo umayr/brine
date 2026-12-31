@@ -30,8 +30,10 @@ var jobStacks = []string{jobsStack, jobsUnreadStack, jobsSilentStack}
 
 // fixtureJobs keeps synthetic jobs and runs in memory. Nothing runs.
 type fixtureJobs struct {
-	mu    sync.Mutex
-	jobs  []web.StackJob
+	mu   sync.Mutex
+	jobs []web.StackJob
+	// saves are the scheduled saves of services' data.
+	saves []web.StackJob
 	runs  map[string][]host.JobRunRecord // newest first
 	reads map[string]int
 	made  int
@@ -99,6 +101,12 @@ func newFixtureJobs(now time.Time) *fixtureJobs {
 	f.jobs[2].Due, f.jobs[2].DueWhy = next(3, 15).AddDate(0, 0, -1), "host_not_connected"
 	f.jobs[3].Paused, f.jobs[3].Next = &deploys.Pause{By: "maya", At: ago(2 * 24 * time.Hour)}, time.Time{}
 	f.weekly = next(9, 0, time.Sunday)
+	// A service's save may have a job's name.
+	for _, service := range []string{"database", "media-sync"} {
+		saved := host.JobRunRecord{ID: "save-" + service, State: host.JobRunSucceeded, Asked: ago(20 * time.Hour), Started: ago(20 * time.Hour)}
+		f.saves = append(f.saves, web.StackJob{JobStatus: host.JobStatus{Name: service, Last: &saved, Succeeded: saved.Asked}, Save: true,
+			Schedule: "daily 04:30", Next: next(4, 30), InRecipe: true, Zone: "UTC"})
+	}
 	return f
 }
 
@@ -116,8 +124,8 @@ func (f *fixtureJobs) Jobs(_ context.Context, stack *store.Stack) ([]web.StackJo
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := slices.Clone(f.jobs)
-	for i := range out {
+	out := slices.Concat(f.jobs, f.saves)
+	for i := range out[:len(f.jobs)] {
 		for _, run := range f.runs[out[i].Name] {
 			if !run.State.Ended() {
 				out[i].Current = &run
@@ -181,11 +189,19 @@ func (f *fixtureJobs) Stop(_ context.Context, _ *store.Stack, job, run, actor st
 }
 
 func (f *fixtureJobs) Pause(_ context.Context, _ *store.Stack, job, actor string) error {
-	return f.schedule(job, func(j *web.StackJob) { j.Paused = &deploys.Pause{By: actor, At: time.Now()} })
+	return f.schedule(f.jobs, job, paused(actor))
+}
+
+func (f *fixtureJobs) PauseSave(_ context.Context, _ *store.Stack, service, actor string) error {
+	return f.schedule(f.saves, service, paused(actor))
+}
+
+func paused(actor string) func(*web.StackJob) {
+	return func(j *web.StackJob) { j.Paused = &deploys.Pause{By: actor, At: time.Now()} }
 }
 
 func (f *fixtureJobs) Resume(_ context.Context, _ *store.Stack, job string) error {
-	return f.schedule(job, func(j *web.StackJob) {
+	return f.schedule(f.jobs, job, func(j *web.StackJob) {
 		j.Paused = nil
 		if j.Next.IsZero() {
 			j.Next = f.weekly
@@ -193,16 +209,20 @@ func (f *fixtureJobs) Resume(_ context.Context, _ *store.Stack, job string) erro
 	})
 }
 
-func (f *fixtureJobs) schedule(job string, change func(*web.StackJob)) error {
+func (f *fixtureJobs) ResumeSave(_ context.Context, _ *store.Stack, service string) error {
+	return f.schedule(f.saves, service, func(j *web.StackJob) { j.Paused = nil })
+}
+
+func (f *fixtureJobs) schedule(of []web.StackJob, name string, change func(*web.StackJob)) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for i := range f.jobs {
-		if f.jobs[i].Name == job && f.jobs[i].InRecipe {
-			change(&f.jobs[i])
+	for i := range of {
+		if of[i].Name == name && of[i].InRecipe {
+			change(&of[i])
 			return nil
 		}
 	}
-	return web.JobRefusal("The job has no schedule.")
+	return web.JobRefusal("It has no schedule.")
 }
 
 const nightlyJob = "copy-offsite"

@@ -183,6 +183,9 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 				continue
 			}
 			t.Subject, t.Job = webhooks.TroubleMissed+"|"+t.Stack.ID+"|"+f.Subject.Job, f.Subject.Job
+			if f.Subject.Job == "" {
+				t.Of, t.Subject, t.Service = webhooks.TroubleUnsaved, webhooks.TroubleUnsaved+"|"+t.Stack.ID+"|"+f.Subject.Service, f.Subject.Service
+			}
 			t.State = strings.TrimPrefix(f.Word, "Missed ")
 			add(t)
 		case findings.StackBackupOverdue, findings.StackBackupMissing:
@@ -232,9 +235,13 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 			return read(findings.SourceStacks, findings.SourceStackBackups)
 		}
 		_, job, _ := strings.Cut(rest, "|")
-		if of == webhooks.TroubleMissed {
+		if of == webhooks.TroubleMissed || of == webhooks.TroubleUnsaved {
 			// Nothing is found of a host that is away, so that is not well.
-			_, overdue := facts.JobRuns[st.ID].Overdue[job]
+			missed := facts.JobRuns[st.ID].Overdue
+			if of == webhooks.TroubleUnsaved {
+				missed = facts.JobRuns[st.ID].Unsaved
+			}
+			_, overdue := missed[job]
 			away := st.Host != "" && (facts.HostsRead != findings.Done ||
 				slices.ContainsFunc(facts.Hosts, func(h hosts.Host) bool { return h.ID == st.Host && !h.Connected }))
 			return jobsRead && !away && !overdue

@@ -344,6 +344,15 @@ func (r *Record) Services() []string {
 	return slices.Clone(r.peek().GetServices())
 }
 
+// SavedNames are the services a save names, empty for a save of every one with a
+// snapshot block and for another action.
+func (r *Record) SavedNames() []string {
+	if r.ActionName() != ActionSave {
+		return nil
+	}
+	return r.peek().GetServices()
+}
+
 // Job is the job a job request runs, and whether it was asked to retry it; ""
 // for another action or a request that cannot be read.
 func (r *Record) Job() (name string, retry bool) {

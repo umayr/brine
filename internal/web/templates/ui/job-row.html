@@ -1,6 +1,6 @@
 {{/* ui/job-row: one job of a stack's Jobs tab, from web.jobRow: a line that opens to what is known of the job and to
      its recent runs. data-job-busy marks a job that waits or runs, which static/stack-jobs-tab.js reads again. */ -}}
-{{define "ui/job-row"}}{{$job := .Name}}{{$id := printf "job-%s" .Name}}<li class="stack-row ui-line job-row" id="{{$id}}-row" data-row data-job="{{.Name}}"{{if .Current}} data-job-busy{{end}}>
+{{define "ui/job-row"}}{{if .Save}}{{template "ui/job-row-save" .}}{{else}}{{$job := .Name}}{{$id := printf "job-%s" .Name}}<li class="stack-row ui-line job-row" id="{{$id}}-row" data-row data-job="{{.Name}}"{{if .Current}} data-job-busy{{end}}>
   {{template "ui/mark" (dict "Kind" .Mark "Label" .Label)}}
   <span class="stack-row-name">{{template "ui/opens-start" (dict "ID" $id "Row" true "Attr" (attr "id" (printf "%s-opens" $id)))}}<span class="stack-row-says"><b>{{.Name}}</b>{{with .Schedule}} <span class="stack-row-version">{{.}}</span>{{end}}</span></button>
     {{- if .Note}}<span class="job-note" data-job-note>{{.Note}}{{if .LastSuccess.ISO}} · last success {{template "ui/time" .LastSuccess}}{{end}}</span>{{end}}</span>
@@ -34,5 +34,25 @@
       {{- else}}<p class="ui-none">{{if .RunsUnread}}Runs not readable{{else}}No runs{{end}}</p>{{end}}
       {{- if and .RunsUnread .Runs}}<p class="ui-none">Runs not readable</p>{{end}}
     </div>
+  </div>
+</li>{{end}}{{end}}
+
+{{/* ui/job-row-save: the line of ui/job-row for the scheduled save of a service's data, from the same web.jobRow. It
+     has no runs and is not run from here, and data-save names the service, which may have a job's name. */ -}}
+{{define "ui/job-row-save"}}{{$id := printf "save-%s" .Name}}<li class="stack-row ui-line job-row" id="{{$id}}-row" data-row data-save="{{.Name}}"{{if .Current}} data-job-busy{{end}}>
+  {{template "ui/mark" (dict "Kind" .Mark "Label" .Label)}}
+  <span class="stack-row-name">{{template "ui/opens-start" (dict "ID" $id "Row" true "Attr" (attr "id" (printf "%s-opens" $id)))}}<span class="stack-row-says"><b>{{.Name}}</b> <span class="stack-row-version">Save{{with .Schedule}} · {{.}}{{end}}</span></span></button>
+    {{- if .Note}}<span class="job-note" data-job-note>{{.Note}}{{if .LastSuccess.ISO}} · last success {{template "ui/time" .LastSuccess}}{{end}}</span>{{end}}</span>
+  <span class="job-next" data-job-next{{with .NextExact}} data-tip="{{.}}"{{end}}>{{.Next}}</span>
+  <span class="stack-row-acts job-acts">
+    {{- if and .CanRun .Pausable}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" id="{{$id}}-pause" data-job-act="{{if .PausedBy}}resume{{else}}pause{{end}}" aria-label="{{if .PausedBy}}Resume{{else}}Pause{{end}} save of {{.Name}}" hx-post="/web/stacks/{{.Ref}}/save-tab/{{.Name}}/{{if .PausedBy}}resume{{else}}pause{{end}}" hx-target="closest li.job-row" hx-swap="outerHTML" hx-disabled-elt="this" hx-request='{"timeout":30000}'>{{if .PausedBy}}Resume{{else}}Pause{{end}}</button>{{end}}</span>
+  {{- with .Refusal}}<div class="job-refusal" data-job-refusal>{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}</div>{{end}}
+  <div class="stack-row-more" id="{{$id}}" hidden>
+    <dl class="stack-row-facts">
+      <div data-save-last><dt>Last saved</dt><dd>{{if .Saved.ISO}}{{template "ui/time" .Saved}}{{else}}not known{{end}}</dd></div>
+      {{- with .Zone}}<div data-job-zone><dt>Time zone</dt><dd>{{.}}</dd></div>{{end}}
+      {{- if .PausedBy}}<div data-job-paused><dt>Paused</dt><dd>by {{.PausedBy}}{{if .PausedAt.ISO}}, {{template "ui/time" .PausedAt}}{{end}}</dd></div>{{end}}
+      {{- with .LeftOut}}<div data-job-left-out><dt>Left out</dt><dd>{{.}}</dd></div>{{end}}
+    </dl>
   </div>
 </li>{{end}}
