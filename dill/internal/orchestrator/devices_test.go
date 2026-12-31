@@ -110,6 +110,8 @@ func TestProbeTriesDevices(t *testing.T) {
 		"docker, a device":       {"docker", absent, config.Service{Devices: device}, 1, ""},
 		"docker, no device": {"docker", `error gathering device information while adding custom device "/dev/absent": no such file or directory`,
 			config.Service{Devices: device, GPUs: gpus}, 1, "rejected devices[0].hostPath (not found by the engine)"},
+		"docker, a device at another path in an LXC": {"docker", "runc create failed: unable to start container process: error during container init: configuring container /dev: error creating device nodes: mount src=/dev/other, dst=/rootfs/dev/other, flags=MS_BIND: no such file or directory",
+			config.Service{Devices: []config.Device{{HostPath: "/dev/absent", ContainerPath: "/dev/other"}}}, 1, "rejected devices[0].containerPath (inside an LXC a device keeps the path it has on the host)"},
 		"docker, a GPU": {"docker", absent, config.Service{GPUs: gpus}, 1, ""},
 		"docker, no GPU": {"docker", `could not select device driver "" with capabilities: [[gpu]]`, config.Service{GPUs: gpus}, 1,
 			`cannot give it the GPUs it asks for: could not select device driver "" with capabilities: [[gpu]]. The host needs`},

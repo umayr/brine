@@ -86,6 +86,9 @@ func (e *ProbeError) Error() string {
 	if e.Field == "ulimits" && strings.Contains(msg, "not permitted") {
 		reason = " (the host does not let it raise them so far)"
 	}
+	if strings.HasSuffix(e.Field, "].containerPath") {
+		reason = " (inside an LXC a device keeps the path it has on the host)"
+	}
 	kind := "service"
 	if e.Job {
 		kind = "job"
@@ -96,6 +99,11 @@ func (e *ProbeError) Error() string {
 func (e *ProbeError) Unwrap() error { return e.cause }
 
 const gpuField = "gpus"
+
+// makingDevices is in what runc says when it cannot make a device. Without all of
+// root's rights, as inside an LXC, it binds the host's in place of making one, and
+// looks for that at the container's path.
+const makingDevices = "error creating device nodes"
 
 // rejectedField names the service field an engine create error is about.
 func rejectedField(svc *config.Service, volumes []config.VolumeMount, err error) string {
@@ -117,6 +125,9 @@ func rejectedField(svc *config.Service, volumes []config.VolumeMount, err error)
 	for i, d := range svc.Devices {
 		if has(d.HostPath) {
 			return fmt.Sprintf("devices[%d].hostPath", i)
+		}
+		if strings.Contains(msg, makingDevices) && has(d.ContainerPath) {
+			return fmt.Sprintf("devices[%d].containerPath", i)
 		}
 	}
 	for _, v := range volumes {
