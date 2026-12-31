@@ -137,7 +137,7 @@ func (t accessTargets) words(p auth.Person) string {
 	}
 	lines := personLines(p)
 	if len(lines) == 0 {
-		return "No access"
+		return "None"
 	}
 	var all auth.Level
 	levels := map[store.StackID]auth.Level{}
