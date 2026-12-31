@@ -38,6 +38,8 @@ type MoveHost struct {
 	Halved bool
 	Pause  time.Duration
 	Calls  []string
+	// Another is what the last cancel said of the stack that starts here next.
+	Another bool
 }
 
 // Dial serves h and returns a client of it.
@@ -230,6 +232,6 @@ func (h *MoveHost) CancelMove(_ context.Context, in *agentapi.CancelMoveRequest)
 	if target {
 		h.Data = map[string][]byte{}
 	}
-	h.State.State = "cancelled"
+	h.State.State, h.Another = "cancelled", in.GetAnotherStack()
 	return &agentapi.CancelMoveResponse{Answer: h.answer()}, nil
 }
