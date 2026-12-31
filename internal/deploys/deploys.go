@@ -78,6 +78,8 @@ type Deps struct {
 	// AuditStart records that a job is started by its schedule, and returns what
 	// records how that went.
 	AuditStart func(stack *store.Stack, job string) func(started bool)
+	// AuditSave is AuditStart for a save of services' data.
+	AuditSave func(stack *store.Stack, services []string) func(started bool)
 }
 
 // Service does what is asked with a stack. A nil one, in a Handler that a
@@ -111,11 +113,13 @@ type Service struct {
 	waiter   waiter
 	starts   startAgain
 	seen     seenRuns
-	// schedules, sched, zone and auditStart are the clock of the job schedules.
+	// schedules, sched, zone, auditStart and auditSave are the clock of the
+	// schedules of jobs and saves.
 	schedules  *scheduleStore
 	sched      scheduler
 	zone       *jobclock.Setting
 	auditStart func(*store.Stack, string) func(bool)
+	auditSave  func(*store.Stack, []string) func(bool)
 	// auto makes the passes of Git auto-deploy, once there is one.
 	auto *AutoDeployer
 }
@@ -135,7 +139,7 @@ func New(d Deps) (*Service, error) {
 	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, versions: d.Versions, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[store.StackID]AutoDeployStatus{},
 		standing: d.Standing, held: openWaitStore(d.WaitFile), waiter: newWaiter(), starts: newStartAgain(),
 		seen:      seenRuns{stacks: map[store.StackID]*runsOf{}, every: runsEvery},
-		schedules: openScheduleStore(d.ScheduleFile), sched: newScheduler(), zone: d.Zone, auditStart: d.AuditStart}
+		schedules: openScheduleStore(d.ScheduleFile), sched: newScheduler(), zone: d.Zone, auditStart: d.AuditStart, auditSave: d.AuditSave}
 	if s.zone == nil {
 		s.zone = jobclock.OpenZone("", "", false)
 	}

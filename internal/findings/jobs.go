@@ -101,26 +101,45 @@ func (j *judging) runFindings() []Finding {
 	return out
 }
 
-// overdueFindings is a finding for each job that missed a time of its schedule,
-// until a scheduled run of it starts. That a time was missed says nothing of the
-// last run, so it is said beside what that run says.
+// overdueFindings is a finding for each job and save that missed a time of its
+// schedule, until a scheduled run of it starts, or the data is saved. That a time
+// was missed says nothing of the last run, so it is said beside what that run
+// says.
 func (j *judging) overdueFindings() []Finding {
 	var out []Finding
 	for _, at := range slices.Sorted(maps.Keys(j.runs)) {
-		overdue := j.runs[at].Overdue
-		for _, name := range slices.Sorted(maps.Keys(overdue)) {
-			missed, about := overdue[name], j.jobSubject(at, name)
+		add := func(about Subject, missed deploys.Overdue, what string, words ...map[string]string) {
 			// A host that is away is told of as that.
 			if slices.ContainsFunc(j.Hosts, func(h hosts.Host) bool { return h.ID == about.Host && !h.Connected }) {
-				continue
+				return
 			}
-			why := cmp.Or(overdueSentences[missed.Why], RefusalSentences[missed.Why], Sentence(strings.ReplaceAll(missed.Why, "_", " "))+".")
+			why := Sentence(strings.ReplaceAll(missed.Why, "_", " ")) + "."
+			for _, of := range slices.Backward(words) {
+				why = cmp.Or(of[missed.Why], why)
+			}
 			out = append(out, Finding{Kind: JobOverdue, Severity: Warn, Word: "Missed " + PastTime(missed.At, j.now),
-				Reason:  "Job " + name + " was not started by its schedule. " + why,
-				Subject: about, Since: missed.At, SinceIs: Happened})
+				Reason: what + " " + why, Subject: about, Since: missed.At, SinceIs: Happened})
+		}
+		overdue, unsaved := j.runs[at].Overdue, j.runs[at].Unsaved
+		for _, name := range slices.Sorted(maps.Keys(overdue)) {
+			add(j.jobSubject(at, name), overdue[name], "Job "+name+" was not started by its schedule.", overdueSentences, RefusalSentences)
+		}
+		for _, name := range slices.Sorted(maps.Keys(unsaved)) {
+			about := j.jobSubject(at, "")
+			about.Service = name
+			add(about, unsaved[name], "The data of "+name+" was not saved by its schedule.", unsavedSentences, RefusalSentences, BackupReasons)
 		}
 	}
 	return out
+}
+
+// unsavedSentences are overdueSentences of a save.
+var unsavedSentences = map[string]string{
+	"missed":                     "Nothing could save it in time.",
+	"request_unresolved":         "An earlier request on this stack has no final answer.",
+	"stack_busy":                 "The stack was busy.",
+	"stack_moving":               "The stack was being moved.",
+	"schedule_state_unavailable": "What Brine keeps of the schedules cannot be read.",
 }
 
 // overdueSentences say why a scheduled time was missed, where no refusal does.

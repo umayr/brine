@@ -30,6 +30,9 @@ func (d deployedJobs) Has(stack *store.Stack) bool {
 	if !deploys {
 		return false
 	}
+	if d.h.Deploys.HasSaveSchedules(stack) {
+		return true
+	}
 	names, err := d.h.Deploys.Requests.DeployedJobs(stack.ID, on)
 	if err != nil {
 		slog.Warn("whether a stack has jobs cannot be told", "stack", stack.Name, "err", err)
@@ -61,12 +64,73 @@ func (d deployedJobs) Jobs(ctx context.Context, stack *store.Stack) ([]StackJob,
 		}
 		jobs = append(jobs, job)
 	}
-	return jobs, nil
+	return append(jobs, d.saves(stack, list.Saves)...), nil
 }
 
-// ofRecipe is the schedule that the recipe gave the job at the last deploy.
+// saves are the saves that the recipe gave a schedule at the last deploy.
+func (d deployedJobs) saves(stack *store.Stack, deployed []host.DeployedSave) []StackJob {
+	var out []StackJob
+	var records []*hostdeploy.Record
+	var unread bool
+	for _, save := range deployed {
+		if save.Schedule == (host.JobSchedule{}) {
+			continue
+		}
+		if out == nil {
+			var err error
+			if records, err = d.h.Deploys.Records(stack.ID); err != nil {
+				slog.Warn("the saves of a stack cannot be read", "stack", stack.Name, "err", err)
+				unread = true
+			}
+		}
+		job := StackJob{JobStatus: host.JobStatus{Name: save.Service, Schedule: save.Schedule}, Save: true, SaveUnread: unread}
+		d.ofRecipe(stack, &job)
+		last, succeeded := deploys.LastSaves(records, save.Service)
+		if succeeded != nil {
+			job.Succeeded = succeeded.Sent()
+		}
+		if last != nil {
+			run := saveRun(last)
+			if run.State.Ended() {
+				job.Last = &run
+			} else {
+				job.Current = &run
+			}
+		}
+		out = append(out, job)
+	}
+	return out
+}
+
+// saveRun is a save as the row of a job says a run.
+func saveRun(r *hostdeploy.Record) host.JobRunRecord {
+	run := host.JobRunRecord{ID: r.RequestID, Asked: r.Sent(), Started: r.Sent(), State: host.JobRunUnknown}
+	switch r.Outcome {
+	case hostdeploy.OutcomeSucceeded:
+		run.State = host.JobRunSucceeded
+	case hostdeploy.OutcomeFailed:
+		run.State = host.JobRunFailed
+	case hostdeploy.OutcomeDeclined:
+		run.State, run.Started = host.JobRunFailed, time.Time{}
+		run.Reason = r.Reason
+	case hostdeploy.OutcomeCancelled:
+		run.State = host.JobRunStopped
+	case "", hostdeploy.OutcomeRunning:
+		if !r.Fenced {
+			run.State = host.JobRunRunning
+		}
+	}
+	return run
+}
+
+// ofRecipe is the schedule that the recipe gave the job, or the save, at the
+// last deploy.
 func (d deployedJobs) ofRecipe(stack *store.Stack, job *StackJob) {
-	known := d.h.Deploys.ScheduleOf(stack, job.Name, job.JobStatus.Schedule)
+	of := d.h.Deploys.ScheduleOf
+	if job.Save {
+		of = d.h.Deploys.SaveScheduleOf
+	}
+	known := of(stack, job.Name, job.JobStatus.Schedule)
 	job.InRecipe, job.Schedule, job.Off = true, recipeSchedule(job.JobStatus.Schedule), ""
 	job.Zone, job.Next, job.Paused = known.Zone, known.Next, known.Paused
 	job.Due, job.DueWhy = known.Due, known.Why
@@ -104,12 +168,22 @@ func (d deployedJobs) Resume(ctx context.Context, stack *store.Stack, job string
 	return scheduleRefusal(d.h.Deploys.ResumeJob(ctx, stack.ID, job))
 }
 
+func (d deployedJobs) PauseSave(ctx context.Context, stack *store.Stack, service, actor string) error {
+	return scheduleRefusal(d.h.Deploys.PauseSave(ctx, stack.ID, actor, service))
+}
+
+func (d deployedJobs) ResumeSave(ctx context.Context, stack *store.Stack, service string) error {
+	return scheduleRefusal(d.h.Deploys.ResumeSave(ctx, stack.ID, service))
+}
+
 // scheduleRefusal is why a schedule was not paused or resumed. Nothing of it
 // happens on the host, so an error is always one of nothing done.
 func scheduleRefusal(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, deploys.ErrNoSaveSchedule):
+		return JobRefusal("The save has no schedule.")
 	case errors.Is(err, deploys.ErrNoSchedule):
 		return JobRefusal("The job has no schedule.")
 	case errors.Is(err, deploys.ErrSchedulesUnread):

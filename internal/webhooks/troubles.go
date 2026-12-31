@@ -21,16 +21,20 @@ const (
 	TroubleJob    = "job"
 	TroubleBackup = "backup" // overdue: a stack's, or Brine's own with no stack
 	TroubleMissed = "missed" // a job that was not started by its schedule
+	// TroubleUnsaved is a service whose data was not saved by its schedule. It is
+	// told as a missed job is, under its own subject: it may have a job's name.
+	TroubleUnsaved = "unsaved"
 )
 
 // troubleAlerts is the kind of alert each is told as, and the state that is
 // kept once it was. A job's is which run of it was wrong.
 var troubleAlerts = map[string]struct{ kind, state string }{
-	TroubleEngine: {"host", "gone"},
-	TroubleDisk:   {"disk_full", "full"},
-	TroubleJob:    {"job_failed", ""},
-	TroubleBackup: {"backup_failed", "overdue"},
-	TroubleMissed: {"job_overdue", "overdue"},
+	TroubleEngine:  {"host", "gone"},
+	TroubleDisk:    {"disk_full", "full"},
+	TroubleJob:     {"job_failed", ""},
+	TroubleBackup:  {"backup_failed", "overdue"},
+	TroubleMissed:  {"job_overdue", "overdue"},
+	TroubleUnsaved: {"job_overdue", "overdue"},
 }
 
 // Trouble is one thing that is wrong now.
@@ -44,6 +48,8 @@ type Trouble struct {
 	State         string
 	Stack, Target Resource
 	Job           string
+	// Service is the one of an unsaved.
+	Service string
 	// Why is the fixed words of why a job was not started again.
 	Why string
 	// Run is set where the host has a record of the run, which the Jobs tab shows.
@@ -97,6 +103,9 @@ func (t Trouble) change() alertChange {
 	a := troubleAlerts[t.Of]
 	c := alertChange{kinds: []string{a.kind}, subject: troublePrefix + t.Subject, state: a.state, quiet: t.Quiet, unless: t.Unless,
 		item: alertItem{Type: "found." + t.Of, State: t.State, Stack: t.Stack, Target: t.Target, Job: t.Job, Why: t.Why, Run: t.Run}}
+	if t.Service != "" {
+		c.item.Services = []string{t.Service}
+	}
 	if t.Of == TroubleJob {
 		c.run = &jobRun{t.Request, t.Container}
 	}

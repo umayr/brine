@@ -232,6 +232,8 @@ var auditActions = map[string]string{
 	"stack.job.stop":             "Stop job run of",
 	"stack.job.pause":            "Pause job of",
 	"stack.job.resume":           "Resume job of",
+	"stack.save.pause":           "Pause save of",
+	"stack.save.resume":          "Resume save of",
 	"stack.wait.cancel":          "Cancel wait of",
 	"stack.logs.save":            "Save logs of",
 	"stack.managed-secrets.bind": "Change managed secrets of",

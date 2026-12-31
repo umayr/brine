@@ -212,8 +212,9 @@ func (j *judging) stackBackupFindings() []Finding {
 }
 
 // noBackupFindings is a finding for each stack whose containers can write to
-// storage that outlives them, and that has no backup schedule. One that has a
-// schedule, on or off, has that schedule's own findings. Where the stacks, the
+// storage that outlives them, and that has no backup schedule and, as last
+// deployed, no schedule of a save. One that has a backup schedule, on or off,
+// has that schedule's own findings. Where the stacks, the
 // schedules or a stack's containers were not read, none is made, and NotJudged
 // says so.
 func (j *judging) noBackupFindings() []Finding {
@@ -227,7 +228,7 @@ func (j *judging) noBackupFindings() []Finding {
 	var out []Finding
 	for _, s := range j.Stacks {
 		at := j.at(s.Host, s.Name)
-		if s.BackupNotNeeded || scheduled[at] {
+		if s.BackupNotNeeded || scheduled[at] || j.JobRuns[s.ID].SavesScheduled {
 			continue
 		}
 		writes := func(c engine.ContainerInfo) bool { return c.Stack == s.Name && c.WritesStorage && !engine.SetAside(c) }

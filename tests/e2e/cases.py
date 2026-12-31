@@ -493,6 +493,68 @@ def scheduled(case):
     ensure(ticks() == 1 and len(runs_of(s, "tick")) == 1, "it did not start a second time", runs_of(s, "tick"))
 
 
+def saves_scheduled(case):
+    """two services due at one time are saved by one request, once, also after Brine was killed; one is paused and resumed"""
+    case.engine.pull(BUSYBOX)
+    brine = brine_of(case)
+    s = case.stack(brine)
+    for volume in ("db", "dbbak"):  # the harness removes the others
+        case.note("volume", f"{s.name}_{volume}")
+    s.build(1)
+    status, body = brine.api("POST", "/api/stacks", {"name": s.name, "pkl_content": save_recipe(s)})
+    ensure(status == 201, "created the stack", (status, body))
+    s.schema(case.options.dill_pkl)
+    s.ok()
+    s.expect(1)
+    s.seeded()
+    wait_for(lambda: s.in_volume("db", "cat /d/value 2>/dev/null || true") == "seed", 60, "db's seed")
+
+    def listed():
+        status, body = brine.api("GET", f"/api/stacks/{s.at}/jobs")
+        return {x["service"]: x for x in json.loads(body).get("saves", [])} if status == 200 else {}
+
+    def both(has):
+        saves = listed()
+        return sorted(saves) == ["app", "db"] and all(has(x) for x in saves.values()) and saves
+
+    def snapshots():
+        return sorted(x["service"] for x in s.snapshots() if x.get("kind") == "scheduled" and x["state"] == "saved")
+
+    def change(verb):
+        status, body = brine.api("POST", f"/api/stacks/{s.at}/saves/db/{verb}")
+        ensure(status == 204, f"{verb} db's save", (status, body))
+
+    # Set just before the deploy that brings the schedules: only later times run.
+    at = time.strftime("%H:%M", time.gmtime(time.time() + 150))
+    schedule = f'\n      schedule {{ every = 15.min; at = "{at}"; zone = "UTC" }}'
+    status, body = brine.api("PUT", f"/api/stacks/{s.at}", {"pkl_content": save_recipe(s, app_extra=schedule, db_extra=schedule)})
+    ensure(status == 200, "saved the schedules", (status, body))
+    s.ok()
+    first = wait_for(lambda: both(lambda x: "next" in x), 60, "both saves to have their next time")
+    due = first["app"]["next"]
+    ensure(due == first["db"]["next"] and due[11:16] == at and not snapshots(), "both are due at one time and nothing is saved", (first, at))
+
+    change("pause")
+    paused = listed()
+    ensure("next" not in paused["db"] and paused["db"].get("paused") and paused["app"].get("next") == due, "db's save alone is paused", paused)
+    change("resume")
+    resumed = listed()["db"]
+    ensure(resumed.get("next") == due and "paused" not in resumed, "resumed before its time", resumed)
+
+    done = wait_for(lambda: both(lambda x: x.get("last", {}).get("outcome") == "succeeded"), 300, "both to be saved by their schedule")
+    ensure(done["app"]["last"]["request"] == done["db"]["last"]["request"] and done["app"]["last"]["actor"] == "schedule",
+           "one request of the schedule saved both", done)
+    ensure(snapshots() == ["app", "db"], "each has one snapshot", s.snapshots())
+
+    # The time is still the newest due one, within its late limit.
+    brine.kill()
+    brine.resume()
+    after = wait_for(lambda: both(lambda x: "next" in x), 90, "Brine to know the schedules again")
+    ensure(after["app"]["next"] > due, "the next time is a later one", (due, after))
+    time.sleep(30)
+    ensure(listed()["app"]["last"] == done["app"]["last"] and snapshots() == ["app", "db"], "nothing was saved a second time", (listed(), s.snapshots()))
+
+
 def meets(case):
     """a deploy that a running job is in the way of: refused, then agreed to, and the job starts again"""
     brine = brine_of(case)
@@ -1341,7 +1403,7 @@ def backup(case):
            "nothing was sent again", (runs(), read()))
 
 
-def save_recipe(s, note="1", app_extra=""):
+def save_recipe(s, note="1", app_extra="", db_extra=""):
     """three services: app stops while its data is saved, and its save fails
     while /ctl/fail is there; db runs on; web has no snapshot block"""
     def snapshot(mounts, script, extra=""):
@@ -1355,7 +1417,7 @@ def save_recipe(s, note="1", app_extra=""):
     }}'''
     app, db = f'{mount("data")} {mount("ctl")}', mount("db", "/data")
     app_snapshot = snapshot(f'{app} {mount("bak")}', "[ ! -f /ctl/fail ] || exit 3\n" + SNAPSHOT_SCRIPT, app_extra)
-    db_snapshot = snapshot(f'{db} {mount("dbbak", "/bak")}', SNAPSHOT_SCRIPT, '\n      saveWhile = "running"')
+    db_snapshot = snapshot(f'{db} {mount("dbbak", "/bak")}', SNAPSHOT_SCRIPT, '\n      saveWhile = "running"' + db_extra)
     same = 'pullPolicy = "never"; stopGracePeriod = 1.s'
     return f'''amends "dill.pkl"
 
@@ -1849,6 +1911,7 @@ FEATURES = {
     },
     "jobs": {
         "scheduled": scheduled,
+        "saves-scheduled": saves_scheduled,
         "job": job,
         "meets": meets,
         "waits": waits,

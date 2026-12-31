@@ -42,6 +42,7 @@ var evaluators = map[string]string{
 	// The clock of the job schedules, which reads what was last deployed.
 	"deploys.Service.readSchedules": "asks the host for jobs, and evaluates nothing",
 	"deploys.Service.tryDue":        "asks the host for jobs, and evaluates nothing",
+	"deploys.Service.trySaves":      "asks the host for jobs, and evaluates nothing",
 	"web.deployPages.hostApply":     "calls it",
 
 	// Automation, tokens and the buttons without a review.

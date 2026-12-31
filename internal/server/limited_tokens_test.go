@@ -57,6 +57,8 @@ var limitedTokenRoutes = map[string]auth.Right{
 	"POST /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/stop": auth.RightDeploy,
 	"POST /api/stacks/{host}/{name}/jobs/{job}/pause":           auth.RightDeploy,
 	"POST /api/stacks/{host}/{name}/jobs/{job}/resume":          auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/saves/{service}/pause":      auth.RightDeploy,
+	"POST /api/stacks/{host}/{name}/saves/{service}/resume":     auth.RightDeploy,
 }
 
 // limited makes a token limited to those stacks, or to all without any.

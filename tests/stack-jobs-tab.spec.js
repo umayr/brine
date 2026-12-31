@@ -231,3 +231,37 @@ test('a job that a nightly schedule runs shows those runs', async ({ page }) => 
   await runs.nth(1).locator('.job-log').scrollIntoViewIfNeeded();
   await expect(runs.nth(1)).toContainText('Log unavailable');
 });
+
+test('a scheduled save is a row of its own, paused and resumed by keyboard at 390 px', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await open(page);
+  await expect(page.locator('[data-save]')).toHaveCount(2);
+  const save = page.locator('[data-save="media-sync"]'), opener = page.locator('#save-media-sync-opens'), pause = page.locator('#save-media-sync-pause');
+  await expect(save).toContainText('Save · daily 04:30');
+  const next = save.locator('[data-job-next]');
+  await expect(next).toContainText('04:30');
+
+  await opener.press('Enter');
+  await expect(save.locator('[data-save-last]')).toContainText('Last saved');
+  await expect(save.locator('[data-job-zone]')).toContainText('UTC');
+  await opener.focus();
+  await page.keyboard.press('Tab');
+  await expect(pause).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(pause).toHaveText('Resume');
+  await expect(pause).toBeFocused();
+  await expect(next).toHaveText('paused');
+  await expect(save.locator('[data-job-paused]')).toContainText('by admin');
+  await expect(opener).toHaveAttribute('aria-expanded', 'true');
+  // The job of the same name is not paused with it.
+  await expect(act(page, 'media-sync', 'pause')).toHaveText('Pause');
+  await Promise.all([read(page), page.locator('#stack-jobs-refresh').click()]);
+  await expect(pause).toHaveText('Resume');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath('save-paused-390.png'), fullPage: true, animations: 'disabled' });
+
+  await pause.press('Enter');
+  await expect(pause).toHaveText('Pause');
+  await expect(next).toContainText('04:30');
+  await expect(save.locator('[data-job-paused]')).toHaveCount(0);
+});

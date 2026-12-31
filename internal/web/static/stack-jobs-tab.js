@@ -44,8 +44,8 @@
     const { elt } = event.detail;
     if (!act(elt)) return;
     pressed = elt === document.activeElement ? elt.id : '';
-    refusals.delete(elt.closest('[data-job]').dataset.job);
-    elt.closest('[data-job]').querySelector('[data-job-refusal]')?.remove();
+    refusals.delete(elt.closest('li.job-row').id);
+    elt.closest('li.job-row').querySelector('[data-job-refusal]')?.remove();
     // A read that was sent before would show what was so before.
     window.htmx.trigger(list, 'htmx:abort');
   });
@@ -53,9 +53,9 @@
   let settling = false;
   function settled() {
     settling = false;
-    for (const row of list.querySelectorAll('[data-job]')) {
-      const said = row.querySelector('[data-job-refusal]'), kept = refusals.get(row.dataset.job);
-      if (said) refusals.set(row.dataset.job, said);
+    for (const row of list.querySelectorAll('li.job-row')) {
+      const said = row.querySelector('[data-job-refusal]'), kept = refusals.get(row.id);
+      if (said) refusals.set(row.id, said);
       else if (kept) row.querySelector('.stack-row-more').before(kept);
     }
     if (pressed && !acting() && (!document.activeElement || document.activeElement === document.body)) document.getElementById(pressed)?.focus();
@@ -77,7 +77,7 @@
       const { elt } = event.detail;
       if (act(elt)) showToast(elt.getAttribute('aria-label') + ' not confirmed', 'error', 'Brine did not answer, so whether it was done is not known.');
       else if (elt.matches('.job-log')) elt.textContent = 'Log not readable';
-      else if (elt === list && !list.querySelector('[data-job]')) list.textContent = 'Jobs not readable';
+      else if (elt === list && !list.querySelector('li.job-row')) list.textContent = 'Jobs not readable';
     });
   }
   list.addEventListener('htmx:afterRequest', () => queueMicrotask(schedule));

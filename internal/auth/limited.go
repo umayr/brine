@@ -122,6 +122,8 @@ var limitedRoutes = map[string]Right{
 	"POST /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/stop": RightDeploy,
 	"POST /api/stacks/{host}/{name}/jobs/{job}/pause":           RightDeploy,
 	"POST /api/stacks/{host}/{name}/jobs/{job}/resume":          RightDeploy,
+	"POST /api/stacks/{host}/{name}/saves/{service}/pause":      RightDeploy,
+	"POST /api/stacks/{host}/{name}/saves/{service}/resume":     RightDeploy,
 }
 
 // Limit is what a limited token is for. Groups of stacks belong here, beside

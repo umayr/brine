@@ -1,6 +1,6 @@
 package deploys
 
-// What Brine keeps of the job schedules: the moment it first knew each, the
+// What Brine keeps of the schedules of jobs and saves: the moment it first knew each, the
 // pauses, and what became of the newest due time. The runs are the host's to
 // keep.
 
@@ -27,7 +27,7 @@ type Pause struct {
 	By string    `json:"by"`
 }
 
-// scheduledJob is one job's schedule. One without a Schedule is only a pause,
+// scheduledJob is the schedule of one job, or of the save of one service's data. One without a Schedule is only a pause,
 // kept for when the job has one again.
 type scheduledJob struct {
 	Schedule host.JobSchedule `json:"schedule,omitzero"`
@@ -54,11 +54,29 @@ func (j scheduledJob) changed(schedule host.JobSchedule, zone string, now time.T
 	return scheduledJob{Schedule: schedule, Zone: zone, Since: now, Paused: j.Paused, Missed: j.Missed, MissedWhy: j.MissedWhy}
 }
 
-// scheduledStack are the schedules of one stack's jobs, by job.
+// scheduledStack are the schedules of one stack's jobs, by job, and of the
+// saves of its services' data, by service. A job and a service may have the same
+// name, so they are kept apart.
 type scheduledStack struct {
-	Born time.Time               `json:"born"`
-	Host string                  `json:"host"`
-	Jobs map[string]scheduledJob `json:"jobs"`
+	Born  time.Time               `json:"born"`
+	Host  string                  `json:"host"`
+	Jobs  map[string]scheduledJob `json:"jobs"`
+	Saves map[string]scheduledJob `json:"saves,omitempty"`
+}
+
+// kind are the schedules of the saves, or of the jobs.
+func (e scheduledStack) kind(save bool) map[string]scheduledJob {
+	if save {
+		return e.Saves
+	}
+	return e.Jobs
+}
+
+func (e *scheduledStack) put(save bool, name string, j scheduledJob) {
+	if save && e.Saves == nil {
+		e.Saves = map[string]scheduledJob{}
+	}
+	e.kind(save)[name] = j
 }
 
 // of makes e the schedules of stack on host. Those of another stack of the same
@@ -66,10 +84,12 @@ type scheduledStack struct {
 func (e *scheduledStack) of(stack *store.Stack, host string) {
 	switch {
 	case !e.Born.Equal(stack.CreatedAt):
-		e.Jobs = nil
+		e.Jobs, e.Saves = nil, nil
 	case e.Host != host:
-		for name, j := range e.Jobs {
-			e.forget(name, j)
+		for _, save := range []bool{false, true} {
+			for name, j := range e.kind(save) {
+				e.forget(save, name, j)
+			}
 		}
 	}
 	e.Born, e.Host = stack.CreatedAt, host
@@ -78,17 +98,17 @@ func (e *scheduledStack) of(stack *store.Stack, host string) {
 	}
 }
 
-// forget drops the job's schedule and keeps its pause.
-func (e *scheduledStack) forget(name string, j scheduledJob) {
+// forget drops the schedule of the job or save and keeps its pause.
+func (e *scheduledStack) forget(save bool, name string, j scheduledJob) {
 	if j.Paused == nil {
-		delete(e.Jobs, name)
+		delete(e.kind(save), name)
 		return
 	}
-	e.Jobs[name] = scheduledJob{Paused: j.Paused}
+	e.put(save, name, scheduledJob{Paused: j.Paused})
 }
 
 func (e scheduledStack) clone() scheduledStack {
-	e.Jobs = maps.Clone(e.Jobs)
+	e.Jobs, e.Saves = maps.Clone(e.Jobs), maps.Clone(e.Saves)
 	return e
 }
 
@@ -184,11 +204,12 @@ func (s *scheduleStore) apply(id store.StackID, f func(*scheduledStack)) (map[st
 	before, was := s.stacks[id]
 	now := before.clone()
 	f(&now)
-	if len(now.Jobs) == 0 && !was || reflect.DeepEqual(before, now) {
+	empty := len(now.Jobs)+len(now.Saves) == 0
+	if empty && !was || reflect.DeepEqual(before, now) {
 		return nil, false
 	}
 	next := maps.Clone(s.stacks)
-	if len(now.Jobs) == 0 {
+	if empty {
 		delete(next, id)
 	} else {
 		next[id] = now

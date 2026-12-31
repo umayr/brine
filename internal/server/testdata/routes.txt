@@ -223,6 +223,8 @@ POST /api/stacks/{host}/{name}/plan	deployer	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/recover	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/restart	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/restore-data	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{host}/{name}/saves/{service}/pause	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{host}/{name}/saves/{service}/resume	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/stacks/{host}/{name}/teardown	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
@@ -381,6 +383,8 @@ POST /web/stacks/{host}/{name}/move/review	owner	csrf	GET:405 PUT:405 PATCH:405 
 POST /web/stacks/{host}/{name}/move/start	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/move/unmark	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/reliability	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/save-tab/{service}/pause	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/save-tab/{service}/resume	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/update-rule	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/update-rule/group	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/update-rule/off	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
