@@ -20,8 +20,11 @@ import (
 var (
 	// ErrNoLevel is the answer once the person's line is gone, or they are
 	// disabled.
-	ErrNoLevel       = &Problem{409, "they no longer have Propose for this stack; discard the draft"}
-	ErrNotYours      = &Problem{403, "you no longer have Propose for this stack"}
+	ErrNoLevel  = &Problem{409, "they no longer have Propose for this stack; discard the draft"}
+	ErrNotYours = &Problem{403, "you no longer have Propose for this stack"}
+	// ErrAccessUnread answers the author and the owner while it cannot be told
+	// which of the two above holds.
+	ErrAccessUnread  = &Problem{503, "access cannot be read right now, so nothing was changed"}
 	ErrPersonGit     = &Problem{409, "this stack's files come from Git, so a change belongs in its repository"}
 	ErrFilesChanged  = &Problem{409, "the stack's files changed since you opened them; reload the page"}
 	ErrNothing       = &Problem{409, "nothing is changed"}
@@ -118,24 +121,46 @@ func (s *Service) personChange(id store.StackID, handle string, in Change) (prop
 	return proposal{Draft: d, stack: st, entrypoint: now.Entrypoint, source: now.Files}, nil
 }
 
+// may is whether the person may propose for the stack now. Where that cannot be
+// told it is ErrAccessUnread, and where nothing tells it, no.
+func (s *Service) may(handle string, id store.StackID, made time.Time) (bool, error) {
+	if s.MayPropose == nil {
+		return false, nil
+	}
+	may, err := s.MayPropose(handle, id, made)
+	if err != nil {
+		return false, ErrAccessUnread
+	}
+	return may, nil
+}
+
 // still is nil while the person may propose for the stack of d.
 func (s *Service) still(handle string, id store.StackID, made time.Time) func() error {
 	return func() error {
-		if s.MayPropose == nil || !s.MayPropose(handle, id, made) {
+		may, err := s.may(handle, id, made)
+		if err == nil && !may {
 			return ErrNotYours
 		}
-		return nil
+		return err
 	}
 }
 
-// stillMay is false for a person's draft whose author may no longer propose.
-func (s *Service) stillMay(d drafts.Draft) bool {
+// stillMay is nil for a token's draft, and for a person's while its author may
+// propose. It is ErrNoLevel once they may not.
+func (s *Service) stillMay(d drafts.Draft) error {
 	handle, person := d.Person()
 	if !person {
-		return true
+		return nil
 	}
 	made, err := time.Parse(time.RFC3339Nano, d.Made)
-	return err == nil && s.still(handle, d.StackID, made)() == nil
+	if err != nil {
+		return ErrNoLevel
+	}
+	may, err := s.may(handle, d.StackID, made)
+	if err == nil && !may {
+		return ErrNoLevel
+	}
+	return err
 }
 
 // ProposeChange keeps the person's change as their one draft for the stack. It

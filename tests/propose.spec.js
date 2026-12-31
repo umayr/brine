@@ -27,13 +27,25 @@ async function owner(browser) {
   return page;
 }
 
-// The one the fixture's provider signs in.
-async function sam(browser) {
-  const page = await (await browser.newContext()).newPage();
+// The fixture's provider signs in whom the cookie names.
+async function signedIn(browser, name) {
+  const context = await browser.newContext();
+  await context.addCookies([{ name: 'fixture-person', value: name, url: root }]);
+  const page = await context.newPage();
   await page.goto(`${root}/login/oidc?next=${encodeURIComponent(stack)}`);
   await page.waitForURL(`${root}${stack}**`);
   await page.goto(`${root}${stack}?tab=compose`);
   return page;
+}
+
+async function give(admin, name) {
+  await admin.goto(`${root}/settings/people/access?handle=sso%3A${name}`);
+  await admin.locator('[data-access-add]').click();
+  const line = admin.locator('[data-access-lines] [data-line]').first();
+  await line.locator('[name="target"]').selectOption('stack:local/homepage');
+  await line.locator('[name="level"]').selectOption('propose');
+  await admin.locator('#person-access button[type="submit"]').first().click();
+  await expect(line.locator('[name="level"]')).toHaveValue('propose');
 }
 
 // Types a line at the end of the file that is shown.
@@ -48,15 +60,9 @@ async function write(page, line) {
 test('A person proposes a change and an owner accepts it', async ({ browser }) => {
   test.setTimeout(120_000);
   const admin = await owner(browser);
-  await admin.goto(`${root}/settings/people/access?handle=sso%3Asam`);
-  await admin.locator('[data-access-add]').click();
-  const line = admin.locator('[data-access-lines] [data-line]').first();
-  await line.locator('[name="target"]').selectOption('stack:local/homepage');
-  await line.locator('[name="level"]').selectOption('propose');
-  await admin.locator('#person-access button[type="submit"]').first().click();
-  await expect(line.locator('[name="level"]')).toHaveValue('propose');
+  await give(admin, 'sam');
 
-  const page = await sam(browser);
+  const page = await signedIn(browser, 'sam');
   await expect(page.locator('#propose-form')).toBeVisible();
   await expect(page.locator('[data-propose-file]:visible .cm-content')).toBeVisible();
   await expect(page.locator('#propose-state')).toHaveCount(0);
@@ -110,4 +116,32 @@ test('A person proposes a change and an owner accepts it', async ({ browser }) =
   await page.goto(`${root}${stack}?tab=compose`);
   await expect(page.locator('#propose-state')).toHaveCount(0);
   await expect(page.locator('[data-propose-file]:visible .cm-content')).toContainText('// proposed by sam');
+
+  // Another's proposal is accepted while sam's waits: sam is shown what theirs
+  // now changes, and only then can propose it again.
+  await write(page, '// second by sam');
+  await page.locator('#propose-save').click();
+  await expect(page.locator('[data-propose-word]')).toHaveText('Waiting');
+  await expect(page.locator('#propose-since')).toHaveCount(0);
+  await give(admin, 'eli');
+  const eli = await signedIn(browser, 'eli');
+  await write(eli, '// by eli');
+  await eli.locator('#propose-save').click();
+  await expect(eli.locator('[data-propose-word]')).toHaveText('Waiting');
+  await admin.goto(`${root}/attention`);
+  await admin.locator('a[href^="/drafts/"]').first().click();
+  await expect(admin.getByText(/Saved by eli/).first()).toBeVisible();
+  await expect(accept).toBeEnabled();
+  await accept.click();
+  await admin.waitForURL(`${root}${stack}**`);
+
+  await page.reload();
+  await expect(page.locator('[data-propose-word]')).toHaveText('Outdated');
+  await expect(page.locator('#propose-since .ui-diff-src-remove')).toContainText('// by eli');
+  await fitsEverywhere(page, 'outdated');
+  await page.locator('#propose-since pre').focus();
+  await expect(page.locator('#propose-since pre')).toBeFocused();
+  await page.locator('#propose-save').press('Enter');
+  await expect(page.locator('[data-propose-word]')).toHaveText('Waiting');
+  await expect(page.locator('#propose-since')).toHaveCount(0);
 });

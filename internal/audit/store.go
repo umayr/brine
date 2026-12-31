@@ -102,11 +102,14 @@ type Entry struct {
 	// "emergency" or "force". Never a value a person typed.
 	Options []string `json:"options,omitempty"`
 	// Volumes are those a request was sent to delete, by name.
-	Volumes   []string `json:"volumes,omitempty"`
-	Result    string   `json:"result"`
-	Status    int      `json:"status"`
-	RequestID string   `json:"request_id,omitempty"`
-	Remote    string   `json:"remote,omitempty"`
+	Volumes []string `json:"volumes,omitempty"`
+	// Author is whose draft was accepted or discarded: a person's handle, or
+	// the token's name. The actor is who did that.
+	Author    string `json:"author,omitempty"`
+	Result    string `json:"result"`
+	Status    int    `json:"status"`
+	RequestID string `json:"request_id,omitempty"`
+	Remote    string `json:"remote,omitempty"`
 	// Op links the started and result entries of one operation-starting request.
 	Op string `json:"op,omitempty"`
 	// Count is how many requests alike this entry stands for, when it is not
@@ -268,6 +271,7 @@ func encode(e Entry) ([]byte, error) {
 	e.Via, e.Action, e.Object = clean(e.Via, 16), clean(e.Action, 64), clean(e.Object, object)
 	e.Host, e.Stack, e.Revision = clean(e.Host, 64), clean(e.Stack, 128), clean(e.Revision, 80)
 	e.StackID = store.StackID(clean(string(e.StackID), 128))
+	e.Author = clean(e.Author, 128)
 	options := make([]string, 0, len(e.Options))
 	for _, o := range e.Options {
 		options = append(options, clean(o, 16))

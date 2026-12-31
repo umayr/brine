@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -109,6 +110,38 @@ func TestDraftLimits(t *testing.T) {
 	d := draft("third")
 	d.AuthorID = "two"
 	save(t, s, d)
+}
+
+// What tokens save leaves people their room, and the other way round.
+func TestPeoplesAndTokensDraftsAreCountedApart(t *testing.T) {
+	s := Open(t.TempDir())
+	proposed := func(who int, stack string) error {
+		d := draft(stack)
+		d.AuthorID = personPrefix + strconv.Itoa(who)
+		d.Author, d.Maker = d.AuthorID, d.AuthorID
+		_, err := s.Save(d)
+		return err
+	}
+	for range MaxPerStack {
+		save(t, s, draft("web"))
+	}
+	for i := range MaxPerStack {
+		if err := proposed(i, "web"); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if err := proposed(MaxPerStack, "web"); !errors.Is(err, ErrFull) {
+		t.Fatal(err)
+	}
+	for i := MaxPerStack; i < MaxDrafts; i++ {
+		if err := proposed(i, "s"+strconv.Itoa(i)); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if err := proposed(MaxDrafts, "more"); !errors.Is(err, ErrFull) {
+		t.Fatal(err)
+	}
+	save(t, s, draft("other"))
 }
 
 func TestAReplacedDraftKeepsItsEndAndItsAuthor(t *testing.T) {

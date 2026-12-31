@@ -7,7 +7,11 @@
     <span class="ui-grow"></span>
     <button type="button" id="propose-withdraw" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{$.Ref}}/propose/withdraw" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:drop" data-ask="Take back" hx-confirm="Take back your proposal? Its text is lost.">Take back</button>
   </div>{{end}}
-  <form id="propose-form" class="nf-editor" hx-post="/web/stacks/{{.Ref}}/propose" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:drop">
+  {{if .Outdated}}<div id="propose-since">
+    <p class="set-note">The stack's files changed since you proposed.</p>
+    {{template "ui/file-diffs" .Since}}
+  </div>{{end}}
+  <form id="propose-form" class="nf-editor" autocomplete="off" hx-post="/web/stacks/{{.Ref}}/propose" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:drop">
     <input type="hidden" name="base" value="{{.Base}}">
     <div class="nf-actions">
       <input class="ui-input nf-note" type="text" name="note" maxlength="1000" autocomplete="off" aria-label="Note" placeholder="Note (optional)" value="{{.Note}}">

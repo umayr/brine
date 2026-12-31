@@ -122,6 +122,9 @@ type access struct {
 	of     *Authenticator
 	all    Level
 	stacks []leveled
+	// unread is the most that lines for groups would give, where the groups
+	// could not be read and so those lines cover nothing.
+	unread Level
 }
 
 type leveled struct {
@@ -135,7 +138,7 @@ func (a *Authenticator) resolve(lines []Line) *access {
 	out := &access{of: a}
 	given := map[string][]BoundStack{}
 	var groups map[string]Group
-	read := false
+	read, unread := false, false
 	for _, l := range lines {
 		switch {
 		case l.All:
@@ -147,9 +150,14 @@ func (a *Authenticator) resolve(lines []Line) *access {
 				found, err := a.groups()
 				if err == nil {
 					groups = found
+				} else {
+					unread = true
 				}
 			}
 			read = true
+			if unread {
+				out.unread = max(out.unread, l.Level)
+			}
 			for _, s := range groups[l.Group].Stacks {
 				out.stacks = append(out.stacks, leveled{s, l.Level})
 				given[l.Group] = append(given[l.Group], s)
@@ -215,34 +223,60 @@ func LinesDeploy(ctx context.Context) bool {
 }
 
 // ProposingPerson is the person signed in with ctx's browser session whose
-// lines let them propose changes to this very stack. A token is never one.
+// level on this very stack is propose, and so is offered Propose: one with a
+// level above saves the files. A token is never one.
 func ProposingPerson(ctx context.Context, id store.StackID, made time.Time) (handle string, ok bool) {
 	info, _ := ctx.Value(ctxKey{}).(requestInfo)
 	lines := cmp.Or(info.held, info.raised)
-	if info.method != "cookie" || info.person == "" || lines == nil || lines.level(id, made) < LevelPropose {
+	if info.method != "cookie" || info.person == "" || lines == nil || lines.level(id, made) != LevelPropose {
 		return "", false
 	}
 	return info.person, true
 }
 
+// ErrAccessUnread: what a person may do cannot be told right now. It permits
+// nothing, and does not say that they have lost anything.
+var ErrAccessUnread = errors.New("access cannot be read right now")
+
+// ProposeUnread reports a signed-in person whom [ProposingPerson] turns down
+// where a group that could not be read may give them the level.
+func ProposeUnread(ctx context.Context) bool {
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	lines := cmp.Or(info.held, info.raised)
+	return info.method == "cookie" && info.person != "" && lines != nil && lines.unread >= LevelPropose
+}
+
 // MayPropose reports whether the person of handle may, as things are now,
 // propose changes to this very stack, or is an owner. Their open drafts can be
-// changed and accepted only while it is true. a.mu and no lock of a stack's
-// groups may be held.
-func (a *Authenticator) MayPropose(handle string, id store.StackID, made time.Time) bool {
+// changed and accepted only while it is true. It is ErrAccessUnread while that
+// cannot be told: with sign-in off, or the people or a group that could say so
+// unreadable. a.mu and no lock of a stack's groups may be held.
+func (a *Authenticator) MayPropose(handle string, id store.StackID, made time.Time) (bool, error) {
 	a.mu.Lock()
+	if a.oidc == nil || a.people == nil || a.people.broken {
+		a.mu.Unlock()
+		return false, ErrAccessUnread
+	}
 	var role Role
 	var lines []Line
-	if a.oidc != nil && a.people != nil && !a.people.broken {
-		if one := a.people.person(handle); one != nil && !one.Disabled && one.Issuer == a.oidc.issuer {
-			role, lines = one.role(), slices.Clone(one.Lines)
-		}
+	if one := a.people.person(handle); one != nil && !one.Disabled && one.Issuer == a.oidc.issuer {
+		role, lines = one.role(), slices.Clone(one.Lines)
 	}
 	a.mu.Unlock()
 	if role != 0 {
-		return role == RoleOwner
+		return role == RoleOwner, nil
 	}
-	return len(lines) > 0 && a.resolve(lines).level(id, made) >= LevelPropose
+	if len(lines) == 0 {
+		return false, nil
+	}
+	found := a.resolve(lines)
+	if found.level(id, made) >= LevelPropose {
+		return true, nil
+	}
+	if found.unread >= LevelPropose {
+		return false, ErrAccessUnread
+	}
+	return false, nil
 }
 
 // MayTakeOver reports whether ctx's request may have a deploy take over
@@ -355,24 +389,25 @@ var heldRoutes = map[string]bool{
 	"DELETE /api/stacks/{host}/{name}/waiting":                   true,
 	"POST /web/stacks/{host}/{name}/logs/save":                   true,
 	"POST /web/stacks/{host}/{name}/validate/saved":              true,
-	// Their own proposed change, which the handler gives to no level below
-	// propose.
-	"POST /web/stacks/{host}/{name}/propose":                   true,
-	"POST /web/stacks/{host}/{name}/propose/check":             true,
-	"POST /web/stacks/{host}/{name}/propose/withdraw":          true,
-	"POST /web/stacks/{host}/{name}/updates":                   true,
-	"POST /web/stacks/{host}/{name}/backups/run":               true,
-	"POST /web/stacks/{host}/{name}/job-tab/{job}/run":         true,
-	"POST /web/stacks/{host}/{name}/job-tab/{job}/stop":        true,
-	"POST /web/stacks/{host}/{name}/job-tab/{job}/pause":       true,
-	"POST /web/stacks/{host}/{name}/job-tab/{job}/resume":      true,
-	"POST /web/stacks/{host}/{name}/save-tab/{service}/pause":  true,
-	"POST /web/stacks/{host}/{name}/save-tab/{service}/resume": true,
-	"POST /web/stacks/{host}/{name}/host/plan":                 true,
-	"POST /web/stacks/{host}/{name}/host/apply":                true,
-	"POST /web/stacks/{host}/{name}/host/update-pull":          true,
-	"POST /web/stacks/{host}/{name}/host/cancel":               true,
-	"POST /web/stacks/{host}/{name}/host/discard":              true,
+	"POST /web/stacks/{host}/{name}/updates":                     true,
+	"POST /web/stacks/{host}/{name}/backups/run":                 true,
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/run":           true,
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/stop":          true,
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/pause":         true,
+	"POST /web/stacks/{host}/{name}/job-tab/{job}/resume":        true,
+	"POST /web/stacks/{host}/{name}/save-tab/{service}/pause":    true,
+	"POST /web/stacks/{host}/{name}/save-tab/{service}/resume":   true,
+	"POST /web/stacks/{host}/{name}/host/plan":                   true,
+	"POST /web/stacks/{host}/{name}/host/apply":                  true,
+	"POST /web/stacks/{host}/{name}/host/update-pull":            true,
+	"POST /web/stacks/{host}/{name}/host/cancel":                 true,
+	"POST /web/stacks/{host}/{name}/host/discard":                true,
+
+	// Their own proposed change, which the handler gives to the level propose
+	// alone.
+	"POST /web/stacks/{host}/{name}/propose":          true,
+	"POST /web/stacks/{host}/{name}/propose/check":    true,
+	"POST /web/stacks/{host}/{name}/propose/withdraw": true,
 
 	// Their stacks, and counts over those.
 	"GET /":                    true,

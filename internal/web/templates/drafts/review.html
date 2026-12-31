@@ -14,7 +14,8 @@
   <div class="ui-head"><h1 class="ui-head-title">{{if .New}}Draft of a new stack: {{.Stack}}{{else}}Draft for {{.Stack}}{{end}}</h1></div>
   <div class="ui-statusline"><span>Saved by {{personName .Author}} {{template "stack-time" .Saved}}</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span>ends {{template "stack-time" .Expires}}</span></div>
   {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Blocked}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "id" "draft-blocked"))}}<b>Cannot be accepted</b>{{template "ui/alert-more"}}<span>{{.Blocked}}</span>{{template "ui/alert-end"}}{{end}}
+  {{$blocked := "wrong"}}{{if .BlockedUnknown}}{{$blocked = "unknown"}}{{end}}
+  {{if .Blocked}}{{template "ui/alert-open" (dict "Level" $blocked "Role" "status" "Attr" (attr "id" "draft-blocked"))}}<b>Cannot be accepted</b>{{template "ui/alert-more"}}<span>{{.Blocked}}</span>{{template "ui/alert-end"}}{{end}}
   {{with .Note}}<figure class="draft-note"><figcaption>{{if $.ByPerson}}Note{{else}}The agent's note{{end}}</figcaption><blockquote>{{.}}</blockquote></figure>{{end}}
   {{end}}
 

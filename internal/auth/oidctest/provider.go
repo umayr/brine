@@ -1,5 +1,4 @@
-// Package oidctest is an OpenID Connect provider for tests and the fixture
-// program.
+// Package oidctest is an OpenID Connect provider for tests.
 package oidctest
 
 import (
@@ -24,14 +23,13 @@ const (
 	ClientSecret = "synthetic-client-secret-0123456789"
 )
 
-// T is what the provider needs of a test. The fixture program, which is none,
-// gives its own.
+// T is what the provider needs of a test, which the UI fixture gives it too.
 type T interface {
 	Helper()
+	Error(args ...any)
+	Fatal(args ...any)
+	Fatalf(format string, args ...any)
 	Cleanup(func())
-	Error(...any)
-	Fatal(...any)
-	Fatalf(string, ...any)
 }
 
 // Provider is an OpenID Connect provider in a test. Its knobs each make
@@ -56,6 +54,9 @@ type Provider struct {
 	Sign      func(payload []byte) string
 	KeysDown  bool
 	TokenBody func(w http.ResponseWriter, r *http.Request) bool
+	// SignIn lets a browser sign in at /authorize, which is not there without
+	// it. It is called with Mu held, and may set Claims and UserInfo.
+	SignIn func(r *http.Request)
 	// Secrets is everything issued, none of which may reach a log.
 	Secrets []string
 }
@@ -116,16 +117,6 @@ func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		send(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &p.Key.PublicKey, KeyID: p.KID, Algorithm: "RS256", Use: "sig"}}})
-	case "/authorize":
-		// A browser that came here signs in at once, as the one Claims and
-		// UserInfo name. Tests call Authorize instead.
-		to, err := url.Parse(r.URL.Query().Get("redirect_uri"))
-		if err != nil || to.Hostname() != "127.0.0.1" {
-			http.Error(w, "bad redirect_uri", http.StatusBadRequest)
-			return
-		}
-		to.RawQuery = p.code(r.URL.Query()).Encode()
-		http.Redirect(w, r, to.String(), http.StatusSeeOther)
 	case "/userinfo":
 		send(p.UserInfo)
 	case "/token":
@@ -164,6 +155,13 @@ func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
 		access := "synthetic-access-token-" + r.PostForm.Get("code")
 		p.Secrets = append(p.Secrets, access, idToken, r.PostForm.Get("code_verifier"))
 		send(map[string]any{"access_token": access, "token_type": "Bearer", "expires_in": 3600, "id_token": idToken})
+	case "/authorize":
+		if p.SignIn == nil {
+			http.NotFound(w, r)
+			return
+		}
+		p.SignIn(r)
+		http.Redirect(w, r, r.URL.Query().Get("redirect_uri")+"?"+p.codeLocked(r.URL.Query()).Encode(), http.StatusSeeOther)
 	default:
 		http.NotFound(w, r)
 	}
@@ -179,14 +177,14 @@ func (p *Provider) Authorize(location string) url.Values {
 	}
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
-	return p.code(u.Query())
+	return p.codeLocked(u.Query())
 }
 
-// code issues a code for what was asked. The caller holds p.Mu.
-func (p *Provider) code(asked url.Values) url.Values {
+func (p *Provider) codeLocked(asked url.Values) url.Values {
+	state := asked.Get("state")
 	p.n++
-	code := "synthetic-code-" + string(rune('a'+p.n%26)) + "-" + asked.Get("state")[:min(8, len(asked.Get("state")))]
+	code := "synthetic-code-" + string(rune('a'+p.n%26)) + "-" + state[:min(8, len(state))]
 	p.Codes[code] = asked
 	p.Secrets = append(p.Secrets, code)
-	return url.Values{"code": {code}, "state": {asked.Get("state")}}
+	return url.Values{"code": {code}, "state": {state}}
 }

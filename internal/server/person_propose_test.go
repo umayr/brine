@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/auth/oidctest"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/switches"
@@ -192,10 +194,13 @@ func TestAPersonsProposalIsAcceptedByAnOwner(t *testing.T) {
 	said := map[string]string{}
 	for _, e := range log.Entries {
 		if strings.HasPrefix(e.Action, "draft.") {
-			said[e.Action] = e.Actor + " " + e.Stack + " " + strings.Join(e.Options, ",")
+			said[e.Action] = e.Actor + " " + e.Stack + " " + e.Author
 		}
 	}
-	if said["draft.propose"] != "sso:ola app " || said["draft.accept"] != "admin app " {
+	if _, page = rig.read(rig.owner, "/settings/audit"); !strings.Contains(page, "<dt>Author</dt><dd><bdi>sso:ola</bdi>") {
+		t.Error("the audit page does not say whose it was")
+	}
+	if said["draft.propose"] != "sso:ola app " || said["draft.accept"] != "admin app sso:ola" {
 		t.Fatalf("the log: %q", said)
 	}
 }
@@ -265,6 +270,74 @@ func TestEachPersonHasOneDraftOfTheirOwn(t *testing.T) {
 	}
 	if w := rig.accept(other.ID); w.Code != 409 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestAnOutdatedProposalIsShownAgainstTheFilesNow(t *testing.T) {
+	t.Parallel()
+	rig := newLevelRig(t)
+	ola := rig.with("ola", "app", auth.LevelPropose)
+	d := rig.proposed(ola, "newer", `"example.test/web:2"`)
+	before := rig.base("app")
+	const tab = "/stacks/local/app?tab=compose"
+	if _, page := rig.read(ola, tab); strings.Contains(page, "propose-since") {
+		t.Fatal("said to have changed")
+	}
+	write := func(name, text string) {
+		t.Helper()
+		testutil.OK(t, rig.stacks.WriteFile("app", name, text))
+	}
+	write("compose.pkl", rig.source("app", "compose.pkl")+"// the owner's\n")
+	// The page from before the change sends what would take the line out.
+	old := url.Values{"base": {before}, "file:compose.pkl": {proposeRecipe(`"example.test/web:2"`)}}
+	if w := rig.proposes(ola, "app", "", old); !strings.Contains(html.UnescapeString(w.Body.String()), "changed since you opened them") || w.Header().Get("HX-Redirect") != "" {
+		t.Fatal(w.Code, w.Body)
+	}
+	_, page := rig.read(ola, tab)
+	for _, want := range []string{`data-propose-word>Outdated<`, `id="propose-since"`, "The stack's files changed since you proposed.", `>- // the owner's<`, `value="` + rig.base("app") + `"`} {
+		if !strings.Contains(page, want) {
+			t.Error("the tab lacks", want)
+		}
+	}
+	if d.Base == rig.base("app") || strings.Index(page, `id="propose-since"`) > strings.Index(page, `id="propose-form"`) {
+		t.Error("not above the editor")
+	}
+
+	// Where not all of the difference can be shown, the page keeps the base of
+	// the proposal, which is refused.
+	testutil.OK(t, rig.s.agents.Drafts.Discard(d.ID))
+	w := rig.proposes(ola, "app", "", rig.form("app", "with a file", map[string]string{"extra.conf": "mine\n"}))
+	if w.Header().Get("HX-Redirect") == "" {
+		t.Fatal(w.Body)
+	}
+	d = rig.open()[0]
+	testutil.OK(t, rig.stacks.WriteFileBytes("app", "extra.conf", []byte("\x00\x01")))
+	_, page = rig.read(ola, tab)
+	if !strings.Contains(page, `value="`+d.Base+`"`) || strings.Contains(page, `value="`+rig.base("app")+`"`) || !strings.Contains(page, "cannot be shown") {
+		t.Error("the new base is carried")
+	}
+}
+
+// A hidden "Draft to review" comes back when the person proposes something else,
+// which keeps the draft's ID.
+func TestAHiddenDraftComesBackWhenProposedAgain(t *testing.T) {
+	t.Parallel()
+	rig := newLevelRig(t)
+	ola := rig.with("ola", "app", auth.LevelPropose)
+	d := rig.proposed(ola, "first", `"example.test/web:2"`)
+	const menu = `aria-label="Hide: app Draft to review"`
+	keys := rig.hideKeys(t, rig.owner, "app Draft to review")
+	if w := rig.hide(rig.owner, url.Values{"for": {"keep"}, "key": keys}); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if _, page := rig.read(rig.owner, "/attention"); strings.Contains(page, menu) {
+		t.Fatal("not hidden")
+	}
+	if again := rig.proposed(ola, "second", `"example.test/web:3"`); again.ID != d.ID {
+		t.Fatal("another ID")
+	}
+	if _, page := rig.read(rig.owner, "/attention"); !strings.Contains(page, menu) {
+		t.Error("it stays hidden")
 	}
 }
 
@@ -366,7 +439,7 @@ func TestALineRemovedWhileTheRequestRuns(t *testing.T) {
 	// remove takes the line away when it is next asked for.
 	remove := func(name string) {
 		var once sync.Once
-		rig.s.agents.MayPropose = func(handle string, id store.StackID, made time.Time) bool {
+		rig.s.agents.MayPropose = func(handle string, id store.StackID, made time.Time) (bool, error) {
 			once.Do(func() { rig.people.give(t, name) })
 			return real(handle, id, made)
 		}
@@ -394,7 +467,7 @@ func TestALineRemovedWhileTheRequestRuns(t *testing.T) {
 	d := rig.proposed(p, "of dee", `"example.test/web:3"`)
 	form := rig.accepting(d.ID)
 	was, asked := rig.source("app", "compose.pkl"), 0
-	rig.s.agents.MayPropose = func(handle string, id store.StackID, made time.Time) bool {
+	rig.s.agents.MayPropose = func(handle string, id store.StackID, made time.Time) (bool, error) {
 		// The page's own reading of the draft comes first.
 		if asked++; asked == 2 {
 			rig.people.give(t, "dee")
@@ -441,7 +514,56 @@ func TestTheDraftOfAPersonWhoLostTheLevelCanOnlyBeDiscarded(t *testing.T) {
 			if w := rig.page("POST", "/drafts/"+d.ID+"/discard", url.Values{}); w.Code != 303 || len(rig.open()) != 0 {
 				t.Fatal("not discarded:", w.Code)
 			}
+			log, err := rig.s.audit.Read("", 0, 100)
+			testutil.OK(t, err)
+			i := slices.IndexFunc(log.Entries, func(e audit.Entry) bool { return e.Action == "draft.discard" })
+			if i < 0 || log.Entries[i].Author != "sso:ola" || log.Entries[i].Actor != "admin" {
+				t.Errorf("the log does not say whose was discarded: %+v", log.Entries)
+			}
 		})
+	}
+}
+
+// Not knowing is its own answer: nothing is changed, and nobody is told that the
+// level is gone or to discard.
+func TestAccessThatCannotBeReadIsSaidToBeUnknown(t *testing.T) {
+	t.Parallel()
+	rig := newLevelRig(t)
+	st, err := rig.stacks.Get("app")
+	testutil.OK(t, err)
+	group, err := rig.s.groups.Save(groups.Group{Name: "apps", Stacks: []groups.Member{member(st)}})
+	testutil.OK(t, err)
+	gus := rig.people.held(t, "gus", auth.Line{Group: group.ID, Level: auth.LevelPropose}, rig.lineOn("app", auth.LevelDeploy))
+	was := rig.source("app", "compose.pkl")
+	d := rig.proposed(gus, "by a group", `"example.test/web:2"`)
+	accepting, form := rig.accepting(d.ID), rig.form("app", "again", map[string]string{"extra.conf": "a\n"})
+	testutil.Write(t, filepath.Join(rig.s.Config.DataDir, "groups.json"), "not json")
+
+	check := func(who, body string) {
+		t.Helper()
+		body = strings.ToLower(html.UnescapeString(body))
+		if !strings.Contains(body, "access cannot be read right now") || strings.Contains(body, "no longer have") || strings.Contains(body, "discard it") {
+			t.Error(who, "is not told that it cannot be read:", body)
+		}
+	}
+	_, page := rig.read(rig.owner, "/drafts/"+d.ID)
+	i := strings.Index(page, `id="draft-blocked"`)
+	if i < 0 || strings.Contains(page, "/accept") {
+		t.Fatal("not blocked:", page)
+	}
+	check("the review page", page[i:i+600])
+	w := rig.page("POST", "/drafts/"+d.ID+"/accept", accepting)
+	if w.Code != 503 || rig.source("app", "compose.pkl") != was {
+		t.Fatal("accepted:", w.Code, w.Body)
+	}
+	check("the refusal of an accept", w.Body.String()[strings.Index(w.Body.String(), "Not accepted"):][:200])
+	// Their own line still admits them, and not to change the draft.
+	for _, action := range []string{"", "check", "withdraw"} {
+		w := rig.proposes(gus, "app", action, form)
+		if w.Header().Get("HX-Redirect") != "" {
+			t.Fatal(action, "was done")
+		}
+		check("the refusal of "+action, w.Body.String())
 	}
 }
 
@@ -605,7 +727,6 @@ func TestThePersonWhoProposedIsNoSecondPerson(t *testing.T) {
 	d := rig.withTriggers()
 	trigger := rig.trigger(d, webhooks.Trigger{Name: "ci", Action: "deploy", Enabled: true})
 	ola := rig.with("ola", "app", auth.LevelPropose)
-	carol := rig.with("carol", "app", auth.LevelDeploy)
 	draft := rig.proposed(ola, "newer", `"example.test/web:2"`)
 	if w := rig.accept(draft.ID); w.Code != 303 {
 		t.Fatal(w.Code, w.Body)
@@ -619,16 +740,30 @@ func TestThePersonWhoProposedIsNoSecondPerson(t *testing.T) {
 	if err != nil || waiting == nil || rig.host.appliesNow() != applied {
 		t.Fatal("the trigger's plan does not wait", waiting, err)
 	}
-	apply := func(p principal) string {
-		return rig.send(rig.submit(p, "/web/stacks/local/app/host/apply", url.Values{"request": {waiting.RequestID}})).Body.String()
+	apply := func(p principal, request string) string {
+		return rig.send(rig.submit(p, "/web/stacks/local/app/host/apply", url.Values{"request": {request}})).Body.String()
 	}
-	for who, p := range map[string]principal{"who proposed": ola, "who accepted": rig.owner} {
-		if got := apply(p); !strings.Contains(got, "another person has to approve it") || rig.host.appliesNow() != applied {
+	barred := func(p principal, who, request string) {
+		t.Helper()
+		if got := apply(p, request); !strings.Contains(got, "another person has to approve it") || rig.host.appliesNow() != applied {
 			t.Errorf("%s approves it: %s", who, got)
 		}
 	}
-	if got := apply(carol); rig.host.appliesNow() != applied+1 {
-		t.Errorf("nobody can approve it: %s", got)
+	// An automatic plan, and a token's: who wrote the files does not approve.
+	barred(ola, "who proposed", waiting.RequestID)
+	barred(rig.owner, "who accepted", waiting.RequestID)
+	w := rig.do(rig.ownerToken, "POST", "/api/stacks/local/app/plan", nil)
+	found := regexp.MustCompile(`"request_id":"([^"]+)"`).FindStringSubmatch(w.Body.String())
+	if found == nil {
+		t.Fatal("no plan of a token:", w.Code, w.Body)
+	}
+	barred(ola, "who proposed, of a token's plan", found[1])
+	// A plan that another person made: its planner does not apply it, and its
+	// author may, as anyone else.
+	theirs := rig.plan()
+	barred(rig.owner, "who planned", theirs)
+	if got := apply(ola, theirs); rig.host.appliesNow() != applied+1 {
+		t.Errorf("who proposed cannot approve another's plan: %s", got)
 	}
 }
 

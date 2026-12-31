@@ -166,8 +166,8 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 	}
 	return s.Drafts.Accept(id, digest, func(d drafts.Draft) error {
 		d = s.Named(d)
-		if !s.stillMay(d) {
-			return ErrNoLevel
+		if err := s.stillMay(d); err != nil {
+			return err
 		}
 		var err error
 		if d.New {
@@ -185,8 +185,10 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 var errNotSaved = &Problem{500, "the draft could not be saved, so nothing changed"}
 
 // recordAuthors names whoever accepts a draft and its maker, who is the person
-// who proposed it or made the token that wrote it, as authors of the change, so that neither is the second person who
-// approves deploying it.
+// who proposed it or made the token that wrote it, as authors of the change.
+// Neither is the second person who approves an automatic plan of it, or a
+// token's. A plan that a person made is another's to apply, an author's too:
+// what is refused of it is applying their own plan.
 func (s *Service) recordAuthors(d drafts.Draft, by string) error {
 	return errors.Join(s.Stacks.RecordChange(d.StackID, by), s.Stacks.RecordChange(d.StackID, d.Maker))
 }

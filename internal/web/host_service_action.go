@@ -66,10 +66,8 @@ func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, 
 		if !strings.Contains(n.Text, "Nothing was sent") {
 			msg += " Nothing was sent."
 		}
-		if held, _ := hostdeploy.HeldReason(err); (strings.HasPrefix(held, "agent_source") || held == "source_restored") && action == hostdeploy.ActionStop {
-			msg += " Stop on the stack's page stops all of it without reading its source."
-		}
-		return nil, strings.TrimSpace(msg), ""
+		held, _ := hostdeploy.HeldReason(err)
+		return nil, strings.TrimSpace(msg + heldStopHint(held, action)), ""
 	}
 	return out.Record, "", ""
 }
@@ -96,4 +94,13 @@ func (h *containerPages) hostServiceChange(w http.ResponseWriter, r *http.Reques
 	default:
 		h.hostChanged(w, r, host, c.ID, hostNotice{Title: "Result unknown", Tone: "warn"}, true)
 	}
+}
+
+// heldStopHint says, of a service's stop that a held source refused, what stops
+// it all the same.
+func heldStopHint(reason string, action hostdeploy.Action) string {
+	if action != hostdeploy.ActionStop || !hostdeploy.SourceHold(reason) {
+		return ""
+	}
+	return " Stop on the stack's page stops all of it without reading its source."
 }

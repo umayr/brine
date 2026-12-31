@@ -25,6 +25,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/configvars"
@@ -35,6 +36,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/history"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/registrylogin"
@@ -70,7 +72,7 @@ func main() {
 	noStacks := flag.Bool("no-stacks", false, "start with no stacks, as a new Brine does")
 	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
 	syntheticFactors := flag.Bool("synthetic-factors", false, "the login can be given second factors, kept in the fixture's own temporary data; requires --auth")
-	syntheticPeople := flag.Bool("synthetic-people", false, "people who signed in through a provider of the fixture's own, whose access can be changed and who can propose changes, in the fixture's own temporary data; requires --auth")
+	syntheticPeople := flag.Bool("synthetic-people", false, "people who signed in through a provider, whose access can be changed in the fixture's own temporary data; requires --auth; a provider of the fixture signs them in")
 	flag.Parse()
 	if *syntheticAgents || *syntheticFactors || *syntheticPeople {
 		*withAuth = true
@@ -336,12 +338,12 @@ func main() {
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
-	if *syntheticPeople {
-		r.Get("/login/oidc", authn.HandleSSOStart)
-		r.Get("/login/oidc/callback", authn.HandleSSOCallback)
-	}
 	r.Get("/login/factor", authn.HandleSignInFactor)
 	r.Post("/login/factor", authn.HandleSignInFactor)
+	if authn.OIDCEnabled() {
+		r.Get("/login/oidc", authn.HandleSSOStart)
+		r.Get(audit.SignInPath, authn.HandleSSOCallback)
+	}
 	r.Get("/settings/second-factor", authn.HandleFactors)
 	r.Post("/settings/second-factor", authn.HandleFactors)
 	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
@@ -476,15 +478,15 @@ func main() {
 	}
 	handler.Mount(r)
 	authn.SetPages(handler.Pages)
+	// What a person below owner reaches is told by the route and the stack.
 	if *syntheticPeople {
-		// What a person's lines are read against, as Brine sets it.
 		authn.SetRoutes(r)
-		authn.SetStacks(func(_, name string) (store.StackID, time.Time, error) {
-			found, err := st.Find("", name)
+		authn.SetStacks(func(hostName, name string) (store.StackID, time.Time, error) {
+			stack, err := hosts.FindStack(st, handler, hostName, name)
 			if err != nil {
 				return "", time.Time{}, err
 			}
-			return found.ID, found.CreatedAt, nil
+			return stack.ID, stack.CreatedAt, nil
 		})
 	}
 	// The API's deploys are out of reach: the guard above refuses them.

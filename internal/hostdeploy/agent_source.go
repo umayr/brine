@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
@@ -17,11 +18,11 @@ import (
 // without evaluating it. An apply of theirs that succeeds ends the hold.
 //
 // A stack whose repository was given another address, branch or folder is held in
-// the same way, and so is one whose files were restored: ErrMovedSource and
-// ErrRestoredSource are ErrAgentSource.
+// the same way, and so is one whose files were restored or whose proposal was
+// accepted: ErrMovedSource, ErrRestoredSource and ErrProposedSource are
+// ErrAgentSource.
 
-// ErrMovedSource and ErrRestoredSource are ErrAgentSource for a stack that is not
-// held for an agent's draft.
+// These are ErrAgentSource for a stack that is not held for an agent's draft.
 var (
 	ErrMovedSource    error = alsoError{Named("repository_moved", NewNotSent("this stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since; open the stack and press Plan")), ErrAgentSource}
 	ErrRestoredSource error = alsoError{Named("source_restored", NewNotSent("an earlier version of this stack's files was restored, and nobody has applied a plan of it yet; open the stack and press Plan")), ErrAgentSource}
@@ -34,6 +35,23 @@ var (
 	// ErrAgentSourceUnknown refuses them while the mark cannot be read.
 	ErrAgentSourceUnknown = Named("agent_source_unknown", NewNotSent("whether an agent wrote this stack's source cannot be read, so nothing deploys it on its own"))
 )
+
+// sourceHolds are the refusals while a stack's source is held from automation,
+// the last while that cannot be told. All before ErrAgentSource are that too, so
+// they stand before it.
+var sourceHolds = []error{ErrMovedSource, ErrRestoredSource, ErrProposedSource, ErrAgentSource, ErrAgentSourceUnknown}
+
+// SourceHolds are the reason codes of the holds. Whatever says why something did
+// not run has words for each of them.
+func SourceHolds() (codes []string) {
+	for _, held := range sourceHolds {
+		codes = append(codes, WordOf(held, false))
+	}
+	return codes
+}
+
+// SourceHold reports one of [SourceHolds].
+func SourceHold(code string) bool { return slices.Contains(SourceHolds(), code) }
 
 // AgentSources is what the service asks of the stack store.
 type AgentSources interface {
@@ -70,8 +88,7 @@ func (s *Service) AgentSourceHeld(stack store.StackID) error {
 // HeldReason is the reason code of either refusal, or of one over a move, and its
 // words, or "" for another error.
 func HeldReason(err error) (code, words string) {
-	// The first three are ErrAgentSource too, so they are asked before it.
-	for _, held := range []error{ErrMovedSource, ErrRestoredSource, ErrProposedSource, ErrAgentSource, ErrAgentSourceUnknown, ErrStackMoving, ErrMoveUnread} {
+	for _, held := range append(slices.Clip(sourceHolds), ErrStackMoving, ErrMoveUnread) {
 		if errors.Is(err, held) {
 			return WordOf(held, false), held.Error()
 		}

@@ -92,7 +92,7 @@ type Service struct {
 	Variables func(stack store.StackID) (map[string]string, error)
 	// MayPropose is whether a person may, now, propose changes to the stack made
 	// then. Without it none may.
-	MayPropose func(handle string, stack store.StackID, made time.Time) bool
+	MayPropose func(handle string, stack store.StackID, made time.Time) (bool, error)
 	// Attention is what is wrong with those of stacks, gathered as for Needs
 	// attention.
 	Attention func(ctx context.Context, stacks []auth.BoundStack) findings.Answer
@@ -726,8 +726,8 @@ func (s *Service) open(ctx context.Context, d drafts.Draft) (proposal, error) {
 		return out, err
 	}
 	out.entrypoint = out.stack.EffectiveEntrypoint()
-	if !s.stillMay(d) {
-		return out, ErrNoLevel
+	if err := s.stillMay(d); err != nil {
+		return out, err
 	}
 	if drafts.SourceDigest(out.entrypoint, out.source) != d.Base {
 		return out, ErrSourceChanged

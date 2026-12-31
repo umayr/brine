@@ -347,6 +347,8 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 				held = "an agent wrote the stack's source"
 			case r.Reason == "source_restored":
 				held = "an earlier version of the stack's files was restored"
+			case r.Reason == "source_proposed":
+				held = "a proposed change to the stack's files was accepted"
 			case r.Reason == "repository_moved":
 				held = "the stack's repository has another address, branch or folder"
 			}

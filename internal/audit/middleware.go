@@ -281,6 +281,7 @@ type objectNote struct {
 	stackID               store.StackID
 	stackIDOf             func(host, name string) store.StackID
 	options, volumes      []string
+	author                string
 	unrecorded, stopped   bool
 	repeated              bool
 	each                  []madeObject
@@ -376,6 +377,7 @@ func (n *objectNote) fill(e *Entry) {
 		}
 	}
 	e.Volumes = n.volumes
+	e.Author = n.author
 }
 
 // NoteVolumes names the volumes the request being audited was sent to delete.
@@ -387,6 +389,18 @@ func NoteVolumes(ctx context.Context, names []string) {
 	}
 	n.mu.Lock()
 	n.volumes = slices.Clone(names)
+	n.mu.Unlock()
+}
+
+// NoteAuthor names whose draft the request being audited accepts or discards.
+// Outside an audited request it does nothing.
+func NoteAuthor(ctx context.Context, author string) {
+	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
+	if !ok {
+		return
+	}
+	n.mu.Lock()
+	n.author = noteText(author)
 	n.mu.Unlock()
 }
 

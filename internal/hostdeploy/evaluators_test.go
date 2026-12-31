@@ -86,6 +86,9 @@ var evaluators = map[string]string{
 	"web.diffPages.diff":     refused + ": it asks before it evaluates the sent files",
 	"dill.Runner.CheckFiles": "evaluates the files of a push or a diff, which each lets through",
 
+	// A person's proposal editor, which asks only which names may be written.
+	"web.accountPages.proposeView": "evaluates nothing: drafts.CheckFiles reads names",
+
 	// Secret files, which a stack needs before a person can plan it.
 	"web.secretPages.typedSecret":         confined,
 	"web.catalogPages.writeSecret":        confined + "; it is for a catalog app's new stack, or its newer recipe, which is refused while an agent's source is held",

@@ -231,8 +231,10 @@ type draftPageData struct {
 	Damaged bool
 	*agents.Review
 	Files []draftFile
-	// Blocked is why it cannot be accepted; Error is what just failed.
+	// Blocked is why it cannot be accepted, and BlockedUnknown says that this
+	// is what cannot be told. Error is what just failed.
 	Blocked, Error string
+	BlockedUnknown bool
 	// Warnings are the lines to look at first, and OwnFiles the lines that read
 	// one of the stack's own files. They need no check.
 	Warnings, OwnFiles []draftWarning
@@ -304,6 +306,7 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 		data.Files = draftFiles(review.Before, review.After)
 		if data.Blocked = draftUnshown(data.Files); review.Blocked != nil {
 			data.Blocked = draftBlocked(review.Blocked, data.ByPerson)
+			data.BlockedUnknown = errors.Is(review.Blocked, agents.ErrAccessUnread)
 		}
 		data.warn(data.Files, review.Marks)
 		data.Others, _, _ = h.Agents.Waiting()
@@ -319,6 +322,8 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 // draftBlocked is why a draft cannot be accepted, for a person.
 func draftBlocked(err error, byPerson bool) string {
 	switch {
+	case errors.Is(err, agents.ErrAccessUnread):
+		return "Access cannot be read right now."
 	case errors.Is(err, agents.ErrNoLevel):
 		return "They no longer have Propose for this stack. Discard it."
 	case errors.Is(err, agents.ErrSourceChanged):
@@ -478,6 +483,10 @@ func (h *accountPages) draftAccept(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAgentForm)
 	id, digest := chi.URLParam(r, "id"), r.PostFormValue("digest")
 	var made store.StackID
+	// The log has the owner as who did it, and says whose draft it was.
+	if d, err := h.Agents.Drafts.Get(id); err == nil {
+		audit.NoteAuthor(r.Context(), d.Author)
+	}
 	err := h.draftReviewed(r.Context(), id, digest, r.PostFormValue("reviewed"))
 	if err == nil {
 		err = h.Agents.Accept(r.Context(), id, digest, auth.By(r.Context()), func(saved store.StackID) {
@@ -532,6 +541,7 @@ func (h *accountPages) draftDiscard(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	next := "/attention"
 	if d, err := h.Agents.Drafts.Get(id); err == nil {
+		audit.NoteAuthor(r.Context(), d.Author)
 		d = h.Agents.Named(d)
 		audit.NoteTarget(r.Context(), d.Host, d.Stack, "")
 		if !d.New {
@@ -576,9 +586,15 @@ func (h *accountPages) draftAttention(now time.Time) (items []attentionItem) {
 	at := map[key]int{}
 	for _, d := range all {
 		of := key{d.StackID, d.Stack, d.Host}
+		// A person who proposes again replaces their draft under its ID, and it
+		// is another thing to look at.
+		occurrence := d.ID
+		if d.Person {
+			occurrence += " " + d.Saved.Format(time.RFC3339Nano)
+		}
 		if i, ok := at[of]; ok {
 			items[i].Kind = "Drafts to review"
-			items[i].occurrence = append(items[i].occurrence, d.ID)
+			items[i].occurrence = append(items[i].occurrence, occurrence)
 			continue
 		}
 		at[of] = len(items)
@@ -587,7 +603,7 @@ func (h *accountPages) draftAttention(now time.Time) (items []attentionItem) {
 			about.Stack = h.atOf(d.Host, d.Stack)
 		}
 		items = append(items, attentionItem{Sev: attentionWarn, Title: h.label(&store.Stack{Name: d.Stack, Host: d.Host}), Kind: "Draft to review", Reason: "Saved by " + personName(d.Author) + ". It changes nothing until you accept it.",
-			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved", code: findings.DraftWaiting, about: about, sinceIs: findings.Happened, occurrence: []string{d.ID}})
+			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved", code: findings.DraftWaiting, about: about, sinceIs: findings.Happened, occurrence: []string{occurrence}})
 	}
 	for _, id := range damaged {
 		items = append(items, attentionItem{Sev: attentionUnknown, Title: "Draft", Kind: "Unreadable", Reason: "It can only be discarded.", Href: agents.ReviewPath(id), Action: "Open", At: now,

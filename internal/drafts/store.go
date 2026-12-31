@@ -40,7 +40,7 @@ const (
 	MaxFiles     = 32
 	MaxBytes     = 512 << 10 // of all files of a draft
 	MaxNoteBytes = 1000
-	MaxDrafts    = 100
+	MaxDrafts    = 100 // of people, and as many of tokens
 	MaxPerStack  = 10
 	MaxPerAuthor = 20
 
@@ -244,6 +244,8 @@ type Ref struct {
 	New               bool
 	Saved, Expires    time.Time
 	Host              string
+	// Person says that a person proposed it, and no token.
+	Person bool
 }
 
 // Waiting is List without the files, the newest first. Pages ask for it every
@@ -261,7 +263,8 @@ func (s *Store) Waiting() (live []Ref, damaged []string, err error) {
 		}
 		s.waiting = &waiting{damaged: damaged}
 		for _, d := range all {
-			s.waiting.drafts = append(s.waiting.drafts, Ref{d.ID, d.Stack, d.Author, d.StackID, d.New, d.Saved, d.Expires, d.Host})
+			_, person := d.Person()
+			s.waiting.drafts = append(s.waiting.drafts, Ref{d.ID, d.Stack, d.Author, d.StackID, d.New, d.Saved, d.Expires, d.Host, person})
 		}
 	}
 	for _, d := range s.waiting.drafts {
@@ -551,8 +554,15 @@ func (s *Store) save(d Draft) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	ofStack, ofAuthor := 0, 0
+	// What people propose and what tokens save are counted apart, so that
+	// neither leaves the other no room. A draft that cannot be read is of both.
+	_, person := d.Person()
+	ofKind, ofStack, ofAuthor := len(damaged), 0, 0
 	for _, x := range live {
+		if _, other := x.Person(); other != person {
+			continue
+		}
+		ofKind++
 		if x.sameStack(d) {
 			ofStack++
 		}
@@ -560,7 +570,7 @@ func (s *Store) save(d Draft) (Draft, error) {
 			ofAuthor++
 		}
 	}
-	if len(live)+len(damaged) >= MaxDrafts || ofStack >= MaxPerStack || ofAuthor >= MaxPerAuthor {
+	if ofKind >= MaxDrafts || ofStack >= MaxPerStack || ofAuthor >= MaxPerAuthor {
 		return Draft{}, ErrFull
 	}
 	if d.ID, err = NewID(); err != nil {

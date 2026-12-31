@@ -1,9 +1,12 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEveryRouteOfAHeldPersonHasARole(t *testing.T) {
@@ -50,5 +53,31 @@ func TestPeopleFileLines(t *testing.T) {
 	}
 	if _, err := parsePeople([]byte(file(`"role":"viewer",`, stack))); err == nil {
 		t.Error("a role and lines at once are read")
+	}
+}
+
+// What cannot be read gives nothing, and is not said to be lost.
+func TestMayProposeSaysWhenItCannotTell(t *testing.T) {
+	rig := newPeopleRig(t)
+	made := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	ask := func(when string) {
+		t.Helper()
+		if may, err := rig.a.MayPropose(personPrefix+"a", "web", made); may || !errors.Is(err, ErrAccessUnread) {
+			t.Error(when, may, err)
+		}
+	}
+	ask("with sign-in off")
+	rig.a.oidc = &provider{}
+	rig.a.people.broken = true
+	ask("with the people unreadable")
+}
+
+// A level above propose saves the files itself, and is not offered Propose.
+func TestOnlyTheLevelProposeIsOfferedIt(t *testing.T) {
+	for level, want := range map[Level]bool{LevelDeploy: false, LevelPropose: true, LevelPropose + 1: false} {
+		info := requestInfo{method: "cookie", person: personPrefix + "a", held: &access{all: level}}
+		if _, ok := ProposingPerson(context.WithValue(context.Background(), ctxKey{}, info), "web", time.Time{}); ok != want {
+			t.Errorf("level %d: %v", level, ok)
+		}
 	}
 }

@@ -34,6 +34,10 @@ type proposeView struct {
 	Files      []proposeFile
 	// Mine is their open draft, or nil.
 	Mine *proposeMine
+	// Outdated is an open proposal made before the stack's files changed, and
+	// Since what it changes of the files as they are now.
+	Outdated bool
+	Since    []draftFile
 }
 
 type proposeFile struct {
@@ -73,10 +77,16 @@ func (h *accountPages) proposeView(r *http.Request, stack *store.Stack) *propose
 	if mine != nil {
 		view.Note = mine.Note
 		view.Mine = &proposeMine{Word: "Waiting", Level: "waiting", Saved: mine.Saved}
+		files = mine.Over(files)
 		if mine.Base != source.Digest {
 			view.Mine.Word, view.Mine.Level = "Outdated", "unknown"
+			view.Outdated, view.Since = true, draftFiles(source.Files, files)
+			// Proposed again over the new base, their text takes back what was
+			// changed since. So only a page that shows the difference carries it.
+			if draftUnshown(view.Since) != "" {
+				view.Base = mine.Base
+			}
 		}
-		files = mine.Over(files)
 	}
 	names := slices.SortedFunc(maps.Keys(files), func(a, b string) int {
 		switch source.Entrypoint {
@@ -115,6 +125,10 @@ func (h *accountPages) proposer(w http.ResponseWriter, r *http.Request) (string,
 		return "", nil, false
 	}
 	handle, ok := auth.ProposingPerson(r.Context(), stack.ID, stack.CreatedAt)
+	if !ok && auth.ProposeUnread(r.Context()) {
+		http.Error(w, sentence(agents.ErrAccessUnread.Why)+".", agents.ErrAccessUnread.Status)
+		return "", nil, false
+	}
 	if !ok {
 		http.Error(w, "Only a person with Propose for this stack, signed in with a browser, can do this.", http.StatusForbidden)
 		return "", nil, false

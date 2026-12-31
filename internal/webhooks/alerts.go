@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // Alerts tell a person when something needs them. They are made from the
@@ -577,6 +579,14 @@ func waitingChange(stack, target Resource, reason string) alertChange {
 // hostGrace is how long a host is gone before it is told.
 const hostGrace = 5 * time.Minute
 
+// ToldAsHeld reports a refusal over a held source that is told by what was asked
+// for. A trigger that does something other than deploy is refused so as well
+// while the stack's source is held. A deploy or update is told as one that
+// waits, and a save as a backup that failed.
+func ToldAsHeld(e Event) bool {
+	return e.Type == OperationRejected && hostdeploy.SourceHold(e.Reason) && !slices.Contains([]string{"deploy", "update", ActionBackup}, e.Action)
+}
+
 func alertChanges(e Event) []alertChange {
 	item := alertItem{Type: e.Type, Stack: e.Stack, Target: e.Target, Action: e.Action}
 	where := e.Stack.ID + "|" + e.Target.ID
@@ -607,9 +617,7 @@ func alertChanges(e Event) []alertChange {
 		case e.Reason == "rolled_back":
 			state = "rolled_back"
 		}
-		// A trigger that does something else is refused so as well while the
-		// stack's source is held. A save is told as a backup that failed.
-		if e.Type == OperationRejected && (strings.HasPrefix(e.Reason, "agent_source_") || e.Reason == "repository_moved" || e.Reason == "source_restored") && !slices.Contains([]string{"deploy", "update", ActionBackup}, e.Action) {
+		if ToldAsHeld(e) {
 			c := waitingChange(e.Stack, e.Target, e.Reason)
 			c.subject += "|" + e.Action
 			c.item.Action = e.Action
