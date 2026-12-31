@@ -18,7 +18,7 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 	t.Parallel()
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password"})
 	s := newServer(t, Deps{Auth: a})
-	testutil.OK(t, s.switches.Turn(switches.CloneWithGit, true))
+	testutil.OK(t, s.switches.Turn(switches.GitAccess, true))
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()

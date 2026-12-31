@@ -50,6 +50,8 @@ import (
 var routeClasses = map[string]string{
 	"GET /git/{host}/{name}.git/info/refs":        "git",
 	"POST /git/{host}/{name}.git/git-upload-pack": "git",
+	// An owner's token alone; the GET that begins a push is the fetch's.
+	"POST /git/{host}/{name}.git/git-receive-pack": "git-push",
 
 	"GET /api/stacks/{host}/{name}/waiting": "viewer",
 	"GET /runs":                             "viewer",
@@ -537,7 +539,7 @@ func newClassFixture(t *testing.T) *classFixture {
 	testutil.OK(t, authn.EnablePeople(dataDir))
 	f := &classFixture{authn: authn, ownerToken: creds.APIToken, password: creds.Password}
 	f.s = newServer(t, Deps{Config: cfg, Auth: authn})
-	testutil.OK(t, f.s.switches.Turn(switches.CloneWithGit, true))
+	testutil.OK(t, f.s.switches.Turn(switches.GitAccess, true))
 	f.owner = f.signIn(t, creds.User, creds.Password)
 
 	var result auth.CredentialResult
@@ -625,7 +627,7 @@ func walkRoutes(t *testing.T, s *Server) []string {
 	return routes
 }
 
-var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner, "git": auth.RoleDeployer, "propose": auth.RoleOwner + 1}
+var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner, "git": auth.RoleDeployer, "git-push": auth.RoleOwner, "propose": auth.RoleOwner + 1}
 
 func TestEveryRouteIsClassified(t *testing.T) {
 	t.Parallel()
@@ -692,7 +694,8 @@ func TestEveryRouteIsClassified(t *testing.T) {
 		}
 
 		// A change needs the session's CSRF token or a key.
-		session := class != "git" // no session reaches what only Git asks for
+		git := strings.HasPrefix(class, "git")
+		session := !git // no session reaches what only Git asks for
 		check("password session", f.as(f.owner, true, method, path), class != "propose" && session)
 		for _, role := range roles {
 			allowed := role >= need
@@ -706,7 +709,7 @@ func TestEveryRouteIsClassified(t *testing.T) {
 					w := httptest.NewRecorder()
 					f.s.router.ServeHTTP(w, r)
 					want := http.StatusForbidden
-					if who == "session" && class == "git" {
+					if who == "session" && git {
 						want = http.StatusUnauthorized // it is not a login there
 					}
 					if w.Code != want {

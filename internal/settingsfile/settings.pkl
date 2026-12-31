@@ -63,7 +63,7 @@ webhooks: Boolean?
 console: Boolean?
 
 /// Settings, Git: clone a stack's files and versions with Git, to read only. Needs sign-in.
-cloneWithGit: Boolean?
+gitAccess: Boolean?
 
 /// Settings, Alerts: what Needs attention warns of. All are on by default.
 warnings: Warnings

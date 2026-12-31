@@ -203,12 +203,6 @@ func TestCloneAndFetchWithGit(t *testing.T) {
 				t.Fatalf("after clearing: %q", log)
 			}
 
-			// Nothing is pushed.
-			f.gitOK(clone, token, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "mine")
-			out, err := f.git(clone, token, "-c", version, "push", "--force")
-			if err == nil || !strings.Contains(out, "remote: Nothing can be pushed here.") {
-				t.Fatalf("push: %v\n%s", err, out)
-			}
 			if all := auditFile(t, f.s); strings.Contains(all, token) || strings.Contains(read(t, filepath.Join(clone, ".git", "config")), token) {
 				t.Fatal("the token was written down")
 			}
@@ -351,7 +345,6 @@ func TestCloneAddressesAreOnlyTheTwo(t *testing.T) {
 		"no .git":             "/git/local/media/info/refs?service=git-upload-pack",
 		"the dumb protocol":   "/git/local/media.git/info/refs",
 		"a file of Git":       "/git/local/media.git/objects/info/packs",
-		"a push":              "/git/local/media.git/info/refs?service=git-receive-pack",
 		"the root":            "/git/",
 		"another service":     "/git/local/media.git/info/refs?service=git-upload-archive",
 		"into the rest of it": "/git/local/media.git/info/refs/../../../../settings",
@@ -368,11 +361,6 @@ func TestCloneAddressesAreOnlyTheTwo(t *testing.T) {
 			}
 		}
 	}
-	code, _, said := f.ask(http.MethodPost, "/git/local/media.git/git-receive-pack", token, map[string]string{"Content-Type": "application/x-git-receive-pack-request"}, []byte("0000"))
-	if code != http.StatusForbidden || !strings.Contains(said, "Nothing can be pushed") {
-		t.Errorf("receive-pack: %d %s", code, said)
-	}
-
 	// Too much, also once it is unpacked.
 	var bomb bytes.Buffer
 	zip := gzip.NewWriter(&bomb)
@@ -423,7 +411,7 @@ func TestCloneIsOffUntilSwitchedOn(t *testing.T) {
 	t.Parallel()
 	f := newCloneFixture(t)
 	f.stack("media", "// here\n")
-	testutil.OK(t, f.s.switches.Turn(switches.CloneWithGit, false))
+	testutil.OK(t, f.s.switches.Turn(switches.GitAccess, false))
 	before := auditFile(t, f.s)
 	for _, token := range []string{"", "brine_nothing", f.ownerToken} {
 		for _, path := range []string{refs("local/media"), "/git/local/media.git/HEAD", "/git/"} {
@@ -441,7 +429,7 @@ func TestCloneIsOffUntilSwitchedOn(t *testing.T) {
 
 	// Only the owner switches it on, in Settings, with the password.
 	turn := func(form url.Values) int {
-		r := fixtureRequest(http.MethodPost, "/settings/switches/clone-with-git", form.Encode())
+		r := fixtureRequest(http.MethodPost, "/settings/switches/git-access", form.Encode())
 		r.AddCookie(f.owner.cookie)
 		r.Header.Set("X-CSRF-Token", f.owner.csrf)
 		w := httptest.NewRecorder()
@@ -458,7 +446,7 @@ func TestCloneIsOffUntilSwitchedOn(t *testing.T) {
 	if strings.Contains(page(), "git-clone-how") {
 		t.Error("the address is shown while off")
 	}
-	if code := turn(url.Values{"on": {"on"}}); code == http.StatusSeeOther || f.s.on(switches.CloneWithGit) {
+	if code := turn(url.Values{"on": {"on"}}); code == http.StatusSeeOther || f.s.on(switches.GitAccess) {
 		t.Fatal("on without the password:", code)
 	}
 	if code := turn(url.Values{"on": {"on"}, "password": {f.password}}); code != http.StatusSeeOther {
@@ -477,10 +465,10 @@ func TestCloneNeedsATokenWhereSignInIsOff(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir, cfg.NoAuth = t.TempDir(), true
 	on := true
-	for name, file := range map[string]*settingsfile.File{"by default": {}, "set by the file": {CloneWithGit: &on}} {
+	for name, file := range map[string]*settingsfile.File{"by default": {}, "set by the file": {GitAccess: &on}} {
 		s := newServer(t, Deps{Config: cfg, Auth: testutil.Auth(t, auth.Config{NoAuth: true}), Settings: file})
 		want := http.StatusNotFound
-		if file.CloneWithGit != nil {
+		if file.GitAccess != nil {
 			want = http.StatusUnauthorized
 		}
 		for _, token := range []string{"", "brine_anything"} {
@@ -530,7 +518,7 @@ func TestWhatCannotBeCloned(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	off := newServer(t, Deps{Config: cfg, Auth: testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: "synthetic-api-token"}), Git: &gitpkg.Runner{Binary: "/nonexistent/git"}})
-	testutil.OK(t, off.switches.Turn(switches.CloneWithGit, true))
+	testutil.OK(t, off.switches.Turn(switches.GitAccess, true))
 	testutil.Create(t, off.Stacks, "media", "// here\n")
 	r := httptest.NewRequest(http.MethodGet, refs("local/media"), nil)
 	r.SetBasicAuth("x", "synthetic-api-token")

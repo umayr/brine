@@ -257,7 +257,7 @@ func (s *Server) route() error {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.CleanPath)
 	// Before authentication, which reads the form for its CSRF token.
-	r.Use(middleware.RequestSize(maxRequestBody))
+	r.Use(boundBodies)
 	// Authentication guards every route except the login page, static assets,
 	// and the health endpoint.
 	r.Use(authn.Middleware)
@@ -267,7 +267,7 @@ func (s *Server) route() error {
 	authn.SetPages(s.web.Pages)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
-	authn.SetGit(func() bool { return s.on(switches.CloneWithGit) })
+	authn.SetGit(func() bool { return s.on(switches.GitAccess) })
 	// An address says a stack's host and name; audit and sign-in go by the ID.
 	hostOf := func(hostName string) string {
 		if host, ok := hosts.ByAddressName(hostNames{s}, hostName); ok {

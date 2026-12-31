@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"path"
 	"strings"
@@ -21,14 +22,64 @@ const (
 	// that is not its own.
 	NoSuchStack = "There is no stack of this name for this token."
 
-	gitRealm       = `Basic realm="Brine"`
-	gitNoToken     = "Give a Brine API token as the password."
-	gitNotReader   = "This token may not read the files. It needs the role deployer or owner, or the right plan or deploy for this stack."
-	gitOnlyReading = "Only cloning and fetching are possible here. Nothing can be pushed."
+	gitRealm     = `Basic realm="Brine"`
+	gitNoToken   = "Give a Brine API token as the password."
+	gitNotReader = "This token may not read the files. It needs the role deployer or owner, or the right plan or deploy for this stack."
+	gitOnly      = "Only cloning, fetching and pushing are possible here."
+
+	// receiveRoute takes a push, which begins where a fetch does: see pushes.
+	receiveRoute = "POST /git/{host}/{name}.git/git-receive-pack"
 )
 
-// SetGit is startup-only: whether stacks can be cloned now. Without it they
-// cannot.
+// GitNotWriter is what a token that may not change the files is told.
+const GitNotWriter = "This token may not change the files."
+
+// judgePush is the rule of a push, beside judgeToken, which judges every other
+// request of a token. A push changes the files, as saving them does: the owner's
+// to do, with the API token or one of the role owner, which no limited token
+// has. Lines give Deploy at most, so a person who has any never pushes. A held
+// person is told of a stack that is not theirs, or not their token's, what is
+// told of one that is not there.
+func (a *Authenticator) judgePush(r *http.Request, info requestInfo) (status int, why string) {
+	if info.held != nil {
+		if host, name, inPath := a.routeStack(r); inPath {
+			level, _ := info.held.levelAt(host, name)
+			if level == 0 || info.limit != nil && !info.limit.All && !a.bound(info.limit.Stacks, host, name) {
+				return http.StatusNotFound, NoSuchStack
+			}
+		}
+	}
+	if info.method != "bearer" || info.limit != nil || info.proposer != nil || info.role < RoleOwner {
+		return http.StatusForbidden, GitNotWriter
+	}
+	return 0, ""
+}
+
+type pushKey struct{}
+
+// GitOff refuses a push that Git access was turned off under.
+const GitOff = "Git access has been turned off."
+
+// StillMayPush asks again whether the push of ctx may change the files, and says
+// why not: Git access may have been turned off, or its token revoked or
+// replaced, or its person disabled or given less, while the push was received
+// and checked.
+func StillMayPush(ctx context.Context) (why string) {
+	still, ok := ctx.Value(pushKey{}).(func() string)
+	if !ok {
+		return GitNotWriter
+	}
+	return still()
+}
+
+// pushes reports whether r, of route, is a request of a push.
+func pushes(r *http.Request, route string) bool {
+	return route == receiveRoute ||
+		route == "GET /git/{host}/{name}.git/info/refs" && r.URL.Query().Get("service") == "git-receive-pack"
+}
+
+// SetGit is startup-only: whether Git has access to the stacks now. Without it
+// it has none.
 func (a *Authenticator) SetGit(on func() bool) { a.gitOn = on }
 
 // gitAddress reports whether r is for Git, by the path the router serves or the
@@ -45,7 +96,7 @@ func gitAddress(r *http.Request) bool {
 	return under(r.URL.Path) || under(routed)
 }
 
-// serveGit is Middleware for the addresses of Git. While cloning is off there is
+// serveGit is Middleware for the addresses of Git. While access with Git is off there is
 // nothing at any of them.
 func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	if a == nil || a.gitOn == nil || !a.gitOn() {
@@ -87,8 +138,30 @@ func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next ht
 		http.Error(w, why, status)
 	}
 	route, _ := a.route(r)
-	if _, served := routeRoles[route]; !served {
-		refuse(http.StatusForbidden, gitOnlyReading)
+	if _, served := routeRoles[route]; !served && route != receiveRoute {
+		refuse(http.StatusForbidden, gitOnly)
+		return
+	}
+	// The first request of a push has the address of a fetch's: see pushes.
+	if pushes(r, route) {
+		if status, why := a.judgePush(r, info); status != 0 {
+			refuse(status, why)
+			return
+		}
+		// Asked again before anything is saved, with the token and the lines of
+		// then.
+		asked := r
+		serveBearer(w, r.WithContext(context.WithValue(r.Context(), pushKey{}, func() string {
+			if !a.gitOn() {
+				return GitOff
+			}
+			now, _, _, ok := a.whoseToken(secret)
+			if !ok {
+				return GitNotWriter
+			}
+			_, why := a.judgePush(asked, now)
+			return why
+		})), next, info, expires, revoked)
 		return
 	}
 	info, status, _ := a.judgeToken(r, info)

@@ -21,6 +21,24 @@ func (s *FSStore) Source(id StackID) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.readSource(id, names)
+}
+
+// SourceLeft is Source of a workspace stack of which recorded files may be
+// missing: what there is without them, and their names.
+func (s *FSStore) SourceLeft(id StackID) (files map[string]string, missing []string, err error) {
+	var notes []string
+	names, err := s.files(id, true, false, &notes, &missing)
+	if err != nil {
+		return nil, nil, err
+	}
+	files, err = s.readSource(id, names)
+	slices.Sort(missing)
+	return files, missing, err
+}
+
+func (s *FSStore) readSource(id StackID, names []string) (map[string]string, error) {
+	var err error
 	files := make(map[string]string, len(names))
 	for _, file := range names {
 		if files[file], err = s.ReadSourceFile(id, file); err != nil {
@@ -43,7 +61,7 @@ func (s *FSStore) ReplaceFiles(id StackID, entrypoint string, files map[string]s
 		return fmt.Errorf("stack %q has its files from Git", stack.Name)
 	}
 	if _, ok := files[entrypoint]; !ok {
-		return fmt.Errorf("the entrypoint %s is not among the files", entrypoint)
+		return errNoEntrypoint(entrypoint)
 	}
 	was, err := s.Source(id)
 	if err != nil {
@@ -57,6 +75,40 @@ func (s *FSStore) ReplaceFiles(id StackID, entrypoint string, files map[string]s
 		return fmt.Errorf("%w: %w", ErrPartlyReplaced, err)
 	}
 	return err
+}
+
+// RestoreFiles is ReplaceFiles, which also goes ahead where the only thing
+// wrong with the source is that recorded files are missing: it writes those that
+// files has and forgets the others. Nothing is put back after a failure then,
+// since there was no whole source to go back to.
+func (s *FSStore) RestoreFiles(id StackID, entrypoint string, files map[string]string) error {
+	was, missing, err := s.SourceLeft(id)
+	if err != nil {
+		return err
+	}
+	if len(missing) == 0 {
+		return s.ReplaceFiles(id, entrypoint, files)
+	}
+	stack, err := s.Get(id)
+	if err != nil {
+		return err
+	}
+	if stack.Git != nil {
+		return fmt.Errorf("stack %q has its files from Git", stack.Name)
+	}
+	if _, ok := files[entrypoint]; !ok {
+		return errNoEntrypoint(entrypoint)
+	}
+	err = s.replaceFiles(id, was, entrypoint, files)
+	for _, file := range missing {
+		if _, back := files[file]; !back && err == nil {
+			err = s.DeleteFile(id, file)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrPartlyReplaced, err)
+	}
+	return nil
 }
 
 // replaceFiles changes the stack's files from now to next. The entrypoint is

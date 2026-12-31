@@ -1,6 +1,7 @@
 package server
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -74,5 +75,28 @@ func TestOpenConnectionsAreBounded(t *testing.T) {
 		_ = c.Close()
 	case <-time.After(10 * time.Second):
 		t.Fatal("the waiting connection was never accepted")
+	}
+}
+
+// Only a push holds a limit of its own; a path that only ends or starts like one
+// is bounded as any other.
+func TestOnlyAPushIsNotBounded(t *testing.T) {
+	t.Parallel()
+	var read error
+	h := boundBodies(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, read = io.Copy(io.Discard, r.Body)
+	}))
+	for path, bounded := range map[string]bool{
+		"/git/local/app.git/git-receive-pack": false,
+		"/git/local/app.git/git-upload-pack":  true,
+		"/git/../api/git-receive-pack":        true,
+		"/api/stacks/git-receive-pack":        true,
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(strings.Repeat("a", maxRequestBody+1)))
+		r.URL.Path, r.ContentLength = path, -1
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		if (read != nil) != bounded {
+			t.Errorf("%s: %v", path, read)
+		}
 	}
 }

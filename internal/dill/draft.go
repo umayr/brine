@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/store"
 )
 
 // CheckDraft evaluates files nobody has accepted as the project of a stack,
@@ -62,6 +63,24 @@ func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files
 		result.Diagnostics[i].Message = hide(result.Diagnostics[i].Message)
 	}
 	return result, nil
+}
+
+// ValidateFiles checks files, all of a workspace stack's source, before they are
+// saved, with the stack's variables. It answers as [Runner.Validate] does.
+func (r *Runner) ValidateFiles(ctx context.Context, id store.StackID, stack, entrypoint string, files map[string]string) error {
+	var variables map[string]string
+	if r != nil && r.Variables != nil {
+		var err error
+		if variables, err = r.Variables.Effective(id); err != nil {
+			return errors.New("configuration variables unavailable")
+		}
+	}
+	result, err := r.CheckDraft(ctx, stack, entrypoint, files, variables)
+	if err != nil {
+		return err
+	}
+	_, err = answer(result, stack)
+	return err
 }
 
 var errDraftCopy = errors.New("the draft's files could not be copied for checking")

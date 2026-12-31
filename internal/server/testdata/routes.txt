@@ -248,6 +248,7 @@ POST /api/webhooks/triggers/{id}/rotate	owner	csrf	GET:405 PUT:405 PATCH:405 DEL
 POST /drafts/{id}/accept	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /drafts/{id}/discard	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /drafts/{id}/review	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /git/{host}/{name}.git/git-receive-pack	nobody	-	GET:401 PUT:401 PATCH:401 DELETE:401
 POST /git/{host}/{name}.git/git-upload-pack	nobody	-	GET:401 PUT:401 PATCH:401 DELETE:401
 POST /hosts/join	owner	csrf	GET:/hosts/{id} PUT:405 PATCH:405 DELETE:405
 POST /hosts/{id}/name	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
