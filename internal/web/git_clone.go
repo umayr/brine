@@ -146,7 +146,11 @@ func (h *clonePages) keepOutside(ctx context.Context, w http.ResponseWriter, r *
 	}
 	if _, err := h.Versions.KeepNow(ctx, stack, history.Version{How: history.Outside}); err != nil {
 		log.Printf("clone of %s: %v", stack.Name, err)
-		http.Error(w, "The files as they are now cannot be kept as a version, so nothing was sent. The History tab of the stack says why.", http.StatusInternalServerError)
+		why := "The files as they are now cannot be kept as a version, so nothing was sent. The History tab of the stack says why."
+		if h.recordedMissing(stack) {
+			why = "Recorded files of the stack are missing, so nothing was sent. Restore a version on the History tab of the stack to put it right."
+		}
+		http.Error(w, why, http.StatusInternalServerError)
 		return nil, false
 	}
 	return stack, true

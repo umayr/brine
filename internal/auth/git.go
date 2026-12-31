@@ -43,12 +43,19 @@ func mayPush(info requestInfo) bool {
 
 type pushKey struct{}
 
-// StillMayPush asks again whether the token that the push of ctx came with may
-// change the files: it may have been revoked or replaced, or its person disabled
-// or given less, while the push was received and checked.
-func StillMayPush(ctx context.Context) bool {
-	still, ok := ctx.Value(pushKey{}).(func() bool)
-	return ok && still()
+// GitOff refuses a push that Git access was turned off under.
+const GitOff = "Git access has been turned off."
+
+// StillMayPush asks again whether the push of ctx may change the files, and says
+// why not: Git access may have been turned off, or its token revoked or
+// replaced, or its person disabled or given less, while the push was received
+// and checked.
+func StillMayPush(ctx context.Context) (why string) {
+	still, ok := ctx.Value(pushKey{}).(func() string)
+	if !ok {
+		return GitNotWriter
+	}
+	return still()
 }
 
 // pushes reports whether r, of route, is a request of a push.
@@ -126,9 +133,14 @@ func (a *Authenticator) serveGit(w http.ResponseWriter, r *http.Request, next ht
 			refuse(http.StatusForbidden, GitNotWriter)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), pushKey{}, func() bool {
-			now, _, _, ok := a.gitToken(secret)
-			return ok && mayPush(now)
+		r = r.WithContext(context.WithValue(r.Context(), pushKey{}, func() string {
+			if !a.gitOn() {
+				return GitOff
+			}
+			if now, _, _, ok := a.gitToken(secret); !ok || !mayPush(now) {
+				return GitNotWriter
+			}
+			return ""
 		}))
 	}
 	switch {

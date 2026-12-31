@@ -48,10 +48,10 @@ func pushAndDie(told string) error {
 			select {}
 		}
 	}
-	_, err = h.Take(ctx, web, in, "ana", func(files map[string]File) (func(), error) {
+	_, err = h.Take(ctx, web, in, "ana", func(files map[string]File) (func() error, error) {
 		err := os.WriteFile(filepath.Join(c.Data, "saved"), files["compose.pkl"].Content, 0o600)
 		die("save")
-		return func() {}, err
+		return func() error { return nil }, err
 	})
 	die("end")
 	return err
@@ -192,7 +192,7 @@ func TestPushNotTaken(t *testing.T) {
 
 	in := receive()
 	refused := errors.New("refused")
-	_, err := h.Take(t.Context(), web, in, "ana", func(map[string]File) (func(), error) { return nil, refused })
+	_, err := h.Take(t.Context(), web, in, "ana", func(map[string]File) (func() error, error) { return nil, refused })
 	if !errors.Is(err, refused) || mainOf(t, data) != command.Old || fmt.Sprint(numbers(t, h, web)) != "[1]" {
 		t.Fatal(err, numbers(t, h, web))
 	}
@@ -205,7 +205,7 @@ func TestPushNotTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	undone := false
-	_, err = h.Take(t.Context(), web, in, "ana", func(map[string]File) (func(), error) { return func() { undone = true }, nil })
+	_, err = h.Take(t.Context(), web, in, "ana", func(map[string]File) (func() error, error) { return func() error { undone = true; return nil }, nil })
 	if os.Getuid() != 0 && (err == nil || !undone || mainOf(t, data) != command.Old) {
 		t.Fatal(err, undone, mainOf(t, data))
 	}
@@ -217,7 +217,7 @@ func TestPushNotTaken(t *testing.T) {
 	// Someone else saved in between.
 	in = receive()
 	keep(t, h, web, text("other"))
-	_, err = h.Take(t.Context(), web, in, "ana", func(map[string]File) (func(), error) {
+	_, err = h.Take(t.Context(), web, in, "ana", func(map[string]File) (func() error, error) {
 		t.Fatal("saved over a newer version")
 		return nil, nil
 	})

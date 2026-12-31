@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -42,6 +44,7 @@ const (
 	pushFailed   = "Brine could not take the push. Its log says why"
 	pushBusy     = "the stack is busy: push again in a moment"
 	pushTooLarge = "the push is larger than 32 MiB"
+	pushMissing  = "recorded files of the stack are missing. Restore a version on the History tab of the stack to put it right"
 )
 
 // refusedPush is why a push changed nothing: why is what Git shows beside the
@@ -103,6 +106,7 @@ func (h *clonePages) receivePack(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	done = sync.OnceFunc(done)
 	defer done()
 	// Read whole before any lock is taken.
 	body, tooLarge, err := spoolPush(w, r)
@@ -141,8 +145,15 @@ func (h *clonePages) receivePack(w http.ResponseWriter, r *http.Request) {
 			log.Printf("push to %s: %v", chi.URLParam(r, "name"), err)
 			refused = &refusedPush{why: pushFailed}
 		}
-		audit.Refused(r.Context())
 		said := refused.said
+		// The record says refused only where nothing was changed, and failed where
+		// that is not so or something broke.
+		switch {
+		case refused.kept || !ok:
+			audit.Failed(w)
+		default:
+			audit.Refused(r.Context())
+		}
 		if !refused.kept {
 			said = append(said, pushNothing)
 		}
@@ -153,6 +164,9 @@ func (h *clonePages) receivePack(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(answer)
 		return
 	}
+	// The push is done, and the plan is not one of the clones and pushes that are
+	// limited: its place is given up first.
+	done()
 	// Git's answer is sent at once, and the end of it after the plan, which can
 	// take long.
 	sending := http.NewResponseController(w)
@@ -264,6 +278,9 @@ func (h *clonePages) takePush(ctx context.Context, r *http.Request, request hist
 	// Checked before the lock is taken for the save: evaluating takes its time.
 	was, err := h.sourceOf(ctx, stack.ID)
 	if err != nil {
+		if h.recordedMissing(stack) {
+			return nil, nil, refusePush(pushMissing)
+		}
 		return nil, nil, err
 	}
 	if err := store.CheckPushed(stack, was, files); err != nil {
@@ -287,6 +304,9 @@ func (h *clonePages) takePush(ctx context.Context, r *http.Request, request hist
 	// What was changed outside Brine since is a version that the push is behind.
 	if _, err := h.Versions.KeepNow(ctx, stack, history.Version{How: history.Outside}); err != nil {
 		log.Printf("push to %s: %v", stack.Name, err)
+		if h.recordedMissing(stack) {
+			return nil, nil, refusePush(pushMissing)
+		}
 		return nil, nil, refusePush("the files as they are now cannot be kept as a version. The History tab of the stack says why")
 	}
 	if was, err = h.Stacks.Source(stack.ID); err != nil {
@@ -296,14 +316,15 @@ func (h *clonePages) takePush(ctx context.Context, r *http.Request, request hist
 		return nil, nil, refusePush(err.Error())
 	}
 	by := auth.By(r.Context())
-	_, err = h.Versions.Take(ctx, stack, in, by, func(changed map[string]history.File) (func(), error) {
+	_, err = h.Versions.Take(ctx, stack, in, by, func(changed map[string]history.File) (func() error, error) {
 		// Receiving and checking take their time, and the token may have been
-		// ended since: it is asked again when nothing is left but to save.
-		if !auth.StillMayPush(r.Context()) {
-			return nil, refusePush(auth.GitNotWriter)
+		// ended or Git access turned off since: it is asked again when nothing is
+		// left but to save.
+		if why := auth.StillMayPush(r.Context()); why != "" {
+			return nil, refusePush(why)
 		}
 		if changed == nil {
-			return func() {}, nil // commits that change no file
+			return func() error { return nil }, nil // commits that change no file
 		}
 		return h.savePushed(stack, by, was, files)
 	})
@@ -315,10 +336,15 @@ func (h *clonePages) takePush(ctx context.Context, r *http.Request, request hist
 
 // savePushed writes the files of a push over was, as a save does, with who made
 // it. undo puts was back.
-func (h *clonePages) savePushed(stack *store.Stack, by string, was, files map[string]string) (undo func(), err error) {
+func (h *clonePages) savePushed(stack *store.Stack, by string, was, files map[string]string) (undo func() error, err error) {
 	record := func() error { return h.Stacks.RecordChange(stack.ID, by) }
 	if err := record(); err != nil {
 		return nil, refusePush("who is changing the stack could not be saved")
+	}
+	// Git has taken the objects over since the files were read, and something
+	// outside Brine may have written one of them.
+	if !h.stillHolds(stack.ID, was) {
+		return nil, refusePush(history.ErrBehind.Error())
 	}
 	if err := h.Stacks.ReplaceFiles(stack.ID, stack.EffectiveEntrypoint(), files); err != nil {
 		if errors.Is(err, store.ErrPartlyReplaced) {
@@ -333,12 +359,35 @@ func (h *clonePages) savePushed(stack *store.Stack, by string, was, files map[st
 		}
 	}
 	again()
-	return func() {
-		if err := h.Stacks.ReplaceFiles(stack.ID, stack.EffectiveEntrypoint(), was); err != nil {
-			log.Printf("push to %s: the files could not be put back: %v", stack.Name, err)
+	return func() error {
+		defer again()
+		var err error
+		switch {
+		case !h.stillHolds(stack.ID, files):
+			err = errors.New("they were changed outside Brine meanwhile")
+		default:
+			err = h.Stacks.ReplaceFiles(stack.ID, stack.EffectiveEntrypoint(), was)
 		}
-		again()
+		if err == nil {
+			return nil
+		}
+		log.Printf("push to %s: the files could not be put back: %v", stack.Name, err)
+		return &refusedPush{why: "no version was recorded, and the files could not be put back. Look at the stack's files in Brine before you plan", kept: true}
 	}, nil
+}
+
+// stillHolds is whether the stack's source is files. One that cannot be read is
+// not.
+func (h *clonePages) stillHolds(id store.StackID, files map[string]string) bool {
+	now, err := h.Stacks.Source(id)
+	return err == nil && maps.Equal(now, files)
+}
+
+// recordedMissing is whether the only thing wrong with a stack's source is that
+// recorded files are missing.
+func (h *clonePages) recordedMissing(stack *store.Stack) bool {
+	_, _, missing, err := h.Versions.Left(stack)
+	return err == nil && len(missing) > 0
 }
 
 // sourceOf reads the stack's files while nothing changes them.
@@ -390,6 +439,8 @@ func pushError(err error) error {
 	switch {
 	case errors.Is(err, history.ErrBehind):
 		return refusePush(history.ErrBehind.Error())
+	case errors.Is(err, history.ErrCleared):
+		return refusePush(history.ErrCleared.Error())
 	case errors.Is(err, history.ErrNoHistory):
 		return refusePush(cloneNone)
 	}

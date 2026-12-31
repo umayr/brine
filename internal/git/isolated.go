@@ -80,6 +80,11 @@ func (r *Runner) ReceivePack(ctx context.Context, gitDir string, held *os.File, 
 	if err != nil {
 		return err
 	}
+	if !advertise {
+		// What a client sends is small, and can unpack to gigabytes. Git and what it
+		// starts to unpack are refused a larger piece of memory than this.
+		env = append(env, "GIT_ALLOC_LIMIT=32m")
+	}
 	args := []string{
 		"-c", "safe.directory=*",
 		"-c", "receive.hideRefs=refs/", "-c", "receive.hideRefs=!refs/heads/main",
@@ -88,12 +93,20 @@ func (r *Runner) ReceivePack(ctx context.Context, gitDir string, held *os.File, 
 		"-c", "receive.maxInputSize=" + strconv.FormatInt(limit, 10),
 		"-c", "receive.advertisePushOptions=true", "-c", "receive.autogc=false",
 		"-c", "core.bigFileThreshold=8m",
+		"-c", "core.deltaBaseCacheLimit=8m", "-c", "pack.threads=1",
 		"receive-pack", "--stateless-rpc",
 	}
 	if advertise {
 		args = append(args, "--advertise-refs")
 	}
 	return r.isolatedTo(ctx, gitDir, held, in, out, env, "receive-pack", append(args, gitDir))
+}
+
+// OverMemory is whether Git, by its answer to the client or the error of its
+// run, stopped at the limit of ReceivePack's memory.
+func OverMemory(answer []byte, err error) bool {
+	const said = "attempting to allocate"
+	return bytes.Contains(answer, []byte(said)) || err != nil && strings.Contains(err.Error(), said)
 }
 
 // protocolEnv is what tells Git the protocol version a client speaks.

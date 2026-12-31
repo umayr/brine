@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -36,6 +37,9 @@ const (
 	maxListed = 256 << 10
 	// maxSaid bounds Git's answer.
 	maxSaid = 1 << 20
+	// listTime bounds what Git walks of a push: a tree can hold the same folder
+	// so many times over that walking it never ends, with little or nothing said.
+	listTime = 5 * time.Second
 
 	zeroID = "0000000000000000000000000000000000000000"
 
@@ -47,6 +51,8 @@ var (
 	ErrBehind = errors.New("Brine has newer files than this push: run git pull --rebase, then push again")
 	// ErrNotPush means a request is not one that a push makes.
 	ErrNotPush = errors.New("not a request of a push")
+	// ErrCleared means the versions were cleared under a push.
+	ErrCleared = errors.New("the versions were cleared while the push was received: push again")
 )
 
 // Rejected is why Git's receive-pack did not take a push.
@@ -244,31 +250,48 @@ func (in *Incoming) Changes(entrypoint string) bool {
 }
 
 // Receive has Git take a push of command, whose body is request, into a new
-// repository. It gives ErrBehind, or a *Rejected, where nothing was taken. The
-// caller closes what it returns.
-func (h *History) Receive(ctx context.Context, stack *store.Stack, protocol string, command Command, request io.Reader) (in *Incoming, err error) {
-	err = h.served(ctx, stack, func(ctx context.Context, r *repository) error {
-		newest, err := r.newest(ctx)
-		if err != nil {
-			return err
-		}
-		if newest.id != command.Old {
-			return ErrBehind
-		}
-		folder, err := os.MkdirTemp(h.dir, incomingPrefix+"*")
-		if err != nil {
-			return err
-		}
-		in = &Incoming{command: command, repository: r.dir, folder: folder, latestDigest: newest.Digest}
-		return in.receive(ctx, r, protocol, request)
-	})
+// repository. It gives ErrBehind, ErrCleared or a *Rejected, where nothing was
+// taken. The caller closes what it returns.
+//
+// The history is held only to read where it is, so that a save does not wait
+// for a slow push. A new version or a clearing meanwhile can break what Git
+// does with the objects it borrows: that ends as one of these errors, and Take
+// looks again under the lock.
+func (h *History) Receive(ctx context.Context, stack *store.Stack, protocol string, command Command, request io.Reader) (*Incoming, error) {
+	dir, newest, err := h.current(ctx, stack)
 	if err != nil {
-		if in != nil {
-			in.Close()
-		}
 		return nil, err
 	}
-	return in, nil
+	if newest.id != command.Old {
+		return nil, ErrBehind
+	}
+	folder, err := os.MkdirTemp(h.dir, incomingPrefix+"*")
+	if err != nil {
+		return nil, err
+	}
+	in := &Incoming{command: command, repository: dir, folder: folder, latestDigest: newest.Digest}
+	if err = in.receive(ctx, &repository{git: h.git, dir: dir}, protocol, request); err == nil {
+		return in, nil
+	}
+	in.Close()
+	switch now, latest, again := h.current(context.WithoutCancel(ctx), stack); {
+	case again != nil:
+	case now != dir:
+		return nil, ErrCleared
+	case latest.id != command.Old:
+		return nil, ErrBehind
+	}
+	return nil, err
+}
+
+// current is the repository of a stack's history and its newest version.
+func (h *History) current(ctx context.Context, stack *store.Stack) (dir string, newest commit, err error) {
+	err = h.served(ctx, stack, func(ctx context.Context, r *repository) error {
+		dir = r.dir
+		newest, err = r.newest(ctx)
+		return err
+	})
+	return dir, newest, err
 }
 
 func (in *Incoming) receive(ctx context.Context, r *repository, protocol string, request io.Reader) error {
@@ -292,17 +315,74 @@ func (in *Incoming) receive(ctx context.Context, r *repository, protocol string,
 		return ctx.Err()
 	}
 	in.Answer = answer.Bytes()
-	copied := &repository{git: r.git, dir: dir, lock: r.lock}
+	copied := &repository{git: r.git, dir: dir}
 	if main := copied.main(); main != in.command.New {
+		// Git was not given the memory for an object that no stack can keep.
+		if git.OverMemory(in.Answer, err) {
+			return tooMuch()
+		}
 		return rejected(in.Answer, err)
 	}
 	if err != nil {
 		return err
 	}
 
+	listing, done := context.WithTimeout(ctx, listTime)
+	defer done()
+	err = in.read(listing, copied)
+	if listing.Err() != nil && ctx.Err() == nil {
+		return &Rejected{Why: "the push holds too many folders to read"}
+	}
+	return err
+}
+
+// tooMuch refuses a push whose commits bring more than a stack's files may be.
+func tooMuch() error {
+	return &Rejected{Why: store.ErrSourceLimit.Error(), Said: []string{"All commits of a push count together: push fewer at once, or squash them."}}
+}
+
+// bounded refuses a push whose new objects are larger than a stack's files may
+// be: all file contents together, and all trees and commits together. So no one
+// object is larger either. It asks only for sizes.
+func (in *Incoming) bounded(ctx context.Context, copied *repository) error {
+	listed, over, err := copied.list(ctx, "rev-list", "--objects", "--no-object-names", in.command.New, "^"+in.command.Old)
+	if err != nil {
+		return err
+	}
+	if over {
+		return tooMuch()
+	}
+	sizes, err := copied.read(ctx, bytes.NewReader(listed), "cat-file", "--batch-check=%(objecttype) %(objectsize)")
+	if err != nil {
+		return err
+	}
+	var content, rest int64
+	for line := range strings.Lines(string(sizes)) {
+		kind, text, _ := strings.Cut(strings.TrimSpace(line), " ")
+		size, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return fmt.Errorf("the size of an object of the push cannot be told: %q", line)
+		}
+		total := &rest
+		if kind == "blob" {
+			total = &content
+		}
+		if *total += size; *total > store.MaxFileBytes {
+			return tooMuch()
+		}
+	}
+	return nil
+}
+
+// read is what the newest commit of a push holds, and what the ones between do.
+func (in *Incoming) read(ctx context.Context, copied *repository) error {
+	// Before anything reads an object, or copies one.
+	if err := in.bounded(ctx, copied); err != nil {
+		return err
+	}
 	// A tree can hold the same folder many times over, so what is listed of it is
-	// bounded.
-	listed, over, err := copied.list(ctx, "ls-tree", "-r", "-l", "-z", "--full-tree", in.command.New)
+	// bounded. Folders are listed too: empty ones would be walked without a word.
+	listed, over, err := copied.list(ctx, "ls-tree", "-r", "-t", "-l", "-z", "--full-tree", in.command.New)
 	if err != nil {
 		return err
 	}
@@ -310,12 +390,18 @@ func (in *Incoming) receive(ctx context.Context, r *repository, protocol string,
 		return &Rejected{Why: fmt.Sprintf("a stack has at most %d files", maxFiles)}
 	}
 	var ids bytes.Buffer
-	size := int64(0)
+	size, folders := int64(0), 0
 	for entry := range strings.SplitSeq(string(listed), "\x00") {
 		// <mode> <type> <id> <size or -><tab><path>
 		about, path, found := strings.Cut(entry, "\t")
 		e := strings.Fields(about)
 		if !found || len(e) != 4 {
+			continue
+		}
+		if e[1] == "tree" {
+			if folders++; folders > maxFiles {
+				return &Rejected{Why: fmt.Sprintf("a stack has at most %d folders", maxFiles)}
+			}
 			continue
 		}
 		item := Item{Name: path, Mode: e[0]}
@@ -467,12 +553,13 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 // are the same ones, save is given nil, only to say whether the push may still
 // be taken, and no version is made: the newest one is at the pushed commit from
 // then on. ErrBehind means the newest version is no
-// longer what was pushed on. After any error the files are as they were, as far
-// as undo, which save returns, can put them back.
-func (h *History) Take(ctx context.Context, stack *store.Stack, in *Incoming, by string, save func(files map[string]File) (undo func(), err error)) (v Version, err error) {
+// longer what was pushed on. After any error the files are as they were: save
+// returns undo, which puts them back, and where that fails its error is among
+// those returned.
+func (h *History) Take(ctx context.Context, stack *store.Stack, in *Incoming, by string, save func(files map[string]File) (undo func() error, err error)) (v Version, err error) {
 	err = h.locked(ctx, stack, unix.LOCK_EX, func(ctx context.Context, r *repository) error {
-		if r.dir == "" || r.dir != in.repository {
-			return ErrBehind // cleared since
+		if r.dir != in.repository {
+			return ErrCleared
 		}
 		newest, err := r.newest(ctx)
 		if err != nil {
@@ -506,8 +593,7 @@ func (h *History) Take(ctx context.Context, stack *store.Stack, in *Incoming, by
 			err = r.record(ctx, r.dir, in.command.Old, record{in.command.New, v})
 		}
 		if err != nil {
-			undo()
-			return err
+			return errors.Join(undo(), err)
 		}
 		r.repack(ctx)
 		return nil

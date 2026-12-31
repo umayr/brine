@@ -63,7 +63,7 @@ func savePushAndDie(told string) error {
 		return err
 	}
 	defer in.Close()
-	_, err = h.Take(ctx, stack, in, "ana", func(files map[string]history.File) (func(), error) {
+	_, err = h.Take(ctx, stack, in, "ana", func(files map[string]history.File) (func() error, error) {
 		text := map[string]string{}
 		for name, file := range files {
 			text[name] = string(file.Content)
@@ -75,7 +75,7 @@ func savePushAndDie(told string) error {
 				select {}
 			}
 		})
-		return func() {}, stacks.ReplaceFiles("web", "compose.pkl", text)
+		return func() error { return nil }, stacks.ReplaceFiles("web", "compose.pkl", text)
 	})
 	if err != nil {
 		return err

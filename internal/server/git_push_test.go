@@ -367,6 +367,18 @@ func TestPushRefused(t *testing.T) {
 				f.write(dir, fmt.Sprintf("conf/%d.conf", n), "a\n")
 			}
 		}, []string{"a stack keeps at most 128 files"}},
+		{"a large file in an earlier commit", func(dir string) {
+			f.write(dir, "big.conf", strings.Repeat("a", 40<<20))
+			f.commit(dir, "add")
+			testutilRemove(f.t, filepath.Join(dir, "big.conf"))
+		}, []string{"a stack keeps at most 128 files and 4 MiB of source", "push fewer at once"}},
+		{"earlier commits that are too large together", func(dir string) {
+			for _, c := range []string{"a", "b"} {
+				f.write(dir, "big.conf", strings.Repeat(c, 3<<20))
+				f.commit(dir, "add "+c)
+			}
+			testutilRemove(f.t, filepath.Join(dir, "big.conf"))
+		}, []string{"a stack keeps at most 128 files and 4 MiB of source", "push fewer at once"}},
 		{"too much content", func(dir string) { f.write(dir, "big.conf", strings.Repeat("a", 5<<20)) }, []string{"a stack keeps at most 128 files and 4 MiB of source"}},
 		{"a pack that is too large", func(dir string) {
 			data := make([]byte, 33<<20)
@@ -810,6 +822,50 @@ func (w *whileReading) Read(p []byte) (int, error) {
 	return w.ReadCloser.Read(p)
 }
 
+// personPushing is a push fixture with a person who is an owner, their token,
+// and what an owner does to them: change, to role.
+func personPushing(t *testing.T, pkl string, change auth.PersonAction, role auth.Role) (*pushFixture, string, func()) {
+	t.Helper()
+	// Without groups, so that roles are given in People.
+	sso := ssoServerOf(t, auth.OIDCConfig{})
+	testutil.OK(t, sso.authn.EnableLimitedTokens(sso.s.Config.DataDir))
+	testutil.OK(t, sso.s.switches.Turn(switches.GitAccess, true))
+	sso.sso(t, "sub-pat", "pat", "none") // signs in, and waits for a role
+	f := pushFixtureOf(t, &cloneFixture{classFixture: sso.classFixture, t: t}, pkl)
+	people, err := f.authn.People()
+	testutil.OK(t, err)
+	if len(people) != 1 {
+		t.Fatal(people)
+	}
+	handle := people[0].Handle
+	owners := func(change auth.PersonAction, role auth.Role) {
+		var err error
+		f.asOwner(func(r *http.Request) {
+			// The page says whom it showed.
+			r.PostForm = url.Values{"subject": {"sub-pat"}}
+			err = f.authn.ChangePerson(r, handle, change, role, f.password)
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	owners(auth.GiveRole, auth.RoleOwner)
+	person, _ := sso.sso(t, "sub-pat", "pat", "none")
+	theirs := func(do func(r *http.Request)) {
+		r := fixtureRequest(http.MethodPost, "/settings/tokens", "")
+		r.AddCookie(person.cookie)
+		r.Header.Set("X-CSRF-Token", person.csrf)
+		f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { do(r) })).ServeHTTP(httptest.NewRecorder(), r)
+	}
+	var secret string
+	err = errors.New("not admitted")
+	theirs(func(r *http.Request) {
+		secret, err = f.authn.CreateToken(r, "", "theirs", auth.RoleOwner, time.Hour)
+	})
+	testutil.OK(t, err)
+	return f, secret, func() { owners(change, role) }
+}
+
 // A token that is ended while its push is received or checked saves nothing.
 func TestPushOfATokenThatEnds(t *testing.T) {
 	t.Parallel()
@@ -842,6 +898,17 @@ func TestPushOfATokenThatEnds(t *testing.T) {
 	}
 	for name, setUp := range map[string]func(t *testing.T) (f *pushFixture, secret string, end func()){
 		"a token that is revoked": plain,
+		"Git access that is turned off": func(t *testing.T) (*pushFixture, string, func()) {
+			f := newPushFixture(t)
+			return f, f.ownerToken, func() {
+				if err := f.s.switches.Turn(switches.GitAccess, false); err != nil {
+					f.t.Error(err)
+				}
+			}
+		},
+		"a person who is made less than an owner": func(t *testing.T) (*pushFixture, string, func()) {
+			return personPushing(t, pkl, auth.GiveRole, auth.RoleDeployer)
+		},
 		"the API token that is replaced": func(t *testing.T) (*pushFixture, string, func()) {
 			f := newPushFixture(t)
 			return f, f.ownerToken, func() {
@@ -855,31 +922,7 @@ func TestPushOfATokenThatEnds(t *testing.T) {
 			}
 		},
 		"a person who is disabled": func(t *testing.T) (*pushFixture, string, func()) {
-			sso := newSSOServer(t)
-			testutil.OK(t, sso.authn.EnableLimitedTokens(sso.s.Config.DataDir))
-			testutil.OK(t, sso.s.switches.Turn(switches.GitAccess, true))
-			person, _ := sso.sso(t, "sub-pat", "pat", "owners")
-			f := pushFixtureOf(t, &cloneFixture{classFixture: sso.classFixture, t: t}, pkl)
-			theirs := func(do func(r *http.Request)) {
-				r := fixtureRequest(http.MethodPost, "/settings/tokens", "")
-				r.AddCookie(person.cookie)
-				r.Header.Set("X-CSRF-Token", person.csrf)
-				f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { do(r) })).ServeHTTP(httptest.NewRecorder(), r)
-			}
-			var secret, handle string
-			err := errors.New("not admitted")
-			theirs(func(r *http.Request) {
-				handle = f.authn.Person(r)
-				secret, err = f.authn.CreateToken(r, "", "theirs", auth.RoleOwner, time.Hour)
-			})
-			testutil.OK(t, err)
-			return f, secret, func() {
-				var err error
-				f.asOwner(func(r *http.Request) { err = f.authn.ChangePerson(r, handle, auth.DisablePerson, 0, "") })
-				if err != nil {
-					f.t.Error(err)
-				}
-			}
+			return personPushing(t, pkl, auth.DisablePerson, 0)
 		},
 	} {
 		for _, when := range []string{"while it is received", "while it is checked"} {
@@ -918,7 +961,11 @@ func TestPushOfATokenThatEnds(t *testing.T) {
 					if !ended.Load() {
 						t.Fatal("the token was not ended", out)
 					}
-					if err == nil || !strings.Contains(out, "This token may not change the files.") || !strings.Contains(out, "Nothing was changed.") {
+					why := auth.GitNotWriter
+					if name == "Git access that is turned off" {
+						why = auth.GitOff
+					}
+					if err == nil || !strings.Contains(out, why) || !strings.Contains(out, "Nothing was changed.") {
 						t.Fatal(err, out)
 					}
 					if after := f.state(); after != before {
@@ -988,5 +1035,26 @@ func TestPushPlanHidesVariables(t *testing.T) {
 	out, err := f.git(f.clone, f.ownerToken, "push", "-o", "plan")
 	if err == nil || !strings.Contains(out, "the recipe has errors") || strings.Contains(out, after) {
 		t.Fatal(err, out)
+	}
+	// Pkl quotes a value in its errors, with escapes, and cuts a long one.
+	for name, value := range map[string]string{
+		"with quotes and backslashes": `made"up\secret"value`,
+		"over lines":                  "made-up-first\n\tmade-up-second",
+		"long":                        strings.Repeat(`made"up-long-`, 60),
+	} {
+		testutil.OK(t, variables.Set(f.id, "IMAGE", value, false))
+		for _, recipe := range []string{`read("env:DILL_VAR_IMAGE").toInt()`, `throw("cannot use " + read("env:DILL_VAR_IMAGE"))`} {
+			f.write(f.clone, "compose.pkl", proposeRecipe(recipe))
+			f.commit(f.clone, "Use it")
+			out, err := f.git(f.clone, f.ownerToken, "push")
+			if err == nil || !strings.Contains(out, "the recipe has errors") {
+				t.Fatal(name, err, out)
+			}
+			for _, part := range []string{"made-up", `made"up`, `made\"up`, `secret"value`, `secret\"value`} {
+				if strings.Contains(out, part) {
+					t.Errorf("%s: %q is said: %s", name, part, out)
+				}
+			}
+		}
 	}
 }
