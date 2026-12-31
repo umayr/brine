@@ -15,7 +15,7 @@ Every save, and every [push with Git](/stacks/git-access/), keeps a version of t
 
 ![One version of a stack's files with its difference and Restore](shot:files-restore)
 
-Only an owner signed in with a browser can restore. Until you apply, Brine refuses the stack's schedules, webhook triggers, runs, backups and API calls.
+Only an owner, or a person with [**Edit**](/access/people/#give-access), can restore, signed in with a browser. Until you apply, Brine refuses the stack's schedules, webhook triggers, runs, backups and API calls.
 
 ## What a version holds
 

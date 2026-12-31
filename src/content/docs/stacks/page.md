@@ -30,7 +30,7 @@ At the top, **Plan**, **Update**, **Restart**, **Stop** and **Start** show a rev
 | **Plan** | Shows what a [deploy](/stacks/deploy/) would change |
 | **Update** | Pulls newer [images](/updates/images/), then plans |
 | **Restart**, **Stop**, **Start** | Acts on containers that exist |
-| **Restore** | Puts [earlier files](/stacks/file-versions/) back, not data. Deploys nothing. Owner only, not for Git stacks |
+| **Restore** | Puts [earlier files](/stacks/file-versions/) back, not data. Deploys nothing. Needs an owner or **Edit**, not for Git stacks |
 | **Down** | Removes the containers. Keeps volumes, images, networks and files |
 | **Teardown**, **Delete** | [Removes more](/stacks/remove/). Owner only |
 

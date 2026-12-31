@@ -7,7 +7,7 @@ Change a stack's files in the browser, with mistakes marked before you save.
 
 ## Edit and save
 
-1. Open the stack's **Compose** tab and press **Edit**. You need to be the owner.
+1. Open the stack's **Compose** tab and press **Edit**. You need to be the owner, or have [**Edit**](/access/people/#give-access) on the stack.
 2. Change the file. A dot on its tab means that it is not saved.
 3. Press **Save**. Nothing is deployed.
 4. Press **Plan** on the stack's page.
@@ -26,7 +26,7 @@ To undo a save, [restore an earlier version](/stacks/file-versions/). A stack fr
 | What a setting means | Point at its name, or press `F1` |
 | The next problem | Press `F8` |
 | To apply a fix | Press `Ctrl+.`, or `⌘.` on a Mac |
-| A saved [block](/recipes/blocks/) | Press **Insert block** |
+| A saved [block](/recipes/blocks/) | Press **Insert block** (owner only) |
 | To tidy the file | Press **Format** |
 | To leave the editor by keyboard | Press `Esc`, then `Tab` |
 
