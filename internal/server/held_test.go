@@ -573,6 +573,10 @@ func TestChangingLinesIsAuditedLineByLine(t *testing.T) {
 		{[]auth.Line{stackLine(f.mine, auth.LevelDeploy), stackLine(f.other, auth.LevelView), grouped},
 			[]string{"changed stack " + heldMine + " (deploy)", "removed all stacks (view)"}},
 		{nil, []string{"removed group " + long + " (deploy)", "removed stack " + heldMine + " (deploy)", "removed stack " + heldOther + " (view)"}},
+		// Only a line for all stacks is stored as the role, which counts as that line
+		// in what is recorded next.
+		{[]auth.Line{all}, []string{"added all stacks (view)"}},
+		{[]auth.Line{all, stackLine(f.mine, auth.LevelDeploy)}, []string{"added stack " + heldMine + " (deploy)"}},
 	} {
 		if got := give(step.lines...); !slices.Equal(got, step.want) {
 			t.Errorf("recorded %q, want %q", got, step.want)

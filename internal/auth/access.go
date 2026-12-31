@@ -548,10 +548,6 @@ func (a *Authenticator) accessChanges(handle, role string, was, now []Line) []st
 		}
 		return level, order, line
 	}
-	before, beforeOrder, beforeLine := levels(was)
-	after, afterOrder, afterLine := levels(now)
-	var out []string
-	say := func(what string) { out = append(out, handle+": "+what) }
 	// A viewer's or a deployer's role is a line for all stacks.
 	if held, _ := ParseRole(role); held == RoleViewer || held == RoleDeployer {
 		level := LevelView
@@ -560,6 +556,10 @@ func (a *Authenticator) accessChanges(handle, role string, was, now []Line) []st
 		}
 		was, role = []Line{{All: true, Level: level}}, ""
 	}
+	before, beforeOrder, beforeLine := levels(was)
+	after, afterOrder, afterLine := levels(now)
+	var out []string
+	say := func(what string) { out = append(out, handle+": "+what) }
 	if role != "" {
 		say("removed role " + role)
 	}
