@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -158,6 +159,12 @@ func TestBackUpNowByTheRecipe(t *testing.T) {
 	r := backupRecipeRig(t, true, false)
 	applied := func(action agentapi.DeployAction) {
 		t.Helper()
+		// It is answered once sent, so what it comes to is waited for.
+		testutil.Eventually(t, "the request to end", func() bool {
+			records, err := r.handler.Deploys.Records("web")
+			testutil.OK(t, err)
+			return !slices.ContainsFunc(records, func(rec *hostdeploy.Record) bool { return rec.State == hostdeploy.StateSending })
+		})
 		if got := r.host.Applied.GetRequest().GetAction(); got != action {
 			t.Fatalf("sent %v, want %v", got, action)
 		}
