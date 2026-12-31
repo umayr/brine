@@ -229,7 +229,7 @@ func checkSourceWrite(dir int, stack *Stack, filename string, size int, plain bo
 		total += info.Size()
 	}
 	if files > maxSourceFiles || total > maxSourceSize {
-		return fmt.Errorf("a stack keeps at most %d files and %d MiB of source", maxSourceFiles, maxSourceSize>>20)
+		return ErrSourceLimit
 	}
 	return nil
 }

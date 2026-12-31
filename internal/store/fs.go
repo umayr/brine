@@ -659,7 +659,7 @@ func (s *FSStore) writeFile(id StackID, filename string, content []byte, binary,
 		// wrote or a folder, is never written over, and one that differs only in
 		// case is the same file on a case-insensitive file system.
 		if binary && !plain {
-			return fmt.Errorf("%s is Pkl, which is text", filename)
+			return errBinaryPkl(filename)
 		}
 		if plain && !binary && IsBinary(content) {
 			return fmt.Errorf("%s is not text; upload it as a file instead", filename)

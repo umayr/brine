@@ -43,7 +43,7 @@ func (s *FSStore) ReplaceFiles(id StackID, entrypoint string, files map[string]s
 		return fmt.Errorf("stack %q has its files from Git", stack.Name)
 	}
 	if _, ok := files[entrypoint]; !ok {
-		return fmt.Errorf("the entrypoint %s is not among the files", entrypoint)
+		return errNoEntrypoint(entrypoint)
 	}
 	was, err := s.Source(id)
 	if err != nil {
