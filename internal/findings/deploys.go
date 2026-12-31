@@ -91,36 +91,6 @@ func (j *judging) latestDeploys() map[string]Deploy {
 	return latest
 }
 
-// coveredJobs are the jobs that a backup's own finding stands for, which names
-// them as a request's does.
-func (j *judging) coveredJobs() map[string]bool {
-	covered := map[string]bool{}
-	for _, b := range j.StackBackups {
-		if _, ok := StackBackupFinding(b, j.now); ok {
-			if b.Schedule.SavesData() {
-				covered[b.Stack+saveKey] = true
-			} else {
-				covered[b.Stack+"\x00"+b.Schedule.Job] = true
-			}
-		}
-	}
-	return covered
-}
-
-// backedUpSince reports whether a run of the stack's backup schedule, a job or
-// a save, succeeded after at. Runs that were not read say nothing.
-func (j *judging) backedUpSince(stack string, at time.Time) bool {
-	return j.StackBackupsRead == Done && slices.ContainsFunc(j.StackBackups, func(b StackBackup) bool {
-		success := b.Success
-		if b.Last != nil {
-			if tone, _, _ := BackupResult(b.Last); tone == "ok" {
-				success = b.Last
-			}
-		}
-		return b.Stack == stack && success != nil && success.CreatedAt.After(at)
-	})
-}
-
 // jobSucceeded is when the backup job of the stack at "host/name" last did, as
 // far as its runs were read, or zero.
 func (j *judging) jobSucceeded(stack string) time.Time {
@@ -132,8 +102,8 @@ func (j *judging) jobSucceeded(stack string) time.Time {
 
 // saveIsOver reports whether a save that did not succeed needs no word: every
 // service of it has been saved since, or the stack as deployed since has no
-// snapshot block, or it failed for the backup schedule and the stack's backup
-// job has succeeded since.
+// snapshot block, or it failed for a run's backup and the stack's backup job has
+// succeeded since.
 func (j *judging) saveIsOver(d Deploy) bool {
 	sent := d.Record.Sent()
 	switch d.Record.Outcome {
@@ -175,13 +145,10 @@ func (j *judging) saveIsOver(d Deploy) bool {
 	return !slices.ContainsFunc(services, func(service string) bool { return !covers(service) })
 }
 
-func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bool) []Finding {
+func (j *judging) deployFindings(latest map[string]Deploy) []Finding {
 	var out []Finding
 	for _, key := range slices.Sorted(maps.Keys(latest)) {
 		d := latest[key]
-		if covered[key] && d.Record.Actor == deploys.BackupActor {
-			continue
-		}
 		job, _ := d.Record.Job()
 		if job != "" && (j.toldJobs[key] || ranSince(d.Record, j.runs[d.Stack].Job(job))) {
 			continue
@@ -191,12 +158,8 @@ func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bo
 			continue
 		}
 		if f, ok := DeployFinding(d, j.now, j.PendingAfter); ok {
-			// The schedule may have gone from saving to a job, whose runs are
-			// never a newer save.
-			if f.Kind == DeployFailed && f.Backup && d.Record.ActionName() == hostdeploy.ActionSave && j.backedUpSince(d.Stack, d.Record.Sent()) {
-				continue
-			}
-			// The same of a job that the schedule ran, whose container is left.
+			// The stack's backup job has succeeded since a run's backup ran a job,
+			// whose container is left.
 			if f.Kind == DeployFailed && f.Backup && job != "" && j.jobSucceeded(d.Stack).After(d.Record.Sent()) {
 				j.toldJobs[key] = true
 				continue
@@ -219,9 +182,6 @@ func (j *judging) deployFindings(latest map[string]Deploy, covered map[string]bo
 		out = append(out, Finding{Kind: DeployRecordsUnavailable, Severity: Unknown, Word: "Unavailable",
 			Reason:  "Recorded deploy outcomes could not be read, so none can be assumed fine.",
 			Subject: Subject{Name: "Deploy records"}, Since: j.now, SinceIs: Judged})
-	}
-	for key := range covered {
-		j.toldJobs[key] = true
 	}
 	return out
 }

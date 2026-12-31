@@ -32,7 +32,7 @@ func (s *database) on() bool { return s.cfg.On == nil || s.cfg.On() }
 // resting reports that nothing is set up that could send or run anything, and
 // that nothing is under way. What cannot be read is not rest.
 func (s *database) resting(ctx context.Context) bool {
-	n, e := count(ctx, s.db, `SELECT EXISTS(SELECT 1 FROM endpoints)+EXISTS(SELECT 1 FROM triggers)+EXISTS(SELECT 1 FROM alert_destinations)
+	n, e := count(ctx, s.db, `SELECT EXISTS(SELECT 1 FROM endpoints)+EXISTS(SELECT 1 FROM triggers WHERE `+listed+`)+EXISTS(SELECT 1 FROM alert_destinations)
  +EXISTS(SELECT 1 FROM incoming_requests WHERE status IN ('accepted','running','unknown'))
  +EXISTS(SELECT 1 FROM waiting_events)
  +EXISTS(SELECT 1 FROM metadata_mutations WHERE state NOT IN ('published','aborted'))

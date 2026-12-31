@@ -22,7 +22,7 @@ import (
 // They are found by the type they are of, called or only named. Not seen are a
 // call by reflection, and another function of its own package that evaluates under
 // a name not among these: what it uses itself is listed instead.
-var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs Backable CheckLive CheckDraft ConfinedSecrets evaluate
+var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs CheckLive CheckDraft ConfinedSecrets evaluate
 	Plan Apply PlanDraft SecretRequirements SurveyMove CheckMoveTarget upload
 	Automate ApplyReviewed AskUnknown Requirements TypeSecret RewriteSecrets DriftPlan Confined
 	Seen`)
@@ -51,7 +51,6 @@ var evaluators = map[string]string{
 	"deploys.Service.Plan":                 refused + ": a trigger or a token",
 	"deploys.Service.automate":             refused + ": a trigger, a schedule, a token, one container's button, and what Brine starts by itself; a recover takes nothing of the source",
 	"deploys.Service.unattended":           refused,
-	"deploys.Service.Backup":               refused,
 	"server.webhookDispatcher.executeHost": refused,
 	"deploys.Service.GoBack":               refused,
 	"deploys.Service.Restore":              refused,
@@ -64,7 +63,6 @@ var evaluators = map[string]string{
 	// Runs, for a person too: nobody sees the plan on the stack's page. A scheduled
 	// step is queued as a trigger of the stack.
 	"runs.worker.plan":             refused,
-	"server.runSteps.backup":       refused,
 	"runs.Service.Start":           refused,
 	"web.runPages.runPlanForm":     refused,
 	"web.runPages.runPlanAPI":      refused,
@@ -114,8 +112,7 @@ var evaluators = map[string]string{
 	// What the above go through. Runner.Copy and Service.upload ask whether the
 	// source is held, so a caller that forgot to is refused.
 	"dill.Runner.Copy":                     "refuses it",
-	"dill.Runner.Backable":                 "goes through Runner.Copy",
-	"dill.Runner.Jobs":                     "goes through Runner.Backable",
+	"dill.Runner.Jobs":                     "goes through Runner.Copy",
 	"dill.Runner.validate":                 "goes through Runner.Copy",
 	"dill.Copy.Validate":                   "evaluates a copy that Runner.Copy gave",
 	"dill.Copy.CheckLive":                  "evaluates a copy that Runner.Copy gave",
@@ -137,7 +134,6 @@ var evaluators = map[string]string{
 	"agenthost.Service.ListJobs":           lastDeploy,
 	"api.stackHandler.jobs":                "asks the host, which takes the list of the last deploy that succeeded and evaluates nothing",
 	"web.deployedJobs.Jobs":                lastDeploy,
-	"web.keptRuns.Jobs":                    lastDeploy,
 	"web.backupPages.jobResult":            lastDeploy,
 	"web.jobPages.find":                    lastDeploy,
 	"web.jobPages.tab":                     lastDeploy,

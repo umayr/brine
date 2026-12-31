@@ -94,7 +94,7 @@ for (const [theme, width] of [['dark', 1280], ['light', 1280], ['dark', 390], ['
     const count = page.locator('#alerts-hidden');
     await expect(count).toHaveText('1 hidden');
     await expect(page.getByRole('list', { name: 'What needs you' })).not.toContainText('sandbox db');
-    await expect(page.locator('.page-headline, h1').first()).toContainText('2 need you');
+    await expect(page.locator('.page-headline, h1').first()).toContainText('1 needs you');
     await shot('dashboard');
     await count.press('Enter');
     await expect(page).toHaveURL(root + '/attention#hidden-heading');

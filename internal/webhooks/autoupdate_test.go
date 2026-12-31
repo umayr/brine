@@ -87,7 +87,6 @@ func TestRuleIsValidated(t *testing.T) {
 		"bad end":     func(r *Trigger) { r.Until = "25:00" },
 		"bad zone":    func(r *Trigger) { r.Schedule = &DailySchedule{At: "02:00", Zone: "Nowhere/Here"} },
 		"no schedule": func(r *Trigger) { r.Schedule = nil },
-		"a job":       func(r *Trigger) { r.Job = "backup" },
 		"other action": func(r *Trigger) {
 			r.Action = ActionUpdate
 		},

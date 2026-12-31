@@ -100,9 +100,7 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 	read := func(sources ...findings.Source) bool {
 		return !slices.ContainsFunc(sources, func(what findings.Source) bool { return unjudged[source{what: what}] })
 	}
-	// A backup's own finding stands for its job, so a job is judged only where
-	// the backups were.
-	jobsRead := read(findings.SourceStacks, findings.SourceDeploys, findings.SourceStackBackups)
+	jobsRead := read(findings.SourceStacks, findings.SourceDeploys)
 
 	var out []webhooks.Trouble
 	add := func(t webhooks.Trouble) { out = append(out, t) }
@@ -192,23 +190,8 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 			}
 			t.State = strings.TrimPrefix(f.Word, "Missed ")
 			add(t)
-		case findings.StackBackupOverdue, findings.StackBackupMissing:
-			t, _, ok := ofStack(f, webhooks.TroubleBackup)
-			if !ok {
-				continue
-			}
-			t.Subject, t.State = webhooks.TroubleBackup+"|"+t.Stack.ID, "overdue"
-			if f.Kind == findings.StackBackupMissing {
-				t.State = "missing"
-			}
-			for _, b := range facts.StackBackups {
-				if b.Stack == f.Subject.Stack {
-					t.Unless = webhooks.BackupSubject(t.Stack.ID, b.Schedule.TargetID)
-				}
-			}
-			add(t)
 		case findings.BackupOverdue:
-			add(webhooks.Trouble{Subject: webhooks.TroubleBackup, Of: webhooks.TroubleBackup, State: "overdue", Unless: webhooks.BackupSubject("", "")})
+			add(webhooks.Trouble{Subject: webhooks.TroubleBackup, Of: webhooks.TroubleBackup, State: "overdue", Unless: webhooks.BrineBackupSubject})
 		}
 	}
 
@@ -234,9 +217,6 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 		}
 		if isHeld(id) {
 			return false
-		}
-		if of == webhooks.TroubleBackup {
-			return read(findings.SourceStacks, findings.SourceStackBackups)
 		}
 		_, job, _ := strings.Cut(rest, "|")
 		if of == webhooks.TroubleMissed || of == webhooks.TroubleUnsaved {

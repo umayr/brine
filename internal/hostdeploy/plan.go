@@ -427,13 +427,6 @@ func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 	if rec.Plan, err = protojson.Marshal(p.plan); err != nil {
 		return nil, err
 	}
-	// The job this deploy would let run with nobody asked, as the review names
-	// it. One that cannot be read is none, and no approval is then given.
-	if p.BackupJob != nil && IsDeploy(in.Action) {
-		if job, err := p.BackupJob(ctx, in.Stack); err == nil {
-			rec.BackupJob = job
-		}
-	}
 	rec.CreatedAt = time.Now().UTC()
 	switch {
 	case p.earlier != nil:
@@ -498,7 +491,7 @@ func (p *planning) save(ctx context.Context, rec *Record) (*Record, error) {
 	// A plan may be discarded, so none removes a review that waits or takes it
 	// for its own: only sending or waiting with another ends its wait.
 	old = slices.DeleteFunc(old, func(o *Record) bool { return o.State != StateReviewed || o.Waits != nil })
-	replaces := rec.NeedsSecondPerson() && p.in.PerRunVariable == ""
+	replaces := rec.NeedsSecondPerson()
 	// One plan waits for each thing to deploy, so that a trigger or a poll that
 	// asks again does not start its seven days again.
 	if _, _, person := auth.Who(ctx); p.protected && !person && replaces {

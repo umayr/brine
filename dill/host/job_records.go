@@ -69,8 +69,6 @@ type jobNotes struct {
 	// ran, oldest first. Runs that fail do not push them out.
 	Succeeded time.Time       `json:"succeeded,omitzero"`
 	Lengths   []time.Duration `json:"lengths,omitempty"`
-	Skipped   int             `json:"skipped,omitempty"`
-	SkippedAt time.Time       `json:"skippedAt,omitzero"`
 }
 
 func (h *Host) readJobs(engineID, stack string) (*jobFile, error) {
@@ -158,9 +156,6 @@ func (f *jobFile) put(run JobRunRecord) error {
 		}
 		notes.Runs = append(notes.Runs, jobRunEntry{JobRunRecord: run})
 	}
-	if before.Started.IsZero() && !run.Started.IsZero() {
-		notes.Skipped, notes.SkippedAt = 0, time.Time{}
-	}
 	if run.State == JobRunSucceeded && before.State != JobRunSucceeded {
 		if run.Ended.After(notes.Succeeded) {
 			notes.Succeeded = run.Ended
@@ -237,14 +232,6 @@ func (f *jobFile) run(id string) *jobRunEntry {
 	return nil
 }
 
-// skip notes a time of the job's schedule that was left out as it still ran.
-func (f *jobFile) skip(job string, at time.Time) {
-	if notes := f.Jobs[job]; notes != nil && at.After(notes.SkippedAt) {
-		notes.Skipped++
-		notes.SkippedAt = at
-	}
-}
-
 // trim drops the runs that are no longer kept, and returns their IDs.
 func (f *jobFile) trim() []string {
 	var dropped []string
@@ -290,7 +277,7 @@ func (n *jobNotes) status(s JobStatus) JobStatus {
 		return s
 	}
 	s.Current, s.Last = n.current(), n.newest(JobRunState.Ended)
-	s.Succeeded, s.Skipped, s.SkippedAt = n.Succeeded, n.Skipped, n.SkippedAt
+	s.Succeeded = n.Succeeded
 	s.Usual = n.usual()
 	return s
 }

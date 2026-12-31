@@ -331,8 +331,8 @@ func (h *settingsPages) hooksSaveTrigger(w http.ResponseWriter, r *http.Request)
 		hooksError(w, webhooks.ErrInvalid)
 		return
 	}
-	// These are checked and saved on their stack's page.
-	if t.Action == webhooks.ActionBackup || t.Action == webhooks.ActionAutoUpdate {
+	// An update rule is checked and saved on its stack's page.
+	if t.Action == webhooks.ActionAutoUpdate {
 		hooksError(w, webhooks.ErrUnsupported)
 		return
 	}

@@ -55,14 +55,3 @@ func TestScheduleDay(t *testing.T) {
 		}
 	}
 }
-
-// A save is waited for as long as it may take.
-func TestSaveRunTimeout(t *testing.T) {
-	t.Parallel()
-	s := &dispatching{}
-	data := Trigger{Action: ActionBackup}
-	job := Trigger{Action: ActionBackup, Job: "backup"}
-	if !data.SavesData() || job.SavesData() || s.runTimeout(data) != saveRunTimeout || s.runTimeout(job) != backupRunTimeout {
-		t.Fatal(s.runTimeout(data), s.runTimeout(job))
-	}
-}

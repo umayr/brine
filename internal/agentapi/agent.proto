@@ -1854,8 +1854,7 @@ message JobStatus {
   JobRun last = 6;
   google.protobuf.Timestamp succeeded = 7;
   google.protobuf.Duration usual = 8;
-  uint32 skipped = 9;
-  google.protobuf.Timestamp skipped_at = 10;
+  reserved 9, 10;
   // removed is a job the last up no longer had, listed for its run.
   bool removed = 11;
   // schedule is unset for none.

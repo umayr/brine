@@ -105,7 +105,7 @@ const LateLimit = time.Hour
 // unique constraint keeps a day from running twice.
 func (s *dispatching) queueSchedules(ctx context.Context, now time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		grants, e := records[Trigger](ctx, tx, `SELECT config FROM triggers WHERE json_type(CAST(config AS TEXT),'$.schedule')='object' ORDER BY id`)
+		grants, e := records[Trigger](ctx, tx, "SELECT config FROM triggers WHERE "+listed+" AND json_type(CAST(config AS TEXT),'$.schedule')='object' ORDER BY id")
 		if e != nil {
 			return e
 		}
@@ -158,9 +158,6 @@ func (s *dispatching) queueDaily(ctx context.Context, tx *sql.Tx, t Trigger, now
 		r.Reason = ReasonQueueFull
 	default:
 		r.Status, r.Reason = StatusAccepted, ReasonScheduleDue
-		if t.Action == ActionBackup {
-			r.BackupID = backupID(now, r.ID)
-		}
 	}
 	if e := saveRequest(ctx, tx, r, ""); e != nil || r.Status == StatusAccepted {
 		return e

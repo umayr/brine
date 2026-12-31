@@ -45,16 +45,12 @@ func TestARequestIsSentOnceItsHostTakesIt(t *testing.T) {
 	for action, sent := range map[string]agentapi.DeployAction{
 		"deploy":              agentapi.DeployAction_DEPLOY_ACTION_UP,
 		webhooks.ActionUpdate: agentapi.DeployAction_DEPLOY_ACTION_UP,
-		webhooks.ActionBackup: agentapi.DeployAction_DEPLOY_ACTION_JOB,
 		"restart":             agentapi.DeployAction_DEPLOY_ACTION_RESTART,
 	} {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
 			_, d, host, tr := hostAutomationRig(t)
 			tr.Action = action
-			if action == webhooks.ActionBackup {
-				tr.Job = "backup"
-			}
 			want := 1
 			if action == webhooks.ActionUpdate {
 				// It updates what was deployed and runs.

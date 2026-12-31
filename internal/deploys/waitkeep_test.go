@@ -91,8 +91,8 @@ func TestNoPlanRemovesAWaitingReview(t *testing.T) {
 				t.Fatal("a plan says it replaced the wait")
 			}
 		},
-		"a scheduled save": func(_ *testing.T, r *rig) { _, _ = r.SaveData(ctx, "web", nil) },
-		"an API deploy":    func(_ *testing.T, r *rig) { _, _ = r.Up(ctx, "web", "api: ci", false, false) },
+		"a save by hand": func(_ *testing.T, r *rig) { _, _ = r.SaveDataNow(ctx, "web", "admin") },
+		"an API deploy":  func(_ *testing.T, r *rig) { _, _ = r.Up(ctx, "web", "api: ci", false, false) },
 		"an API deploy that goes through": func(t *testing.T, r *rig) {
 			r.ended()
 			out, err := r.Up(ctx, "web", "api: ci", false, false)

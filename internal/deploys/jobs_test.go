@@ -56,7 +56,7 @@ func TestJobsSurviveTheAgent(t *testing.T) {
 	noZero(t, run)
 	status := host.JobStatus{
 		Name: "report", Manual: true, OnDeploy: host.JobRestart, Timeout: time.Hour, Current: &run, Last: &run,
-		Succeeded: at, Usual: time.Minute, Skipped: 2, SkippedAt: at, Removed: true,
+		Succeeded: at, Usual: time.Minute, Removed: true,
 		Schedule: host.JobSchedule{Every: 6 * time.Hour, At: "02:15", Zone: "Europe/Berlin"},
 	}
 	noZero(t, status)

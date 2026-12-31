@@ -145,14 +145,11 @@ func (h *Handler) waitsOf(ctx context.Context, m may, stack *store.Stack) *waits
 	if rec := now.Review; rec != nil {
 		add(waitItem{Who: personName(rec.Waits.By)}, rec.Waits.Since, rec.Waits.Runs)
 	}
-	for _, held := range []*deploys.Held{now.Deploy, now.Save} {
-		if held == nil {
-			continue
-		}
+	if held := now.Deploy; held != nil {
 		item := waitItem{Who: held.For}
 		if held.Kind == deploys.HeldGit {
 			item.Who = "Git commit " + shortCommit(held.Commit)
-			if now.Review != nil || now.Save != nil {
+			if now.Review != nil {
 				item.Note = "Cancel skips it"
 			}
 		}
@@ -168,7 +165,7 @@ func (h *Handler) waitsOf(ctx context.Context, m may, stack *store.Stack) *waits
 		}
 		if m.CanRun() && auth.MayStack(ctx, stack.ID, stack.CreatedAt) {
 			v.Button = "Cancel"
-			if now.Review == nil && now.Save == nil && now.Deploy.Kind == deploys.HeldGit {
+			if now.Review == nil && now.Deploy.Kind == deploys.HeldGit {
 				v.Button = "Skip this commit"
 			}
 		}

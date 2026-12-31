@@ -101,67 +101,32 @@ func requestsWhere(ctx context.Context, q querier, where string) ([]IncomingRequ
 	return all(ctx, q, func(r *IncomingRequest) []any { return []any{jsonColumn{r}, jsonColumn{&r.Binding}} }, "SELECT record,binding FROM incoming_requests WHERE "+where)
 }
 
-// succeededRun is the SQL test for a request that reported success, and
-// newestFirst their order.
-const (
-	succeededRun = "status='completed' AND json_extract(CAST(record AS TEXT),'$.outcome')='success'"
-	newestFirst  = " ORDER BY created DESC,rowid DESC LIMIT 1"
-)
-
-// LastBackup is the newest recorded run of a backup schedule, run or not, or
-// nil when none is recorded.
-func (s *requests) LastBackup(ctx context.Context, triggerID string) (*IncomingRequest, error) {
-	return firstRecord[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE trigger_id=?"+newestFirst, triggerID)
-}
-
-// LastBackupSuccess is the newest run that reported success, or nil.
-func (s *requests) LastBackupSuccess(ctx context.Context, triggerID string) (*IncomingRequest, error) {
-	return firstRecord[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE trigger_id=? AND "+succeededRun+newestFirst, triggerID)
+// LastRequest is the newest request of a trigger, run or not, or nil when none
+// is recorded.
+func (s *requests) LastRequest(ctx context.Context, triggerID string) (*IncomingRequest, error) {
+	return firstRecord[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE trigger_id=? ORDER BY created DESC,rowid DESC LIMIT 1", triggerID)
 }
 
 // QueueStep queues t as one step of a scheduled run: one request that no
 // schedule of its own queued, and that is claimed, admitted, dispatched and
 // settled like any other, so the same waiting, holding and unknown rules apply.
-// For a backup, t is the stack's backup schedule. Any other t names the run,
-// stack, target and action, and stands for no stored trigger. It refuses with
-// ErrBusy while the stack has an outcome nobody knows; other work is waited for.
+// t names the run, stack, target and action, and stands for no stored trigger.
+// It refuses with ErrBusy while the stack has an outcome nobody knows; other
+// work is waited for.
 func (s *requests) QueueStep(ctx context.Context, t Trigger) (IncomingRequest, error) {
 	t.Step = true
-	return s.queueNow(ctx, t, ReasonRunStep, unresolvedRequests)
-}
-
-// BackUpNow queues one run of a backup schedule. It refuses with ErrBusy while
-// anything for the stack is queued, running or unresolved; nothing is queued
-// for later.
-func (s *requests) BackUpNow(ctx context.Context, triggerID string) (IncomingRequest, error) {
-	var t Trigger
-	if e := one(ctx, s.db, "SELECT config FROM triggers WHERE id=?", triggerID).into(jsonColumn{&t}); e != nil {
-		return IncomingRequest{}, e
-	}
-	if t.Action != ActionBackup || !t.Enabled {
-		return IncomingRequest{}, ErrConflict
-	}
-	// A schedule that changes meanwhile cancels this at its claim.
-	return s.queueNow(ctx, t, ReasonBackupRequested, busyRequests)
-}
-
-// queueNow queues one request for t unless busy counts anything.
-func (s *requests) queueNow(ctx context.Context, t Trigger, reason, busy string) (IncomingRequest, error) {
 	var none IncomingRequest
 	if s.incoming.stopped() {
 		return none, errStorage
 	}
 	now := s.now()
-	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, Status: StatusAccepted, Reason: reason, Binding: t, CreatedAt: now, UpdatedAt: now}
-	r.IdempotencyKey = backupNowPrefix + r.ID
-	if t.Action == ActionBackup {
-		r.BackupID = backupID(now, r.ID)
-	}
+	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, Status: StatusAccepted, Reason: ReasonRunStep, Binding: t, CreatedAt: now, UpdatedAt: now}
+	r.IdempotencyKey = "now:" + r.ID
 	e := s.inTx(ctx, func(tx *sql.Tx) error {
 		if e := queueRoom(ctx, tx); e != nil {
 			return e
 		}
-		if n, e := count(ctx, tx, busy, t.StackID, t.TargetID); e != nil || n > 0 {
+		if n, e := count(ctx, tx, unresolvedRequests, t.StackID, t.TargetID); e != nil || n > 0 {
 			return cmp.Or(e, ErrBusy)
 		}
 		return saveRequest(ctx, tx, r, "")

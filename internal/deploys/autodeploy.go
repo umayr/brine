@@ -244,7 +244,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 	})
 	if refused := hostdeploy.HeldBy(out.Deploy, err); refused != nil {
 		h := Held{Kind: HeldGit, Host: host, Action: "deploy", For: GitActor + out.Commit, Commit: out.Commit, Runs: refused.Runs}
-		if err := s.HoldWork(ctx, stack, h, false); err != nil {
+		if err := s.HoldWork(ctx, stack, h); err != nil {
 			return out, err
 		}
 		out.Held, out.Deploy = &h, hostdeploy.AutomateResult{}

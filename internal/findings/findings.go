@@ -98,15 +98,7 @@ const (
 	MoveWaiting              Kind = "move_waiting"
 	MoveUnknown              Kind = "move_unknown"
 
-	StackBackupFailed       Kind = "stack_backup_failed"
-	StackBackupSkipped      Kind = "stack_backup_skipped"
-	StackBackupUnknown      Kind = "stack_backup_unknown"
-	StackBackupOverdue      Kind = "stack_backup_overdue"
-	StackBackupMissing      Kind = "stack_backup_missing"
-	StackBackupOff          Kind = "stack_backup_off"
-	StackBackupMoved        Kind = "stack_backup_other_target"
-	StackBackupsUnavailable Kind = "stack_backups_unavailable"
-	StackNoBackup           Kind = "stack_no_backup"
+	StackNoBackup Kind = "stack_no_backup"
 
 	// JobNotStarted is a job that a deploy stopped and that could not be
 	// started again.
@@ -223,21 +215,20 @@ func once(id string) []string {
 type Source string
 
 const (
-	SourceStacks       Source = "stacks"
-	SourceContainers   Source = "containers"
-	SourceHosts        Source = "hosts"
-	SourceDisk         Source = "disk"
-	SourceJobRuns      Source = "job_runs"
-	SourceDeploys      Source = "deploys"
-	SourceAutoDeploys  Source = "auto_deploys"
-	SourceWaiting      Source = "waiting_plans"
-	SourceMoves        Source = "moves"
-	SourceStackBackups Source = "stack_backups"
-	SourceTriggers     Source = "triggers"
-	SourceDeliveries   Source = "webhook_deliveries"
-	SourceAlerts       Source = "alerts"
-	SourceBackups      Source = "backups"
-	SourceAudit        Source = "audit"
+	SourceStacks      Source = "stacks"
+	SourceContainers  Source = "containers"
+	SourceHosts       Source = "hosts"
+	SourceDisk        Source = "disk"
+	SourceJobRuns     Source = "job_runs"
+	SourceDeploys     Source = "deploys"
+	SourceAutoDeploys Source = "auto_deploys"
+	SourceWaiting     Source = "waiting_plans"
+	SourceMoves       Source = "moves"
+	SourceTriggers    Source = "triggers"
+	SourceDeliveries  Source = "webhook_deliveries"
+	SourceAlerts      Source = "alerts"
+	SourceBackups     Source = "backups"
+	SourceAudit       Source = "audit"
 )
 
 // Read is what became of reading a source. The zero value is that nobody read
@@ -326,11 +317,6 @@ type Facts struct {
 	MovesRead Read
 	Moves     []Move
 
-	// StackBackups are the stacks' scheduled backup jobs, which are not Brine's
-	// backup of itself (Backups below).
-	StackBackupsRead Read
-	StackBackups     []StackBackup
-
 	TriggersRead Read
 	Triggers     []webhooks.Trigger
 	// Automation is the health of the webhook workers.
@@ -359,8 +345,8 @@ type Facts struct {
 type judging struct {
 	Facts
 	now time.Time
-	// toldJobs is each stack and job, joined by a NUL, that a request's or a
-	// backup's own finding already names.
+	// toldJobs is each stack and job, joined by a NUL, that a request's finding
+	// already names.
 	toldJobs map[string]bool
 	// ours is every stack of Brine's, on any host; nil when they could not be
 	// read, and then no container is said to be another's.
@@ -418,18 +404,13 @@ func Judge(f Facts, now time.Time) Result {
 		}
 		j.backupJobs[j.at(s.Host, s.Name)] = s.BackupJob
 	}
-	j.StackBackups = slices.Clone(j.StackBackups)
-	for i, b := range j.StackBackups {
-		j.StackBackups[i].JobSucceeded = j.jobSucceeded(b.Stack)
-	}
 
 	var out []Finding
 	out = append(out, j.stacksNotRead()...)
 	latest := j.latestDeploys()
-	covered := j.coveredJobs()
 	// Of one job only one thing is said, so the order of these three counts.
 	out = append(out, j.notStartedFindings()...)
-	out = append(out, j.deployFindings(latest, covered)...)
+	out = append(out, j.deployFindings(latest)...)
 	out = append(out, j.runFindings()...)
 	out = append(out, j.overdueFindings()...)
 	out = append(out, j.containerFindings()...)
@@ -443,7 +424,6 @@ func Judge(f Facts, now time.Time) Result {
 	out = append(out, j.interrupted(latest)...)
 	out = append(out, j.triggerFindings()...)
 	out = append(out, j.backupFindings()...)
-	out = append(out, j.stackBackupFindings()...)
 	out = append(out, j.noBackupFindings()...)
 	out = append(out, j.hostFindings()...)
 	out = slices.DeleteFunc(out, func(f Finding) bool { return j.Off[f.Kind] && slices.Contains(Optional, f.Kind) })
@@ -508,7 +488,6 @@ func (j *judging) notJudged() (out []NotJudged) {
 	source(SourceAutoDeploys, j.AutoDeploysRead)
 	source(SourceWaiting, j.WaitingRead)
 	source(SourceMoves, j.MovesRead)
-	source(SourceStackBackups, j.StackBackupsRead)
 	source(SourceTriggers, j.TriggersRead)
 	source(SourceDeliveries, j.DeliveriesRead)
 	source(SourceAlerts, j.AlertsRead)

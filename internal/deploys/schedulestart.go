@@ -205,8 +205,6 @@ func (s *Service) tryDue(ctx context.Context, d due) (ending, string) {
 	switch {
 	case ranBySchedule(runs, d.at) || startedBySchedule(records, d.job, d.at):
 		return endStarted, ""
-	case !status.SkippedAt.Before(d.at):
-		return endSkipped, whyRuns
 	case d.late:
 		return endMissed, cmp.Or(d.before, whyMissed)
 	case status.Current != nil:
@@ -356,8 +354,8 @@ func chainOf(rec *hostdeploy.Record, job string) []string {
 	return jobs
 }
 
-// waitsForRun reports whether a deploy, a save or a person's reviewed plan waits
-// for a run of one of jobs.
+// waitsForRun reports whether a deploy or a person's reviewed plan waits for a
+// run of one of jobs.
 func (s *Service) waitsForRun(id store.StackID, jobs ...string) bool {
 	w, err := s.held.get(id)
 	if err != nil {
@@ -367,7 +365,7 @@ func (s *Service) waitsForRun(id store.StackID, jobs ...string) bool {
 	waits := func(runs []hostdeploy.HeldRun) bool {
 		return len(runs) == 0 || slices.ContainsFunc(runs, func(h hostdeploy.HeldRun) bool { return slices.Contains(jobs, h.Job) })
 	}
-	if w.Deploy != nil && waits(w.Deploy.Runs) || w.Save != nil && waits(w.Save.Runs) {
+	if w.Deploy != nil && waits(w.Deploy.Runs) {
 		return true
 	}
 	if w.Review == "" {

@@ -4,11 +4,11 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/webhooks"
 )
 
 func TestNoBackup(t *testing.T) {
@@ -26,8 +26,8 @@ func TestNoBackup(t *testing.T) {
 	}
 	nas := []hosts.Host{{ID: "h1", Name: "nas", Connected: true}}
 	facts := func() Facts {
-		return Facts{StacksRead: Done, Stacks: stacks, ContainersRead: Done, StackBackupsRead: Done,
-			StackBackups: []StackBackup{{Stack: "local/scheduled", Schedule: webhooks.Trigger{Action: webhooks.ActionBackup, CreatedAt: now}}},
+		return Facts{StacksRead: Done, Stacks: stacks, ContainersRead: Done, DeploysRead: Done,
+			JobRuns: map[store.StackID]deploys.StackRuns{"f": {Answered: true, Current: true, JobScheduled: true}},
 			Containers: []engine.ContainerInfo{writer("writes", "writes-web"), writer("writes", "writes-db"), quiet, stopped,
 				writer("scheduled", "scheduled-web"), writer("aside", "aside-web.dill-previous"),
 				// Of another tool, and of a stack of the same name on another host.
@@ -52,23 +52,12 @@ func TestNoBackup(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, got, want)
 		}
 	}
-	// A schedule that is off has its own finding, not this one.
 	check("all read", facts(), "h1/far", "local/stopped", "local/writes")
-	off := 0
-	for _, one := range Judge(facts(), now).Findings {
-		if one.Kind == StackBackupOff && one.Subject.Stack == "local/scheduled" {
-			off++
-		}
-	}
-	if off != 1 {
-		t.Error("the schedule that is off is not said:", off)
-	}
 
 	for name, change := range map[string]func(*Facts){
 		"stacks unread":     func(f *Facts) { f.StacksRead = Unread },
 		"stacks failed":     func(f *Facts) { f.StacksRead = Failed },
-		"backups unread":    func(f *Facts) { f.StackBackupsRead = Unread },
-		"backups failed":    func(f *Facts) { f.StackBackupsRead = Failed },
+		"deploys unread":    func(f *Facts) { f.DeploysRead = Unread },
 		"turned off":        func(f *Facts) { f.Off = map[Kind]bool{StackNoBackup: true} },
 		"none can be there": func(f *Facts) { f.Stacks = nil },
 	} {

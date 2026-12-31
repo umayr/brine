@@ -138,38 +138,6 @@ func TestARunIsRecordedOnceAndStaysAsItEnded(t *testing.T) {
 	put(t, h, second)
 }
 
-func TestSkippedTimesCountUntilTheNextRunStarts(t *testing.T) {
-	t.Parallel()
-	h, _ := jobHost(t)
-	run := ended("sync", 1, JobRunRunning)
-	run.Ended = time.Time{}
-	put(t, h, run)
-	at := jobDay.Add(5 * time.Hour)
-	if err := h.changeJobs(t.Context(), "engine", "shop", func(f *jobFile) error {
-		f.skip("sync", at.Add(-time.Hour))
-		f.skip("sync", at)
-		f.skip("sync", at) // told twice
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	put(t, h, ended("sync", 1, JobRunSucceeded))
-	if got := notesOf(t, h, "sync"); got.Skipped != 2 || !got.SkippedAt.Equal(at) {
-		t.Fatalf("%+v", got)
-	}
-	next := ended("sync", 6, JobRunWaiting)
-	next.Started, next.Ended = time.Time{}, time.Time{}
-	put(t, h, next)
-	if got := notesOf(t, h, "sync"); got.Skipped != 2 {
-		t.Fatal("forgotten before the run started")
-	}
-	next.State, next.Started = JobRunRunning, next.Asked
-	put(t, h, next)
-	if got := notesOf(t, h, "sync"); got.Skipped != 0 || !got.SkippedAt.IsZero() {
-		t.Fatalf("%+v", got)
-	}
-}
-
 func TestRecordsOfJobsChangedAtOnceAreAllKept(t *testing.T) {
 	t.Parallel()
 	h, _ := jobHost(t)

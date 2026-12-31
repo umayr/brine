@@ -91,5 +91,5 @@ func seedHeld(service *deploys.Service, st *store.FSStore) error {
 	}
 	run := held[gardenStack]
 	return service.HoldWork(context.Background(), stack, deploys.Held{Kind: deploys.HeldGit, Host: hostdeploy.LocalHost, Action: "deploy",
-		For: deploys.GitActor + "4f2a9c1d7e", Commit: "4f2a9c1d7e", Runs: []hostdeploy.HeldRun{{ID: run.id, Job: run.job, OnDeploy: "ask"}}}, false)
+		For: deploys.GitActor + "4f2a9c1d7e", Commit: "4f2a9c1d7e", Runs: []hostdeploy.HeldRun{{ID: run.id, Job: run.job, OnDeploy: "ask"}}})
 }

@@ -28,20 +28,6 @@ func (s *Server) openDeploys() error {
 	requests.HostName = func(host string) string { return s.web.HostName(host) }
 	requests.Moving = func(stack store.StackID) error { return s.moves.Held(stack) }
 	requests.Moved = func(stack store.StackID, host string) string { return s.moves.Arrived(stack, host) }
-	requests.BackupJob = func(ctx context.Context, stack store.StackID) (string, error) {
-		if s.webhooks == nil {
-			return "", nil
-		}
-		st, err := s.Stacks.Get(stack)
-		if err != nil {
-			return "", err
-		}
-		t, err := s.webhooks.BackupTrigger(ctx, webhookStackID(st))
-		if err != nil || t == nil {
-			return "", err
-		}
-		return t.Job, nil
-	}
 	deps := deploys.Deps{Stacks: s.Stacks, Requests: requests, Hosts: s.Hosts, Git: s.Git, Repos: s.repos, Versions: s.versions, Engine: s.Config.Engine, Timeout: s.Config.DeployTimeout,
 		Dill: s.Agent.Dill(), Here: s.Agent.Engine().ListContainers, Checks: filepath.Join(s.Config.DataDir, "update-checks.json")}
 	deps.WaitFile = filepath.Join(s.Config.DataDir, "job-waits.json")

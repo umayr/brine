@@ -298,7 +298,7 @@ var metricFamilies = []struct{ name, help string }{
 	{"brine_service_snapshot_timestamp_seconds", "When the request that made the newest saved snapshot was sent."},
 	{"brine_service_update_info", "Whether the registry has a newer image for the service, at the last check."},
 	{"brine_stack_update_check_timestamp_seconds", "When the oldest of the stack's answers about newer images was asked for."},
-	{"brine_stack_backup_readable", "Whether the stack's backup schedule and runs could be read (1) or not (0)."},
+	{"brine_stack_backup_readable", "Whether what backs the stack up and its runs could be read (1) or not (0)."},
 	{"brine_stack_last_backup_info", "Result of the newest recorded backup."},
 	{"brine_stack_last_backup_timestamp_seconds", "When the newest recorded backup was queued, or was due."},
 	{"brine_stack_last_backup_success_timestamp_seconds", "When the newest successful backup was queued."},
@@ -416,7 +416,6 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 	if err != nil {
 		return e.bytes()
 	}
-	backups := h.backups.backupMetrics()
 	present := map[store.StackID]bool{}
 	for _, st := range stacks {
 		hostID := st.Host
@@ -430,7 +429,7 @@ func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
 		present[st.ID] = true
 		h.stackMetrics(e, st, hostID, label, containers, now)
 		h.updateMetrics(e, st, "host", label, "stack", st.Name)
-		backups(e, st, "host", label, "stack", st.Name)
+		h.backups.backupMetrics(e, st, "host", label, "stack", st.Name)
 	}
 	for id := range h.data.cache {
 		if !present[id] {

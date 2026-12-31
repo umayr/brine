@@ -32,8 +32,8 @@ func (d fixtureHookDispatcher) ActivityNames() (map[string]string, string, error
 func (fixtureHookDispatcher) BackupTargetID(*store.Stack) string { return "fixture-local" }
 
 func (fixtureHookDispatcher) Validate(_ context.Context, t webhooks.Trigger) error {
-	// A backup schedule and a rule for updates may be saved; nothing runs them.
-	if t.Action == webhooks.ActionBackup || t.Action == webhooks.ActionAutoUpdate {
+	// A rule for updates may be saved; nothing runs it.
+	if t.Action == webhooks.ActionAutoUpdate {
 		return nil
 	}
 	if t.StackID != "fixture-homepage" || t.TargetID != "fixture-local" || !containsFixtureAction(t.Action) {

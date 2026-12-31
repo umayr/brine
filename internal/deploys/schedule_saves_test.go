@@ -355,7 +355,7 @@ func TestASaveByHandMakesUpForAMissedTime(t *testing.T) {
 	sv.host.ReadOnly = true
 	sv.to(t, "2031-03-10T10:15:00Z")
 	sv.host.ReadOnly = false
-	out, err := sv.SaveData(t.Context(), "web", nil)
+	out, err := sv.automate(t.Context(), "web", hostdeploy.PlanInput{Actor: "admin", Action: hostdeploy.ActionSave}, nil)
 	if err != nil || !out.Sent {
 		t.Fatal(out, err)
 	}

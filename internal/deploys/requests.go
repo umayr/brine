@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"time"
 
 	"github.com/umayr/brine/internal/history"
@@ -159,39 +158,16 @@ func (s *Service) Job(ctx context.Context, id store.StackID, by, job string, ret
 	return s.automate(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJobStart, Job: job, RetryJob: retry, TakeOverVolumes: takeOver}, nil)
 }
 
-// backupIDVariable is what a backup job reads its run's ID from. Stack variables
-// are all prefixed DILL_VAR_, so none can stand in for it.
-const backupIDVariable = "BRINE_BACKUP_ID"
-
-// BackupActor is who a scheduled or asked-for backup's records say ran it.
+// BackupActor is who the records of a run's backup say ran it.
 const BackupActor = "stack backup"
 
-// SaveData saves the data of the stack's services with a snapshot block, with
+// SaveDataNow saves the data of the stack's services with a snapshot block, with
 // the files of its last deploy: see hostdeploy.ActionSave. It deletes the
-// expired snapshots too, as a scheduled update does.
-func (s *Service) SaveData(ctx context.Context, stack store.StackID, before func() error) (hostdeploy.AutomateResult, error) {
-	options := hostdeploy.DeployOptions{RemoveSnapshots: hostdeploy.IfSupported}
-	return s.automate(ctx, stack, hostdeploy.PlanInput{Actor: BackupActor, Action: hostdeploy.ActionSave, DeployOptions: options}, before)
-}
-
-// SaveDataNow is SaveData that a person asked for by name. It returns once the
-// save is sent.
+// expired snapshots too, as a scheduled update does, and returns once the save
+// is sent.
 func (s *Service) SaveDataNow(ctx context.Context, stack store.StackID, by string) (hostdeploy.AutomateResult, error) {
 	options := hostdeploy.DeployOptions{RemoveSnapshots: hostdeploy.IfSupported}
 	return s.automate(ctx, stack, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionSave, DeployOptions: options, SentOnly: true}, nil)
-}
-
-// Backup runs a stack's backup job, as Job does, with the run's ID. It never
-// retries a job whose last attempt has no known exit.
-func (s *Service) Backup(ctx context.Context, stack store.StackID, job, id string, before func() error) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.input(ctx, stack, hostdeploy.PlanInput{Actor: BackupActor, Action: hostdeploy.ActionJob, Job: job})
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	vars := map[string]string{backupIDVariable: id}
-	maps.Copy(vars, in.Variables)
-	in.Variables, in.PerRunVariable = vars, backupIDVariable
-	return s.Requests.Automate(ctx, in, before)
 }
 
 // TakeDown takes down a stack on this machine before it is deleted. confirm is

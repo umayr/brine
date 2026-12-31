@@ -291,7 +291,7 @@ func (h *backupPages) chooseDestination(w http.ResponseWriter, r *http.Request) 
 	}
 	defer release()
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
-	refuse := func(code int, why string) { h.renderBackups(w, r, stack, h.jobsOnce(r, stack), code, "", why) }
+	refuse := func(code int, why string) { h.renderBackups(w, r, stack, code, "", why) }
 	if r.ParseForm() != nil {
 		refuse(http.StatusBadRequest, "The request could not be read. Nothing was changed.")
 		return
@@ -318,7 +318,7 @@ func (h *backupPages) chooseDestination(w http.ResponseWriter, r *http.Request) 
 	if chosen != nil {
 		notice = "Variables and secrets set for " + chosen.Name + ". Press Plan to see what they change."
 	}
-	h.renderBackups(w, r, stack, h.jobsOnce(r, stack), http.StatusOK, notice, "")
+	h.renderBackups(w, r, stack, http.StatusOK, notice, "")
 }
 
 func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chosen *destinations.Destination) (int, string) {

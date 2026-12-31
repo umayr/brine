@@ -30,15 +30,15 @@ type Waiting struct {
 	// Review is the reviewed record a person chose to wait with; its Waits says
 	// who and for what.
 	Review *hostdeploy.Record
-	// Deploy and Save are automatic work, or nil.
-	Deploy, Save *Held
+	// Deploy is automatic work, or nil.
+	Deploy *Held
 	// Ended is the newest review whose wait ended without its plan applied, with
 	// the reason in WaitEnded, or nil.
 	Ended *hostdeploy.Record
 }
 
 // Any reports whether anything waits.
-func (w Waiting) Any() bool { return w.Review != nil || w.Deploy != nil || w.Save != nil }
+func (w Waiting) Any() bool { return w.Review != nil || w.Deploy != nil }
 
 // WaitForJobs marks a reviewed plan to be applied once the runs that hold it up
 // have ended, after the checks Apply makes. pause is Apply's.
@@ -153,9 +153,6 @@ func (s *Service) Waiting(stack *store.Stack) (Waiting, error) {
 	if w.Deploy != nil && s.stillWanted(context.Background(), stack, w.Deploy) {
 		out.Deploy = w.Deploy
 	}
-	if w.Save != nil && s.stillWanted(context.Background(), stack, w.Save) {
-		out.Save = w.Save
-	}
 	return out, nil
 }
 
@@ -202,20 +199,18 @@ func (s *Service) CancelWait(ctx context.Context, stack *store.Stack, by string)
 	}
 	err = s.held.change(stack.ID, func(w *stackWaits) error {
 		// What began to wait since it was read is cancelled with the rest.
-		was.Deploy, was.Save = w.Deploy, w.Save
+		was.Deploy = w.Deploy
 		// The next poll would ask for the commit again.
 		if w.Deploy != nil && w.Deploy.Commit != "" {
 			w.Skip = w.Deploy.Commit
 		}
-		w.Review, w.Deploy, w.Save = "", nil, nil
+		w.Review, w.Deploy = "", nil
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	for _, h := range []*Held{was.Deploy, was.Save} {
-		s.drop(ctx, stack, h, hostdeploy.WaitCancelled)
-	}
+	s.drop(ctx, stack, was.Deploy, hostdeploy.WaitCancelled)
 	log.Printf("stack %s: %s cancelled the wait for its jobs", stack.Name, by)
 	return nil
 }
@@ -242,29 +237,22 @@ func (s *Service) hooks() *webhooks.Service {
 	return s.webhooks()
 }
 
-// HoldWork has automatic work of stack wait. A newer one replaces an older one of
-// its kind, deploy or save, and an older one is refused with ErrReplacedWait.
-func (s *Service) HoldWork(ctx context.Context, stack *store.Stack, h Held, save bool) error {
+// HoldWork has automatic work of stack wait. A newer one replaces an older one,
+// and an older one is refused with ErrReplacedWait.
+func (s *Service) HoldWork(ctx context.Context, stack *store.Stack, h Held) error {
 	h.Since = s.now()
 	if h.Asked.IsZero() {
 		h.Asked = h.Since
 	}
 	var old *Held
 	err := s.held.change(stack.ID, func(w *stackWaits) error {
-		slot := &w.Deploy
-		if save {
-			slot = &w.Save
-		}
-		if had := *slot; had != nil && (had.Kind != h.Kind || had.Request != h.Request) {
+		if had := w.Deploy; had != nil && (had.Kind != h.Kind || had.Request != h.Request) {
 			if had.Asked.After(h.Asked) {
 				return ErrReplacedWait
 			}
 			old = had
 		}
-		*slot = &h
-		if !save {
-			w.Skip = ""
-		}
+		w.Deploy, w.Skip = &h, ""
 		return nil
 	})
 	if err != nil {

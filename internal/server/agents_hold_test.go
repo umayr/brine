@@ -30,11 +30,11 @@ import (
 // holdRig is a rig whose host deploys, with every way in.
 type holdRig struct {
 	*proposeRig
-	d                         *webhookDispatcher
-	nightly, ci, update, dump webhooks.Trigger
-	look, bedtime             webhooks.Trigger // a plan and a stop
-	bot, api                  string
-	calls                     int
+	d                   *webhookDispatcher
+	nightly, ci, update webhooks.Trigger
+	look, bedtime       webhooks.Trigger // a plan and a stop
+	bot, api            string
+	calls               int
 }
 
 func newHoldRig(t *testing.T) *holdRig {
@@ -45,7 +45,6 @@ func newHoldRig(t *testing.T) *holdRig {
 	rig.nightly = rig.trigger(rig.d, webhooks.Trigger{Name: "nightly", Action: "deploy", Enabled: true, Schedule: daily})
 	rig.ci = rig.trigger(rig.d, webhooks.Trigger{Name: "ci", Action: "deploy", Enabled: true})
 	rig.update = rig.trigger(rig.d, webhooks.Trigger{Name: "update", Action: webhooks.ActionUpdate, Enabled: true})
-	rig.dump = rig.trigger(rig.d, webhooks.Trigger{Name: "dump", Action: webhooks.ActionBackup, Enabled: true, Schedule: daily, Job: "save", MaxAgeHours: 26})
 	rig.look = rig.trigger(rig.d, webhooks.Trigger{Name: "look", Action: "plan", Enabled: true})
 	rig.bedtime = rig.trigger(rig.d, webhooks.Trigger{Name: "bedtime", Action: "stop", Enabled: true, Schedule: daily})
 	rig.bot = rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), New: true})
@@ -64,7 +63,7 @@ func (rig *holdRig) execute(tr webhooks.Trigger) webhooks.TriggerResult {
 	}
 	rig.calls++
 	id := fmt.Sprint("run-", rig.calls)
-	return rig.d.Execute(rig.t.Context(), tr, webhooks.IncomingRequest{ID: id, TriggerID: tr.ID, IdempotencyKey: id, BackupID: id})
+	return rig.d.Execute(rig.t.Context(), tr, webhooks.IncomingRequest{ID: id, TriggerID: tr.ID, IdempotencyKey: id})
 }
 
 // accept has a person accept a draft of these files.
@@ -83,7 +82,7 @@ func (rig *holdRig) held(why string) {
 	// A plan is refused earlier while an apply has no answer.
 	const unresolved = "unresolved_request"
 	sent := rig.host.syntheticHost.sent()
-	for _, tr := range []webhooks.Trigger{rig.nightly, rig.ci, rig.update, rig.dump, rig.look, rig.bedtime} {
+	for _, tr := range []webhooks.Trigger{rig.nightly, rig.ci, rig.update, rig.look, rig.bedtime} {
 		got := rig.execute(tr)
 		if got.Reason == unresolved && tr.Action == "plan" {
 			got.Reason = why

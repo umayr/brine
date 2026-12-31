@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/fleet"
@@ -18,7 +19,6 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
-	"github.com/umayr/brine/internal/webhooks"
 )
 
 // What is hidden is forgotten once it is read to be mended, and only then.
@@ -35,9 +35,10 @@ func TestWhatIsMendedIsForgotten(t *testing.T) {
 		return attentionInput{Now: attentionNow, Facts: findings.Facts{
 			StacksRead: findings.Done, Stacks: []*store.Stack{web}, ContainersRead: findings.Done, Containers: []engine.ContainerInfo{running},
 			HostsRead: findings.Done, Hosts: []hosts.Host{{ID: "h1", Name: "nas", Connected: true}},
+			// Its backup job has a schedule.
+			JobRuns:     map[store.StackID]deploys.StackRuns{"a": {Answered: true, Current: true, JobScheduled: true}},
 			Disks:       map[string]*findings.Disk{"local": {Used: 0.5}},
-			DeploysRead: findings.Done, StackBackupsRead: findings.Done, BackupsRead: findings.Done,
-			StackBackups: []findings.StackBackup{{Stack: "local/web", Schedule: webhooks.Trigger{Action: webhooks.ActionBackup, Enabled: true, MaxAgeHours: 36, CreatedAt: attentionNow}}},
+			DeploysRead: findings.Done, BackupsRead: findings.Done,
 		}}
 	}
 	crash := hidden.Record{Identity: findings.Identity{Kind: findings.OfContainersKind, Stack: "a", Host: "local"}}
@@ -64,10 +65,11 @@ func TestWhatIsMendedIsForgotten(t *testing.T) {
 		"disk not read":        {disk, func(in *attentionInput) { in.Disks = nil }},
 		"disk nearly full":     {disk, func(in *attentionInput) { in.Disks["local"].Used = 0.89 }},
 		"records failed":       {deploy, func(in *attentionInput) { in.DeploysRead = findings.Failed }},
+		"no backup unjudged":   {none, func(in *attentionInput) { in.DeploysRead = findings.Unread }},
 		"backups not asked":    {backup, func(in *attentionInput) { in.BackupsRead = findings.Unread }},
 		"turned off":           {none, func(in *attentionInput) { in.Off = map[findings.Kind]bool{findings.StackNoBackup: true} }},
 		"disk turned off":      {disk, func(in *attentionInput) { in.Off = map[findings.Kind]bool{findings.DiskFull: true} }},
-		"a stack that is down": {none, func(in *attentionInput) { in.Containers, in.StackBackups = nil, nil }},
+		"a stack that is down": {none, func(in *attentionInput) { in.Containers = nil }},
 		"a stack unreadable": {crash, func(in *attentionInput) {
 			in.Stacks, in.Unreadable = nil, []store.UnreadableStack{{Name: "web"}}
 		}},

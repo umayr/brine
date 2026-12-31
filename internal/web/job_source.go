@@ -19,7 +19,6 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/jobclock"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/webhooks"
 )
 
 // deployedJobs is StackJobs over what Brine deploys with.
@@ -49,16 +48,9 @@ func (d deployedJobs) Jobs(ctx context.Context, stack *store.Stack) ([]StackJob,
 	if !list.Known && len(list.Jobs) == 0 {
 		return nil, ErrJobsNotKnown
 	}
-	schedule := d.schedule(ctx, stack)
 	jobs := make([]StackJob, 0, len(list.Jobs))
 	for _, status := range list.Jobs {
 		job := StackJob{JobStatus: status}
-		if schedule.job == status.Name && status.Name != "" {
-			job.Schedule, job.Next, job.Off = schedule.words, schedule.next, schedule.off
-		}
-		if schedule.unread {
-			job.Schedule = scheduleUnread
-		}
 		if status.Schedule != (host.JobSchedule{}) {
 			d.ofRecipe(stack, &job)
 		}
@@ -277,47 +269,3 @@ func jobRefusal(err error) JobRefusal {
 }
 
 const scheduleUnread = "schedule not readable"
-
-// jobSchedule is the stack's backup schedule where it runs a job.
-type jobSchedule struct {
-	job, words, off string
-	next            time.Time
-	// unread says that the schedules could not be read.
-	unread bool
-}
-
-// schedule is what was saved in the Backups tab, in the tab's words. One that
-// will not run has no next time and says why.
-func (d deployedJobs) schedule(ctx context.Context, stack *store.Stack) jobSchedule {
-	h := d.h
-	if h.Webhooks == nil {
-		return jobSchedule{unread: h.WebhooksFailed}
-	}
-	trigger, err := h.Webhooks.BackupTrigger(ctx, webhooks.StackID(stack.ID, stack.CreatedAt))
-	if err != nil {
-		slog.Warn("the schedule of a stack cannot be read", "stack", stack.Name, "err", err)
-		return jobSchedule{unread: true}
-	}
-	if trigger == nil || trigger.Job == "" || trigger.Schedule == nil {
-		return jobSchedule{}
-	}
-	at := *trigger.Schedule
-	out := jobSchedule{job: trigger.Job, words: scheduleWords(at.Day, at.At, at.Zone)}
-	targets, ok := h.Triggers.(backupTargets)
-	switch {
-	case !trigger.Enabled:
-		out.off = "schedule off"
-	case ok && targets.BackupTargetID(stack) != trigger.TargetID:
-		out.off = "schedule for another target"
-	default:
-		if out.next, err = at.Next(time.Now()); err != nil {
-			slog.Warn("the next time of a schedule cannot be told", "stack", stack.Name, "err", err)
-		}
-	}
-	return out
-}
-
-// scheduleWords are those of the Backups tab's line of a schedule.
-func scheduleWords(day, at, zone string) string {
-	return scheduleDays(day) + " at " + at + " (" + zone + ")"
-}

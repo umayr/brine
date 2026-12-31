@@ -46,10 +46,6 @@ type Trigger struct {
 	Version   int64     `json:"version"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-	// Job and MaxAgeHours are a backup's: the job it runs, "" for one that saves
-	// the stack's data, and how old the last backup may get.
-	Job         string `json:"job,omitempty"`
-	MaxAgeHours int    `json:"max_age_hours,omitempty"`
 	// Steps, Days and Until are an update rule's: what it may change, and with
 	// Schedule the hours it may start in.
 	Steps []string `json:"steps,omitempty"`
@@ -67,7 +63,7 @@ type Trigger struct {
 
 // stackOwn is whether the trigger is set on its stack's page, one for each
 // stack.
-func (t Trigger) stackOwn() bool { return t.Action == ActionBackup || t.Action == ActionAutoUpdate }
+func (t Trigger) stackOwn() bool { return t.Action == ActionAutoUpdate }
 
 // signed is whether a signed request runs the trigger, and not Brine by itself or
 // a person.
@@ -79,8 +75,6 @@ func (t Trigger) Expired(now time.Time) bool {
 }
 
 type IncomingRequest struct {
-	// BackupID is what a backup run's job reads as BRINE_BACKUP_ID.
-	BackupID       string        `json:"backup_id,omitempty"`
 	Binding        Trigger       `json:"binding"`
 	ID             string        `json:"id"`
 	TriggerID      string        `json:"trigger_id"`
@@ -185,11 +179,15 @@ CREATE INDEX IF NOT EXISTS incoming_recent ON incoming_requests(trigger_id,creat
 CREATE TABLE IF NOT EXISTS trigger_validation(trigger_id TEXT PRIMARY KEY,window INTEGER NOT NULL,used INTEGER NOT NULL);
 `
 
-// triggers are the grants: signed webhooks, schedules, backups and update rules.
+// triggers are the grants: signed webhooks, schedules and update rules.
 type triggers struct{ *database }
 
+// listed leaves out rows of the action "backup", which the table may hold and no
+// trigger has: they are not listed, run or counted.
+const listed = `json_extract(CAST(config AS TEXT),'$.action')<>'backup'`
+
 func (s *triggers) Triggers(ctx context.Context) ([]Trigger, error) {
-	return records[Trigger](ctx, s.db, "SELECT config FROM triggers ORDER BY id")
+	return records[Trigger](ctx, s.db, "SELECT config FROM triggers WHERE "+listed+" ORDER BY id")
 }
 
 // maxTriggers is the most signed webhooks and plain schedules.
@@ -211,16 +209,6 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 	if !validID(t.StackID) || !validID(t.TargetID) || !(slices.Contains(Actions, t.Action) || (t.Schedule != nil && t.stackOwn())) || len(t.Name) == 0 || len(t.Name) > 100 {
 		return Trigger{}, "", ErrInvalid
 	}
-	if t.Action == ActionBackup {
-		if t.MaxAgeHours == 0 {
-			t.MaxAgeHours = t.defaultMaxAge()
-		}
-		if len(t.Job) > 256 || t.MaxAgeHours < 1 || t.MaxAgeHours > maxBackupAgeHours {
-			return Trigger{}, "", ErrInvalid
-		}
-	} else if t.Job != "" || t.MaxAgeHours != 0 {
-		return Trigger{}, "", ErrInvalid
-	}
 	if !t.setRule() {
 		return Trigger{}, "", ErrInvalid
 	}
@@ -233,8 +221,7 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 		}
 	}
 	now := s.now()
-	// A trigger saved without a date has none. A backup or an update rule never
-	// has one: one that stopped by itself would go unnoticed.
+	// A trigger saved without a date has none. An update rule never has one: one that stopped by itself would go unnoticed.
 	if t.stackOwn() || t.ExpiresAt.IsZero() {
 		t.NoEndDate, t.ExpiresAt = true, time.Time{}
 	} else if t.NoEndDate || t.Expired(now) {
@@ -259,7 +246,7 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 			}
 			// Those a stack owns are one of a kind for each stack, below.
 			if !t.stackOwn() {
-				if n, e := count(ctx, tx, "SELECT COUNT(*) FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action') NOT IN (?,?)", ActionBackup, ActionAutoUpdate); e != nil || n >= maxTriggers {
+				if n, e := count(ctx, tx, "SELECT COUNT(*) FROM triggers WHERE "+listed+" AND json_extract(CAST(config AS TEXT),'$.action')<>?", ActionAutoUpdate); e != nil || n >= maxTriggers {
 					return cmp.Or(e, ErrCapacity)
 				}
 			}
@@ -365,11 +352,6 @@ func (s *triggers) retire(ctx context.Context, id string, version int64, change 
 }
 
 func requestDigest(body []byte) string { sum := sha256.Sum256(body); return hex.EncodeToString(sum[:]) }
-
-// BackupTrigger is the backup schedule of a stack, or nil.
-func (s *triggers) BackupTrigger(ctx context.Context, stackID string) (*Trigger, error) {
-	return s.stackTrigger(ctx, stackID, ActionBackup)
-}
 
 // stackTrigger is a stack's one trigger of an action, or nil.
 func (s *triggers) stackTrigger(ctx context.Context, stackID, action string) (*Trigger, error) {

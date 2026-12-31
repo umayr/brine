@@ -30,9 +30,6 @@ type approvalView struct {
 	ChangedBy string
 	// Git says the stack's commits have authors nobody here checks.
 	Git bool
-	// Backup is the job that may run without a second person once this is
-	// deployed.
-	Backup string
 	// Why says why this account cannot approve it, and is empty when it can.
 	Why string
 }
@@ -91,7 +88,6 @@ func (h *deployPages) approvalOf(ctx context.Context, rec *hostdeploy.Record) *a
 		}
 		v.ChangedBy, v.Git = cmp.Or(strings.Join(names, ", "), "not recorded"), stack.Git != nil
 	}
-	v.Backup = rec.BackupJob
 	if err != nil {
 		v.Why = approvalWhy(err)
 	}

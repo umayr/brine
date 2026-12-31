@@ -64,6 +64,10 @@ const (
 	WorkerDisabled    WorkerState = "disabled"
 )
 
+// ActionBackup is the action of an operation that saves a stack's data, as its
+// events name it. No trigger has it.
+const ActionBackup = "backup"
+
 // The events of an operation.
 const (
 	OperationAccepted  = "operation.accepted"
@@ -93,7 +97,6 @@ const (
 	ReasonScheduleBusy     = "schedule_busy"
 	ReasonQueueFull        = "schedule_queue_full"
 	ReasonRunStep          = "run_step"
-	ReasonBackupRequested  = "backup_requested"
 	ReasonRolledBack       = "rolled_back"
 	ReasonApprovalWaiting  = "waiting_for_approval"
 	// ReasonStackStopped is a rule leaving a stopped stack stopped, which is

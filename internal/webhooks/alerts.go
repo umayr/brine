@@ -608,7 +608,7 @@ func alertChanges(e Event) []alertChange {
 			state = "rolled_back"
 		}
 		// A trigger that does something else is refused so as well while the
-		// stack's source is held. A backup is told as one that failed.
+		// stack's source is held. A save is told as a backup that failed.
 		if e.Type == OperationRejected && (strings.HasPrefix(e.Reason, "agent_source_") || e.Reason == "repository_moved" || e.Reason == "source_restored") && !slices.Contains([]string{"deploy", "update", ActionBackup}, e.Action) {
 			c := waitingChange(e.Stack, e.Target, e.Reason)
 			c.subject += "|" + e.Action
@@ -641,8 +641,7 @@ func alertChanges(e Event) []alertChange {
 			// Another version that fails is news.
 			c.state, item.State = state+"|"+e.Version, state
 		case ActionBackup:
-			// A save that was skipped is not a failed one. It counts as late once
-			// the schedule's limit has passed, as any does.
+			// A save that was skipped is not a failed one.
 			if e.Reason == ReasonNothingRunning {
 				return nil
 			}
@@ -678,9 +677,9 @@ func alertChanges(e Event) []alertChange {
 	case "schedule.skipped":
 		return one(alertChange{kinds: []string{"schedule_skipped"}, subject: "schedule|" + where + "|" + e.Action, state: "skipped"})
 	case "brine.backup_failed":
-		return one(alertChange{kinds: []string{"backup_failed"}, subject: "brine-backup", state: "failed"})
+		return one(alertChange{kinds: []string{"backup_failed"}, subject: BrineBackupSubject, state: "failed"})
 	case "brine.backup_succeeded":
-		return one(alertChange{clears: []string{"brine-backup"}})
+		return one(alertChange{clears: []string{BrineBackupSubject}})
 	case "target.connectivity_changed":
 		if e.Target.Kind != "host" || e.Observation == nil {
 			return nil
