@@ -159,3 +159,15 @@ func TestHostReviewNamesTheFilesTheRecipeImports(t *testing.T) {
 		t.Error("a recipe of one file names others")
 	}
 }
+
+// A memory limit is said as people write it, and never rounded; the bytes that
+// were reported stand with it.
+func TestPlanSaysMemoryAsPeopleWriteIt(t *testing.T) {
+	t.Parallel()
+	c := change("recreate", "container", "web-app")
+	c.Fields = []*agentapi.PlannedField{{Name: "memLimit", Before: "0", After: "268435456"},
+		{Name: "memReservation", Before: "268435457", After: "1610612736"}}
+	body := renderReview(t, newDeployRig(t), "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{c}})
+	hasAll(t, "review", body, `<span data-exact tabindex="0" title="268435456 bytes">256 MiB</span><span class="exact-time" hidden>268435456 bytes</span>`,
+		">1.5 GiB</span>", ">268435457 bytes</span>", "removed: </span>0</span>")
+}

@@ -14,9 +14,17 @@ import (
 // MaxProjectFile is the largest file whose content ReadProject keeps.
 const MaxProjectFile = 4 << 20
 
-// MaxProject is the most that the files of a source may hold together for
-// ReadProject to read it, so that what it keeps stays small in memory.
+// MaxProject is the most that the files ReadProject keeps may hold together, so
+// that they stay small in memory. A file over MaxProjectFile is not kept, and
+// does not count.
 const MaxProject = 16 << 20
+
+// MaxProjectRead is the most that all files of a source may hold together for
+// ReadProject to read it, so that reading it ends.
+const MaxProjectRead = 256 << 20
+
+// sourceBound is MaxProjectRead, which a test lowers.
+var sourceBound int64 = MaxProjectRead
 
 // ProjectFile is a file a source uploads. Data is left out of one over
 // MaxProjectFile, which Large marks.
@@ -34,7 +42,8 @@ type Project struct {
 	Folder  string
 	Content map[string]ProjectFile
 	Outside []string
-	// TooLarge is a source over MaxProject, of which nothing else is said.
+	// TooLarge is a source over MaxProject or MaxProjectRead, of which nothing
+	// else is said.
 	TooLarge bool
 }
 
@@ -50,7 +59,7 @@ func ReadProject(src Source, entrypoint string) (Project, error) {
 	}
 	defer archive.Close()
 	out := Project{Content: map[string]ProjectFile{}}
-	var total int64
+	var total, kept int64
 	over := false
 	out.Digests, err = digests(archive, entrypoint, func(h *tar.Header, content io.Reader) error {
 		if h.Typeflag == tar.TypeXGlobalHeader {
@@ -59,7 +68,11 @@ func ReadProject(src Source, entrypoint string) (Project, error) {
 		}
 		if h.Typeflag == tar.TypeReg {
 			// From the header, before any of the file is read.
-			if total += h.Size; total > MaxProject {
+			total += h.Size
+			if h.Size <= MaxProjectFile {
+				kept += h.Size
+			}
+			if total > sourceBound || kept > MaxProject {
 				over = true
 				return errors.New("over the bound") // stops the reading
 			}

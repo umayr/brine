@@ -122,7 +122,8 @@ func (h *bringPages) settingsBringStart(w http.ResponseWriter, r *http.Request) 
 
 // makeBrought saves a recipe with all of the app's variables as a stack, or
 // nothing. problem beside a stack that was made is what is left to do by hand.
-func (h *bringPages) makeBrought(r *http.Request, on, name, recipe string, running dill.Running, start *bringStart) (made bool, problem string) {
+func (h *bringPages) makeBrought(r *http.Request, on string, app dill.App, recipe string, running dill.Running, start *bringStart) (made bool, problem string) {
+	name := app.Name
 	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), storedHost(on), name, "compose.pkl",
 		map[string]string{"compose.pkl": recipe}, running.Result.Values, h.variableAuthority(r))
 	if err != nil {
@@ -132,6 +133,10 @@ func (h *bringPages) makeBrought(r *http.Request, on, name, recipe string, runni
 	defer h.Agent.Dill().LockStack(stack.ID)()
 	if err := h.Stacks.RecordMaker(stack.ID, auth.By(r.Context())); err != nil {
 		return false, sentence(err.Error()) + "."
+	}
+	// Without it the app is only offered again.
+	if err := h.Stacks.SetBroughtFrom(stack.ID, store.ComposeApp{Project: app.Project, Services: app.Services}); err != nil {
+		log.Printf("bring: what stack %s was brought in from is not saved: %v", stack.ID, err)
 	}
 	h.created(r, stack.ID)
 	return true, h.startBrought(r, stack, start)

@@ -11,7 +11,7 @@
   {{template "ui/row" (dict "For" "compose-stack-name" "Label" "Name")}}
     <input id="compose-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit" autocapitalize="off" autocomplete="off">
   {{template "ui/row-end"}}
-  {{template "ui/host-field" (dict "ID" "compose-stack" "Hosts" .Hosts)}}
+  {{template "ui/host-field" (dict "ID" "compose-stack" "Hosts" .Hosts "Here" .Here)}}
   {{template "ui/row" (dict "For" "compose-running" "Label" "Does it run now?" "Group" true "Help" "If it runs, the stack uses its volumes by their real names, with the data as it is. If not, volumes are new and empty: data that a Compose or Portainer stack holds is not used.")}}
     <div class="new-choices" role="radiogroup" aria-labelledby="compose-running-label" aria-describedby="compose-running-help">
       <label class="stack-check"><input id="compose-running-no" type="radio" class="ui-checkbox" name="running" value="no" required><span>No, it is new</span></label>

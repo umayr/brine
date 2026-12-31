@@ -124,3 +124,20 @@ func TestWebhookOptionsAskEachHostOnce(t *testing.T) {
 		t.Errorf("the options list logged refusals:\n%s", logs.String())
 	}
 }
+
+// A trigger's choice on Brine's own host names it as the pages do.
+func TestWebhookOptionsNameBrinesOwnHost(t *testing.T) {
+	s, st, _, _ := dispatcherServer(t)
+	testutil.Create(t, st, "here", "engine = \"docker\"\n")
+	d := s.webhookDispatcher.(*webhookDispatcher)
+	opts, err := d.WebhookOptions(context.Background())
+	testutil.OK(t, err)
+	if len(opts) == 0 {
+		t.Fatal("no choice on this machine")
+	}
+	for _, o := range opts {
+		if o.TargetName != s.web.HostName("local") {
+			t.Errorf("%s is on %q, want %q", o.StackName, o.TargetName, s.web.HostName("local"))
+		}
+	}
+}

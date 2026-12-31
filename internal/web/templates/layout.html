@@ -161,6 +161,9 @@
     const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'always' });
     const exact = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' });
     const units = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]];
+    // A value that is said shorter than it was reported shows the exact one the
+    // same way.
+    const exactSelector = `${timeSelector}, [data-exact]`;
     const sibling = time => time.nextElementSibling?.matches('.exact-time') ? time.nextElementSibling : null;
     function formatTimes(root) {
       const times = root.matches?.(timeSelector) ? [root] : root.querySelectorAll(timeSelector);
@@ -177,7 +180,7 @@
       }
     }
     function reveal(event, show) {
-      if (!event.target.matches?.(timeSelector)) return;
+      if (!event.target.matches?.(exactSelector)) return;
       const detail = sibling(event.target);
       if (!detail) return;
       detail.hidden = !show;
@@ -189,7 +192,7 @@
     });
     document.addEventListener('focusout', event => reveal(event, false));
     document.addEventListener('click', event => {
-      if (event.target.matches?.(timeSelector) && sibling(event.target)) event.target.focus({ preventScroll: true });
+      if (event.target.matches?.(exactSelector) && sibling(event.target)) event.target.focus({ preventScroll: true });
       reveal(event, true);
     });
     window.brineFormatTimes = formatTimes;

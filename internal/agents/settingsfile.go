@@ -9,7 +9,7 @@ import (
 
 // CheckFile refuses tools of the settings file that there are none of.
 func CheckFile(file settingsfile.Agents) error {
-	if file.Tools != nil && !knownTools(*file.Tools) {
+	if file.Tools != nil && !KnownTools(*file.Tools) {
 		return errors.New("tools names one that there is none of, or one twice")
 	}
 	return nil

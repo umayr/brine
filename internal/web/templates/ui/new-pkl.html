@@ -6,7 +6,7 @@
   {{template "ui/row" (dict "For" "local-stack-name" "Label" "Name")}}
     <input id="local-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit" autocapitalize="off" autocomplete="off">
   {{template "ui/row-end"}}
-  {{template "ui/host-field" (dict "ID" "local-stack" "Hosts" .Hosts)}}
+  {{template "ui/host-field" (dict "ID" "local-stack" "Hosts" .Hosts "Here" .Here)}}
   {{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "id" "local-engine-warning" "hidden" ""))}}<b>Engine mismatch</b> <span id="local-engine-warning-text"></span>{{template "ui/alert-end"}}
   <div class="nf-editor">
     <div class="nf-bar">

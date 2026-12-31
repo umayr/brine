@@ -59,7 +59,7 @@ func (h *catalogPages) catalogForm(w http.ResponseWriter, r *http.Request) {
 	secrets := len(app.SecretNames()) > 0
 	form := appForm{
 		ID: partID("app", shelf.ID, app.ID), Post: "/web/catalog/" + url.PathEscape(shelf.ID) + "/" + url.PathEscape(app.ID),
-		About: app.About, Website: app.Website, Name: h.freeName("", app.ID), StrictName: secrets, Hosts: h.catalogHostChoices(secrets),
+		About: app.About, Website: app.Website, Name: h.freeName("", app.ID), StrictName: secrets, Hosts: h.catalogHostChoices(secrets), Here: h.machineName(r.Context()),
 	}
 	if shelf.Source != nil {
 		form.From = shelf.Where()

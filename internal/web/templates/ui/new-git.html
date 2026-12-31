@@ -9,7 +9,7 @@
   {{template "ui/row" (dict "For" "git-stack-name" "Label" "Name")}}
     <input id="git-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit" autocapitalize="off" autocomplete="off">
   {{template "ui/row-end"}}
-  {{template "ui/host-field" (dict "ID" "git-stack" "Hosts" .Hosts)}}
+  {{template "ui/host-field" (dict "ID" "git-stack" "Hosts" .Hosts "Here" .Here)}}
   <div class="new-submit"><button type="submit" data-create-submit class="ui-button ui-button-primary">Create</button><a href="/repositories">Add every stack in a repository</a></div>
   <div id="git-result" role="status" aria-live="polite"></div>
   {{template "ui/opens" (dict "ID" "git-more" "Text" "Branch, folder, auto-deploy")}}

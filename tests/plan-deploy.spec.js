@@ -194,3 +194,18 @@ test('after an apply the stack header is read again', async ({ page }) => {
   await page.locator('[data-host-apply-button]').click();
   await expect(page.locator('#stack-deploy-facts')).toContainText('read again');
 });
+
+test('a size in a plan says its bytes on focus and tap', async ({ page }) => {
+  await page.route(planRoute, route => route.fulfill({ contentType: 'text/html', body:
+    '<span class="relative-time"><span data-exact tabindex="0" title="268435456 bytes">256 MiB</span><span class="exact-time" hidden>268435456 bytes</span></span>' }));
+  await page.goto(new URL(stackPath('observability'), baseURL).href);
+  await page.locator('#host-plan-button').click();
+  const size = page.locator('#plan-result [data-exact]'), exact = page.locator('#plan-result .exact-time');
+  await expect(exact).toBeHidden();
+  await size.focus();
+  await expect(exact).toBeVisible();
+  await size.blur();
+  await expect(exact).toBeHidden();
+  await size.click();
+  await expect(exact).toBeVisible();
+});
