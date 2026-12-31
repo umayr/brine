@@ -99,8 +99,8 @@ All are gauges. `host` is the host's name or `local`. A missing series means **u
 | `brine_service_update_info` | `host`, `stack`, `service`, `state` | `available`, `current`, `pin_outdated`, `cannot_tell` |
 | `brine_stack_update_check_timestamp_seconds` | `host`, `stack` | Oldest of those checks |
 | `brine_stack_backup_readable` | `host`, `stack` | Stacks with a backup |
-| `brine_stack_last_backup_info` | `host`, `stack`, `result` | `succeeded`, `failed`, `did_not_run`, `skipped`, `unknown`, `queued`, `running` |
-| `brine_stack_last_backup_timestamp_seconds` | `host`, `stack` | When queued or due |
+| `brine_stack_last_backup_info` | `host`, `stack`, `result` | `succeeded`, `failed`, `did_not_run`, `skipped`, `unknown`, `waiting`, `running` |
+| `brine_stack_last_backup_timestamp_seconds` | `host`, `stack` | When asked for, or started |
 | `brine_stack_last_backup_success_timestamp_seconds` | `host`, `stack` | On the current host |
 | `brine_host_connected` | `host` | 1: connected |
 | `brine_host_refused` | `host` | 1: Brine refuses it |

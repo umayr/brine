@@ -45,7 +45,6 @@ The examples move stack `notes`, volume `notes_db`, to `192.168.1.10`. For a Pod
    - Git **Auto-deploy new commits**.
    - The update rule: the stack's name, **Change** beside **Updates**, **Turn off**.
    - Triggers and schedules, under **Settings → Webhooks**.
-   - The backup schedule: note what and when, then **Remove** on the **Backups** tab.
 2. Press **Down** on the stack and apply. Do not use **Stop**: stopped containers can start again.
 3. Check that this prints nothing:
 

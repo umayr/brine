@@ -31,7 +31,7 @@ Where a recipe has a `remove` command, automatic deploys and scheduled backups d
 | `secret files need a rootful engine without user namespace remapping` | Rootless engine, or user namespaces | Use a rootful engine, or a variable, which others on the host can read |
 | `permission denied` on a folder | Perhaps the folder's SELinux label | Set [`relabel`](/recipes/fields/#mount); for system folders use a folder of the app |
 | Saved data is listed as **expired** | The host's clock is far ahead | Fix the clock before the next deploy |
-| **Backup schedule is for another target**, and incoming webhooks stop | The engine socket path changed | Use the old path, or save each schedule and trigger again |
+| **The stack's target changed**, and incoming webhooks stop | The engine socket path changed, or the stack moved | Use the old path, or save each update rule and trigger again |
 | No saved data is listed after you reinstall the engine or restore Brine | Perhaps the engine has a new ID, which Brine files records under | Check the copies by hand before you deploy |
 
 ## Apps

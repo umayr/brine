@@ -123,17 +123,6 @@ Only an owner can choose the backup job.
 </details>
 
 <details>
-<summary>If the tab shows a schedule that you can change</summary>
-
-It was made on this tab and still runs. Move it to the recipe:
-
-1. Add the `schedule` to the `snapshot` block or the job, and deploy.
-2. Press **Remove** under **Schedule** on the **Backups** tab. With both, it runs twice.
-3. For a job, choose it under **Backup job**.
-
-</details>
-
-<details>
 <summary>If stack data is refused or not saved</summary>
 
 Brine sends the files of the last deploy, never newer ones. Deploy again if variables or secrets changed, the deploy failed or you recovered. Where approval is required, that deploy must have been approved.
