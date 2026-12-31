@@ -141,6 +141,10 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true]]) {
     await turn(page, name, on);
   }
+  // An open page asks again every few seconds, and after the restart its old
+  // session is refused: it then leaves for the sign-in by itself, which can cut
+  // off the test's own way there.
+  await page.goto('about:blank');
   await stop();
   await start();
   await signIn(page);

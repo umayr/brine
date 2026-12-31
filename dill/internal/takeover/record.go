@@ -186,6 +186,17 @@ func (r Record) Previous() []dag.Previous {
 	return out
 }
 
+// Forget takes the kept containers off the record. They stay as they are. The
+// caller holds the stack's lock.
+func Forget(dir, engineID, stack string) error {
+	rec, err := Read(dir, engineID, stack)
+	if err != nil || len(rec.Kept) == 0 {
+		return err
+	}
+	rec.Kept = nil
+	return Write(dir, rec)
+}
+
 // Kept is a container a take-over left stopped.
 type Kept struct {
 	dag.Taken

@@ -292,6 +292,9 @@ func main() {
 			logsOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && strings.HasSuffix(r.URL.Path, "/logs/save")
 			// Its files are in memory, and the setting is the fixture's own.
 			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/data"))
+			// Plain files of one stack, which the colours spec uploads and saves.
+			colourOnly := *localDeploys && (r.Method == http.MethodPost && r.URL.Path == "/web/stacks/local/observability/files/upload" ||
+				r.Method == http.MethodPut && r.URL.Path == "/web/stacks/local/observability")
 			// Networks are only kept in the fixture's memory.
 			jobsOnly := *syntheticJobs && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/stacks/local/"+jobsStack+"/job-tab/") ||
 				strings.HasPrefix(r.URL.Path, "/web/stacks/local/"+jobsStack+"/save-tab/"))
@@ -300,7 +303,7 @@ func main() {
 				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + pantryStack + "/waiting", "/api/stacks/local/" + gardenStack + "/waiting"}, r.URL.Path))
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !jobsOnly && !heldOnly && !hiddenOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}

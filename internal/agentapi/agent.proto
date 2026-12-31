@@ -2262,6 +2262,9 @@ message FinishMoveResponse {
 message CancelMoveRequest {
   string stack = 1;
   string move_id = 2;
+  // On the old host: the stack that starts there next is another one of the
+  // same name. The containers kept of the one that moved stay, unlisted.
+  bool another_stack = 3;
 }
 
 message CancelMoveResponse {

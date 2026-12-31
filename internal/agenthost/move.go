@@ -29,6 +29,7 @@ type Mover interface {
 	VerifyMoveData(context.Context, host.MoveRef, func(uint64)) (host.MoveState, error)
 	FinishMove(context.Context, string, string) (host.MoveState, error)
 	CancelMove(context.Context, string, string) (host.MoveState, error)
+	CancelMoveForAnother(context.Context, string, string) (host.MoveState, error)
 }
 
 // moveReports is how often a call that takes long says how far it is.
@@ -306,7 +307,11 @@ func (s *Service) FinishMove(ctx context.Context, in *agentapi.FinishMoveRequest
 func (s *Service) CancelMove(ctx context.Context, in *agentapi.CancelMoveRequest) (*agentapi.CancelMoveResponse, error) {
 	answer, err := s.moveAnswer(ctx, in.GetStack(), func(ctx context.Context, m Mover, _ *Deploying) (host.MoveState, error) {
 		s.endCopies(ctx, in.GetStack(), in.GetMoveId())
-		return m.CancelMove(ctx, in.GetStack(), in.GetMoveId())
+		cancel := m.CancelMove
+		if in.GetAnotherStack() {
+			cancel = m.CancelMoveForAnother
+		}
+		return cancel(ctx, in.GetStack(), in.GetMoveId())
 	})
 	if err != nil {
 		return nil, err

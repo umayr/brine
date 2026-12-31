@@ -46,13 +46,15 @@
   </section>
   {{if .CanRun}}
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section"{{if ne .DefaultTab "Compose"}} hidden{{end}}>
-    <div id="stack-source" class="stack-contents">
+    <div id="stack-source" class="stack-contents" data-modes="{{static "vendor/modes.js"}}">
     <div class="nf-bar">
       <div class="nf-tabs" role="group" aria-label="Stack files">{{range .Files}}<button type="button" class="nf-tab pk-tab" data-file="{{.}}" aria-pressed="false">{{.}}{{if and (eq . $.Stack.EffectiveEntrypoint) (gt (len $.Files) 1)}} <small>entrypoint</small>{{end}}</button>{{end}}</div>
       <span class="ui-grow"></span>
       {{if .CanRun}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" id="compose-validate" hx-post="/web/stacks/{{$ref}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
       {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$ref}}/edit" class="ui-button ui-button-outline ui-button-sm" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
     </div>
+    {{if .FilesUnlisted}}{{template "ui/alert" (dict "Level" "unknown" "Subject" "Files not listed")}}{{end}}
+    {{if .MoreFiles}}<p class="ui-note" id="files-more">More files not listed.</p>{{end}}
     {{range .Files}}
     <pre class="pk-panel ui-code language-pkl"{{if ne . $.ActiveFile}} hidden{{end}} data-file="{{.}}"><code class="language-pkl">{{index $.FileContents .}}</code></pre>
     {{end}}
@@ -184,11 +186,13 @@
     {{if and (or .Stack.Host .LocalDeploy) (not .Owner)}}
     <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>History: signed-in owner only</span></p>
     {{else if or .Stack.Host .LocalDeploy}}
-    <div id="stack-host-history" hx-get="/web/stacks/{{$ref}}/host/history" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
+    <div id="stack-host-history" hx-get="/web/stacks/{{$ref}}/host/history" hx-trigger="load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}' data-failed-template="history-not-read" data-failed-first>
       <div class="stack-loading" role="status">Loading history…</div>
     </div>
     <div id="versions-result" role="status"></div>
-    <div id="stack-snapshots" hx-get="/web/stacks/{{$ref}}/host/snapshots" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'></div>
+    <div id="stack-snapshots" hx-get="/web/stacks/{{$ref}}/host/snapshots" hx-trigger="load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}' data-failed-template="snapshots-not-read" data-failed-first></div>
+    <template id="history-not-read">{{template "inventory-not-read" (dict "What" "History" "URL" (printf "/web/stacks/%s/host/history" $ref) "Body" "stack-host-history")}}</template>
+    <template id="snapshots-not-read">{{template "inventory-not-read" (dict "What" "Saved data" "URL" (printf "/web/stacks/%s/host/snapshots" $ref) "Body" "stack-snapshots")}}</template>
     {{end}}
   </section>
 

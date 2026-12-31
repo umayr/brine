@@ -214,8 +214,13 @@ if (globalThis.htmx) globalThis.htmx.config.defaultSettleDelay = 0;
   document.addEventListener('htmx:afterRequest', event => { if (event.detail.successful) tell(event, 'tellDone'); });
 
   // A list with data-failed-template="id" shows that template when it could not
-  // be read, by itself or from a button in it.
-  for (const type of ['htmx:sendError', 'htmx:responseError']) {
+  // be read, by itself or from a button in it. With data-failed-first that is
+  // only until it was read once: a later read that fails keeps what is there.
+  document.addEventListener('htmx:afterSwap', event => {
+    const list = event.detail.target;
+    if (list?.dataset?.failedFirst !== undefined) delete list.dataset.failedTemplate;
+  });
+  for (const type of ['htmx:sendError', 'htmx:timeout', 'htmx:responseError']) {
     document.addEventListener(type, event => {
       const list = event.detail.target;
       if (!list?.dataset?.failedTemplate || !list.contains(event.target)) return;
