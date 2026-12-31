@@ -64,6 +64,8 @@ If the page says **An update was interrupted**, **Unblock**, then [recover](/sta
 
 With **Approval** on for a stack, the person who made a plan cannot apply it. Someone else presses **Approve**. See [People](/access/people/).
 
+![A deploy that waits for a second person](shot:approval)
+
 </details>
 
 <details>

@@ -44,11 +44,15 @@ With **Propose**, in the browser:
 1. Open the stack's **Compose** tab and change the files.
 2. Press **Validate**, then **Propose**. It shows **Waiting**, and nothing is deployed.
 
+![A proposal that waits, on the Compose tab](shot:proposal)
+
 ## Accept a proposal
 
 1. As an owner, open it from **Needs attention** or the stack's **Overview**.
 2. Read it, then press **Accept** or **Discard**, as for [an agent's draft](/automation/coding-agents/#review-a-draft).
 3. After **Accept**, press **Plan** on the stack and apply it.
+
+![An owner's review of a proposal](shot:proposal-review)
 
 ## Need a second person
 
@@ -56,8 +60,6 @@ With **Propose**, in the browser:
 2. Beside **Approval**, press **Change**, then **Turn on**.
 
 Now whoever plans cannot apply, owners included. Another person opens the stack and presses **Approve**.
-
-![A deploy that waits for a second person](shot:approval)
 
 <details>
 <summary>People with only some stacks</summary>

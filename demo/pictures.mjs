@@ -2,10 +2,34 @@
 // and answers what to keep: `parts` (selectors or locators, their box with even
 // space around it) or the `window`. Without either, what `main` holds.
 
+import { fileURLToPath } from 'node:url';
+
 /** The top bar and everything under it, down to the end of the content. */
 const WITH_BAR = ['header', 'main > *'];
 
+/** The session of sam, who has Propose on photos, as demo/seed.py leaves it. */
+const SAM = fileURLToPath(new URL('./state/sam.json', import.meta.url));
+
 const button = (page, name) => page.locator('main').getByRole('button', { name }).first();
+
+/** On a page of sam: proposes a memory limit for photos. Answers what takes it back. */
+async function propose(page) {
+  const address = '/stacks/nas/photos?tab=compose';
+  await page.go(address);
+  await page.locator('[data-propose-file]:visible .cm-line', { hasText: 'image =' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('memLimit = 512.mib', { delay: 30 });
+  await page.getByLabel('Note').fill('Keep the gallery from taking all the memory');
+  await button(page, 'Propose').click();
+  await page.locator('[data-propose-word]').waitFor();
+  return async () => {
+    await page.go(address);
+    await button(page, 'Take back').click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Take back' }).click();
+    await page.locator('[data-propose-word]').waitFor({ state: 'detached' });
+  };
+}
 
 /** A record of a stack's History tab. */
 const record = (page, words) => page.locator('#panel-History section.stack-record', { hasText: words });
@@ -544,6 +568,27 @@ export const pictures = {
   people: async ({ page }) => setting(page, '/settings/people'),
 
   person: async ({ page }) => setting(page, '/settings/people/access?handle=sso:sam'),
+
+  proposal: Object.assign(async ({ page }) => {
+    const takeBack = await propose(page);
+    // The page as it is when sam comes back to it.
+    await page.go('/stacks/nas/photos?tab=compose');
+    await page.locator('[data-propose-file]:visible .cm-content').waitFor();
+    return { after: takeBack };
+  }, { context: { storageState: SAM } }),
+
+  'proposal-review': async ({ page, browser, lab }) => {
+    // sam proposes in a browser of their own, and the owner looks.
+    const theirs = await browser.newContext({ baseURL: lab.url, storageState: SAM });
+    const sam = await theirs.newPage();
+    sam.go = (path) => sam.goto(path);
+    const takeBack = await propose(sam);
+    await page.go('/stacks/nas/photos');
+    await page.go(await page.locator('main a[href^="/drafts/"]').first().getAttribute('href'));
+    await page.getByText('The check found the stack file valid.').waitFor();
+    await page.settle();
+    return { after: async () => { await takeBack(); await theirs.close(); } };
+  },
 
   approval: async ({ page }) => {
     await page.go('/stacks/nas/files');

@@ -291,7 +291,11 @@ def access(name, *lines):
 # Everything of one level is a role: deployer and viewer. sam reaches only some stacks.
 access("maya", ("all", "", "deploy"))
 access("jonas", ("all", "", "view"))
-access("sam", ("group", "media", "deploy"), ("group", "apps", "view"), ("stack", "rss", "deploy"))
+access("sam", ("group", "media", "propose"), ("group", "apps", "view"), ("stack", "rss", "edit"))
+# sam's own browser, for the pictures of a proposal: signed in after the last change of access.
+with open(os.path.join(sys.argv[1], "sam.json"), "w") as f:
+    json.dump({"origins": [], "cookies": [{"name": c.name, "value": c.value, "domain": "localhost", "path": "/", "expires": -1,
+                                          "httpOnly": True, "secure": False, "sameSite": "Lax"} for c in b.person("sam").jar]}, f)
 # Git may clone and push the stacks' files.
 b.post("/settings/switches/git-access", {"on": "on", "password": b.password})
 
