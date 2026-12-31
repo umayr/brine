@@ -46,7 +46,7 @@
   </section>
   {{if .CanRun}}
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section"{{if ne .DefaultTab "Compose"}} hidden{{end}}>
-    <div id="stack-source" class="stack-contents">
+    <div id="stack-source" class="stack-contents" data-modes="{{static "vendor/modes.js"}}">
     <div class="nf-bar">
       <div class="nf-tabs" role="group" aria-label="Stack files">{{range .Files}}<button type="button" class="nf-tab pk-tab" data-file="{{.}}" aria-pressed="false">{{.}}{{if and (eq . $.Stack.EffectiveEntrypoint) (gt (len $.Files) 1)}} <small>entrypoint</small>{{end}}</button>{{end}}</div>
       <span class="ui-grow"></span>
