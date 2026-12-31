@@ -148,7 +148,12 @@ func TestSaveWhileAPushIsReceived(t *testing.T) {
 			before := f.newest()
 			var saved history.Version
 			out, err := f.pushHeld(f.clone, pattern, func() {
+				began := time.Now()
 				f.save("local/app", recipe("nginx:3"))
+				// A save that waits for the history gives up after 3 s.
+				if took := time.Since(began); took > 2500*time.Millisecond {
+					t.Error("the save waited", took)
+				}
 				saved = f.latest()
 			})
 			if err == nil || !strings.Contains(out, "Brine has newer files than this push") {
