@@ -397,7 +397,12 @@ func TestOnlyOneConsoleAtATimeAndCancelClosesIt(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	first := openConsole(t, c, ctx, consoleID)
 	ready(t, first)
-	wantReason(t, endOf(openConsole(t, c, t.Context(), consoleID)), agentapi.ReasonBusy)
+	busy := endOf(openConsole(t, c, t.Context(), consoleID))
+	wantReason(t, busy, agentapi.ReasonBusy)
+	// The limit is not one of each host.
+	if !strings.Contains(busy.Error(), "A console is already open. Only one can be open at a time, for all hosts.") {
+		t.Error(busy)
+	}
 	cancel() // Brine's session ends
 	select {
 	case <-shell.closed:
