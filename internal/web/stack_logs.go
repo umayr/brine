@@ -175,7 +175,11 @@ func (h *logPages) stackLogsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	release, ok := h.budget.save(host)
 	if !ok {
-		http.Error(w, "Another file of logs is being saved from this host. Try again when it is done.", http.StatusTooManyRequests)
+		words := "Another file of logs is being saved from this host. Try again when it is done."
+		if auth.Held(r.Context()) { // it may be of a stack they do not see
+			words = "Try again shortly."
+		}
+		http.Error(w, words, http.StatusTooManyRequests)
 		return
 	}
 	defer release()

@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/moves"
@@ -536,8 +537,10 @@ func moveProgress(m moves.View) string {
 	return out.String()
 }
 
-// moveAlert is what the stack's page says while the stack is being moved.
-func (h *movePages) moveAlert(stack *store.Stack) *stackAlert {
+// moveAlert is what the stack's page says while the stack is being moved. A held
+// person is told that much: a move names another host, its page is closed to
+// them and why it cannot be read is in the host's words.
+func (h *movePages) moveAlert(ctx context.Context, stack *store.Stack) *stackAlert {
 	a := &stackAlert{ID: "stack-move", Links: []alertAction{{Label: "Open move", Href: stackHref(h.at(stack)) + "/move"}}}
 	switch m, err := h.moveOf(stack); {
 	case err != nil:
@@ -548,6 +551,12 @@ func (h *movePages) moveAlert(stack *store.Stack) *stackAlert {
 		a.Level, a.Text, a.Why, a.At = levelRunning, "Moving to "+m.To.Name, "Nothing else is done with it until that has ended.", m.Started
 	default:
 		return nil
+	}
+	if auth.Held(ctx) {
+		if a.Level != levelUnknown {
+			a.Level, a.Text = levelRunning, "Being moved"
+		}
+		a.Why, a.At, a.Links = "", time.Time{}, nil
 	}
 	return a
 }
