@@ -89,9 +89,10 @@ func nameOf(at string) string { return at[strings.IndexByte(at, '/')+1:] }
 // cannot be read stays as it is.
 func (h *groupPages) members(names []string, old []groups.Member) ([]groups.Member, error) {
 	lookup := groups.Stacks(h.Stacks, h)
+	find := lookup.Finder()
 	out := []groups.Member{}
 	for _, name := range names[:min(len(names), groups.MaxStacks+1)] {
-		id, err := lookup.Find(name)
+		id, err := find(name)
 		var identity string
 		if err == nil && id != "" {
 			identity, _, err = lookup.Stack(id)

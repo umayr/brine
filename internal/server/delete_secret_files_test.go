@@ -2,8 +2,11 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // Delete says what stays on the host, and can remove the secret files Brine
@@ -39,6 +42,18 @@ func TestDeleteCanRemoveTheSecretFilesBrineWrote(t *testing.T) {
 	if _, err := f.st.Get("example"); err != nil {
 		t.Fatalf("the stack is gone: %v", err)
 	}
+	// Nothing was deleted, so nothing of its bindings is.
+	bound := func() []store.StackID {
+		t.Helper()
+		ids, err := f.s.secrets.Store.Stacks()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if ids := bound(); !slices.Equal(ids, []store.StackID{"example"}) {
+		t.Fatalf("bindings after a delete that was refused: %v", ids)
+	}
 	f.log(t)
 	f.host.refuseRemove = false
 	if w := request(f.s, http.MethodDelete, "/api/stacks/local/example", body, bearer); w.Code != http.StatusNoContent {
@@ -46,5 +61,8 @@ func TestDeleteCanRemoveTheSecretFilesBrineWrote(t *testing.T) {
 	}
 	if calls := f.log(t); !strings.Contains(calls, "secrets remove db-password") {
 		t.Fatalf("calls:\n%s", calls)
+	}
+	if ids := bound(); len(ids) != 0 {
+		t.Errorf("bindings of the deleted stack stay: %v", ids)
 	}
 }

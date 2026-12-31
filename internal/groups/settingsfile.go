@@ -50,6 +50,7 @@ func (s *Service) withFile(saved []Group) []Group {
 		return saved
 	}
 	out := slices.DeleteFunc(slices.Clone(saved), func(g Group) bool { _, ok := s.file[g.Name]; return ok })
+	find := s.lookup.Finder()
 	for name, stacks := range s.file {
 		sum := sha256.Sum256([]byte(name))
 		g := Group{ID: "grp_" + hex.EncodeToString(sum[:16]), Name: name, Stacks: []Member{}, FromFile: true}
@@ -60,7 +61,7 @@ func (s *Service) withFile(saved []Group) []Group {
 		}
 		ids := []string{}
 		for _, stack := range stacks {
-			id, err := s.lookup.Find(stack)
+			id, err := find(stack)
 			var identity string
 			if err == nil && id != "" {
 				identity, _, err = s.lookup.Stack(id)

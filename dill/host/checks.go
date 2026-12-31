@@ -46,7 +46,8 @@ const (
 	// kind the project has at that place.
 	CheckBindSource = "bind.source"
 	// CheckData is whether a running container Dill did not make writes the data
-	// of a service. It never passes: it is made only when one does.
+	// of a service. It never passes: it is made only when one does, or a volume
+	// could not be read, so that it is not known.
 	CheckData = "data.in-use"
 	// CheckSnapshot is whether a save can run. It reports only a failure.
 	CheckSnapshot = "snapshot.ready"
@@ -579,7 +580,8 @@ func sourceChecks(service, job string, workload *config.Service, user string, pa
 }
 
 // dataChecks warns of a service that Up starts while a container Dill did not
-// make writes data it would write too. It refuses nothing: whether the two are
+// make writes data it would write too, or a volume that could not be read
+// leaves that unknown. It refuses nothing: whether the two are
 // meant to share it, a recipe cannot say. A second copy of a service that would
 // be created is held instead, see [takeover.Find].
 func dataChecks(changes []Change, writers []takeover.Writer) []Check {
@@ -597,6 +599,19 @@ func dataChecks(changes []Change, writers []takeover.Writer) []Check {
 		resource := Resource{Kind: Volume, Name: w.Volume, Service: w.For}
 		if w.Volume == "" {
 			resource = Resource{Kind: Bind, Name: w.Folder, Service: w.For}
+		}
+		if w.Unread != "" {
+			detail := "volume " + w.Unread + " cannot be read, so whether a container Dill did not make writes its data is not known"
+			if w.Name != "" {
+				mine := "volume " + w.Volume
+				if w.Volume == "" {
+					mine = "folder " + w.Folder
+				}
+				detail = "container " + w.Name + " writes volume " + w.Unread + ", which cannot be read, so whether that is " + mine + " is not known"
+			}
+			out = append(out, Check{ID: CheckData, Status: CheckUnknown, Resource: resource,
+				Detail: detail, Remedy: "see to the volume's driver, then plan again"})
+			continue
 		}
 		owner, remedy := "", "stop that container, keeping its volumes"
 		switch {

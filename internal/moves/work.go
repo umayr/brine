@@ -436,14 +436,14 @@ func (s *Service) cancel(ctx context.Context, m Move) error {
 
 // unlock ends the mark of a move on a host and goes on.
 func (s *Service) unlock(ctx context.Context, m Move, on Host, id string, next func(*Move)) error {
-	if err := s.unmark(ctx, on.ID, m.Name, id); err != nil {
+	if err := s.unmark(ctx, on.ID, m.Name, id, false); err != nil {
 		return err
 	}
 	return s.advance(m, next)
 }
 
 func (s *Service) cleanUp(ctx context.Context, m Move) error {
-	if err := s.unmark(ctx, m.To.ID, m.Name, m.ID); err != nil && !errors.Is(err, hosts.ErrNotFound) {
+	if err := s.unmark(ctx, m.To.ID, m.Name, m.ID, false); err != nil && !errors.Is(err, hosts.ErrNotFound) {
 		return err
 	}
 	return s.advance(m, func(m *Move) { m.Left = false })

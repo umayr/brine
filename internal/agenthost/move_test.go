@@ -29,6 +29,7 @@ type fakeMover struct {
 	gotErr  error
 	gotEnd  host.MoveDataEnd
 	ref     host.MoveRef
+	another bool
 }
 
 func (f *fakeMover) wait(ctx context.Context) error {
@@ -93,6 +94,11 @@ func (f *fakeMover) VerifyMoveData(ctx context.Context, _ host.MoveRef, read fun
 
 func (f *fakeMover) FinishMove(context.Context, string, string) (host.MoveState, error) {
 	return f.state()
+}
+
+func (f *fakeMover) CancelMoveForAnother(context.Context, string, string) (host.MoveState, error) {
+	f.another = true
+	return f.CancelMove(context.Background(), "", "")
 }
 
 func (f *fakeMover) CancelMove(context.Context, string, string) (host.MoveState, error) {
@@ -340,6 +346,19 @@ func TestStoppingEndsCopies(t *testing.T) {
 			_, err = c.MoveStatus(t.Context(), &agentapi.MoveStatusRequest{Stack: "app"})
 			wantReason(t, err, agentapi.ReasonBusy)
 		})
+	}
+}
+
+func TestCancelForAnotherStackSaysSo(t *testing.T) {
+	t.Parallel()
+	c, mover, _ := moving(t)
+	for _, another := range []bool{false, true} {
+		if _, err := c.CancelMove(t.Context(), &agentapi.CancelMoveRequest{Stack: "app", MoveId: moveID, AnotherStack: another}); err != nil {
+			t.Fatal(err)
+		}
+		if mover.another != another {
+			t.Errorf("asked for another stack %t, the host was told %t", another, mover.another)
+		}
 	}
 }
 

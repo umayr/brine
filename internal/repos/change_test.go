@@ -188,7 +188,7 @@ func TestAChangeKeepsToTheRules(t *testing.T) {
 	r := newChangeRig(t)
 	ctx := context.Background()
 	web := r.stack("web")
-	for _, file := range []string{"../db/compose.pkl", "sub/x.pkl", "/etc/x.pkl", ".git", ".git/config", "secrets.env", "notes.txt", ""} {
+	for _, file := range []string{"../db/compose.pkl", "sub/x.pkl", "/etc/x.pkl", ".git", ".git/config", "secrets.env", ".env.pkl", ""} {
 		if err := r.s.WriteFile(ctx, web, file, "x", "alice"); err == nil {
 			t.Errorf("%q was written", file)
 		}
@@ -221,15 +221,6 @@ func TestAChangeKeepsToTheRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.none()
-
-	// A name that says it holds keys is not committed.
-	r.write(".env.pkl", "x = 1\n")
-	if _, err := r.s.Review(ctx, web); err == nil || !strings.Contains(err.Error(), ".env.pkl") {
-		t.Fatalf("review: %v", err)
-	}
-	if err := r.s.Discard(web); err != nil {
-		t.Fatal(err)
-	}
 
 	// A link in the repository is not written through.
 	if err := os.Symlink("compose.pkl", filepath.Join(r.origin, "web", "link.pkl")); err != nil {
@@ -536,5 +527,36 @@ func TestAChangeIsKeptByTheStacksID(t *testing.T) {
 	}
 	if c, err := r.s.Change(b); err != nil || c.Files["x.pkl"].Text != "b" {
 		t.Fatalf("%+v %v", c, err)
+	}
+}
+
+func TestAChangeOfPlainFilesInFolders(t *testing.T) {
+	r := newChangeRig(t)
+	r.others(map[string]string{"web/prometheus.yml": "scrape: 1\n", "web/rules/disk.yml": "disk: 80\n", "web/rules/load.yml": "load: 1\n"})
+	r.sync(r.id)
+	r.write("prometheus.yml", "scrape: 2\n")
+	r.write("alerts/new/cpu.yml", "cpu: 90\n")
+	if err := r.s.DeleteFile(context.Background(), r.stack("web"), "rules/disk.yml", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	r.write("rules/load.yml", "load: 2\n")
+	r.others(map[string]string{"web/rules/load.yml": "load: 3\n"})
+	head := r.inBare("rev-parse", "main")
+	review, err := r.s.Review(context.Background(), r.stack("web"))
+	if err != nil || !review.Conflict() {
+		t.Fatal("no conflict", err)
+	}
+	if err := r.s.Push(context.Background(), r.stack("web"), review.Token, ""); !errors.Is(err, gitpkg.ErrConflict) || r.inBare("rev-parse", "main") != head {
+		t.Fatal(err)
+	}
+	if err := r.s.Keep(context.Background(), r.stack("web"), review.Token); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.push(); err != nil {
+		t.Fatal(err)
+	}
+	want := "A\tweb/alerts/new/cpu.yml\nM\tweb/prometheus.yml\nD\tweb/rules/disk.yml\nM\tweb/rules/load.yml"
+	if got := r.inBare("diff-tree", "-r", "--name-status", "--no-commit-id", "main"); got != want {
+		t.Errorf("the commit has %q", got)
 	}
 }
