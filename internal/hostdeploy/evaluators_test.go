@@ -138,6 +138,7 @@ var evaluators = map[string]string{
 	"api.stackHandler.jobs":                "asks the host, which takes the list of the last deploy that succeeded and evaluates nothing",
 	"web.deployedJobs.Jobs":                lastDeploy,
 	"web.keptRuns.Jobs":                    lastDeploy,
+	"web.backupPages.jobResult":            lastDeploy,
 	"web.jobPages.find":                    lastDeploy,
 	"web.jobPages.tab":                     lastDeploy,
 	"cmd/brine-fixture.fixtureAgent.Apply": "the browser tests' host",

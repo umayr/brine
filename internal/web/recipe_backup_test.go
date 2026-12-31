@@ -34,6 +34,7 @@ func backupRecipeRig(t *testing.T, save, both bool) *deployRig {
 	r.host.Images[0].Jobs = []string{"backup", "prune"}
 	r.apply(t, r.plan(nil))
 	at := func(clock string) *agentapi.JobSchedule { return &agentapi.JobSchedule{At: clock, Zone: "UTC"} }
+	r.handler.Deploys.WaitForJobRuns()
 	r.host.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{
 		{Name: "backup", Manual: true, Schedule: at("04:10")}, {Name: "prune", Manual: true}}}
 	if both {
@@ -110,6 +111,8 @@ func TestBackupsTabOfTheRecipe(t *testing.T) {
 	hasAll(t, "save", page, `data-backup-line="web"`, "Not saved yet", "<dt>Next</dt>", "data-backup-now", "Restore saved data from", `<option value="">None</option><option value="backup">backup: daily 04:10</option>`)
 	lacks(t, page, "No backup", "data-backup-nothing", "data-backup-form", "Save schedule", "<dt>When</dt>")
 
+	// What reads the jobs meanwhile has to be done with them first.
+	r.handler.Deploys.WaitForJobRuns()
 	r.host.Jobs.Items[0].Succeeded = timestamppb.New(time.Now().Add(-time.Hour))
 	r.choose("backup")
 	page = r.backups()
@@ -123,12 +126,14 @@ func TestBackupsTabOfTheRecipe(t *testing.T) {
 	lacks(t, r.backups(), ">No backup<")
 
 	// The job loses its schedule, and then leaves the stack. The choice is kept.
+	r.handler.Deploys.WaitForJobRuns()
 	r.host.Jobs.Items[0].Schedule, r.host.Jobs.Saves = nil, nil
 	r.host.Jobs.Items[1].Schedule = &agentapi.JobSchedule{At: "05:00"}
 	testutil.OK(t, r.handler.Deploys.ResumeJob(context.Background(), "web", "prune"))
 	page = r.backups()
 	hasAll(t, "not scheduled", page, "Not scheduled", ">No backup<", `<option value="backup" selected>backup</option>`)
 	lacks(t, page, "data-backup-now", "data-backup-line")
+	r.handler.Deploys.WaitForJobRuns()
 	r.host.Images[0].Jobs = []string{"prune"}
 	r.apply(t, r.plan(nil))
 	hasAll(t, "gone", r.backups(), "Job gone", ">No backup<")
