@@ -1,9 +1,9 @@
 ---
-title: Roles and approval
-description: Choose what each person may do, and require a second person to approve deploys of a stack.
+title: Access and approval
+description: Choose which stacks each person reaches and what they may do, and require a second person to approve deploys of a stack.
 ---
 
-Choose what each person may do, and require approval for deploys.
+Choose which stacks each person reaches, and require approval for deploys.
 
 ## Roles
 
@@ -17,13 +17,16 @@ People who [sign in through your provider](/access/provider/) get one of these:
 
 Only an owner can delete data, tear down, restore, take over, use emergency stop, or pull and remove images. A deployer runs what an owner wrote and cannot change it.
 
-## Give roles
+## Give access
 
-With [group flags](/access/provider/), the groups decide at each sign-in. Without them:
+With [group flags](/access/provider/), the groups give the role at each sign-in. Without them:
 
-1. Open **Settings → People**.
+1. Open **Settings → People** and press a name.
 2. Check the e-mail and subject. A name is whatever the person chose.
-3. Choose a role and press **Save**. For **owner**, also confirm with your password or **Sign in again**.
+3. Press **Add**. Choose all stacks, a group or a stack, then **View** or **Deploy**.
+4. Press **Save**.
+
+**View** on all stacks is the role viewer, and **Deploy** on all stacks is deployer. For an owner, press **Make owner** and confirm.
 
 ![Settings, People and access](shot:people)
 
@@ -43,6 +46,17 @@ Now whoever plans cannot apply, owners included. Another person opens the stack 
 ![A deploy that waits for a second person](shot:approval)
 
 It checks who planned, not who wrote the change, and an owner can turn it off. Your local password and your provider account count as two people. If only the local owner can sign in, you can never apply your own plans.
+
+<details>
+<summary>People with only some stacks</summary>
+
+They see their stacks and nothing of the others, not even names. Hosts, Resources, Containers, Activity and most settings are closed to them. They cannot move a stack or take over containers.
+
+If two lines cover a stack, the higher level counts. A line for a group follows the group. A stack made again under the same name needs a new line.
+
+To see who reaches a stack, open it, press its name, then the number beside **Access**.
+
+</details>
 
 <details>
 <summary>More than one group, long waiting lists and names</summary>
