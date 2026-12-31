@@ -11,11 +11,19 @@ import (
 )
 
 // UnavailableError lists the granted secrets whose files cannot be mounted. It
-// carries names and reason codes only.
-type UnavailableError struct{ Secrets []string }
+// carries names and reason codes, and for conflicting grants who has what.
+type UnavailableError struct {
+	Secrets []string
+	// Conflicts are the [Requirement.ConflictText] of those no file can satisfy.
+	Conflicts []string
+}
 
 func (e *UnavailableError) Error() string {
-	return "SECRET_FILE_UNAVAILABLE: Secret files unavailable: " + strings.Join(e.Secrets, ", ") + "."
+	said := []string{"SECRET_FILE_UNAVAILABLE:"}
+	if len(e.Secrets) > 0 {
+		said = append(said, "Secret files unavailable: "+strings.Join(e.Secrets, ", ")+".")
+	}
+	return strings.Join(append(said, e.Conflicts...), " ")
 }
 
 // Resolve validates the file of every secret the configuration grants and
@@ -46,10 +54,10 @@ func (r Root) resolve(stack string, cfg *config.DillConfig, found bool) (config.
 	}
 	files := config.SecretFiles{Dir: filepath.Join(r.path, stack), Mounts: map[string][]config.ResolvedSecret{}, JobMounts: map[string][]config.ResolvedSecret{}}
 	revisions := map[string]string{}
-	var bad, missing []string
+	var bad, conflicts, missing []string
 	for _, req := range Requirements(cfg) {
 		if req.Conflict {
-			bad = append(bad, req.Name+" ("+string(ConflictingGrants)+")")
+			conflicts = append(conflicts, req.ConflictText)
 			continue
 		}
 		data, rev, err := r.Read(stack, req.Name, req.Grant)
@@ -69,8 +77,8 @@ func (r Root) resolve(stack string, cfg *config.DillConfig, found bool) (config.
 		}
 		revisions[req.Name] = rev
 	}
-	if len(bad) > 0 {
-		return config.SecretFiles{}, nil, &UnavailableError{bad}
+	if len(bad)+len(conflicts) > 0 {
+		return config.SecretFiles{}, nil, &UnavailableError{Secrets: bad, Conflicts: conflicts}
 	}
 	if err := r.addMounts(&files, stack, cfg, revisions); err != nil {
 		return config.SecretFiles{}, nil, err

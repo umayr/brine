@@ -38,6 +38,21 @@ func broughtIn(host, project string, members []engine.ContainerInfo, stacks []*s
 	return !slices.ContainsFunc(members, func(c engine.ContainerInfo) bool { return !taken[c.Labels["com.docker.compose.service"]] })
 }
 
+// ofStackRun are the labels of the containers Dill runs beside a stack's
+// services, for a job, a probe or a move, each naming the stack. They have no
+// dill.stack label, so that no service command sees them.
+var ofStackRun = []string{"dill.job-stack", "dill.probe", "dill.move-helper"}
+
+// ranFor is the stack such a container was run for, or "" for any other.
+func ranFor(c engine.ContainerInfo) string {
+	for _, label := range ofStackRun {
+		if stack := c.Labels[label]; stack != "" {
+			return stack
+		}
+	}
+	return ""
+}
+
 // brineStacks are the stacks Brine knows, on every host. Without them, every
 // container is listed as another tool's, which claims nothing for Brine.
 func (h *containerPages) brineStacks() []*store.Stack {
@@ -106,9 +121,10 @@ func containerTree(host, hostName, address string, list []engine.ContainerInfo, 
 	}
 	grouped := map[key][]engine.ContainerInfo{}
 	for _, c := range list {
-		k := key{name: c.Stack}
-		if c.Stack == "" || !mine[c.Stack] {
-			k = key{other: true, name: cmp.Or(c.Stack, c.Labels[composeProjectLabel])}
+		stack := cmp.Or(c.Stack, ranFor(c))
+		k := key{name: stack}
+		if stack == "" || !mine[stack] {
+			k = key{other: true, name: cmp.Or(stack, c.Labels[composeProjectLabel])}
 		}
 		grouped[k] = append(grouped[k], c)
 	}
@@ -161,10 +177,13 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	slices.SortStableFunc(list, func(a, b engine.ContainerInfo) int {
 		return cmp.Or(levelRank[classifyContainer(a).Mark()]-levelRank[classifyContainer(b).Mark()], deploys.CompareNames(a.Name, b.Name))
 	})
-	// A finished job says nothing of its stack, as in the lists of stacks.
+	// A finished job says nothing of its stack, as in the lists of stacks, and
+	// nor does what Dill runs beside the services.
 	counted := map[string]bool{}
 	for _, c := range deploys.ServiceContainers(name, list) {
-		counted[c.ID] = true
+		if ranFor(c) == "" {
+			counted[c.ID] = true
+		}
 	}
 	var words []ctrWord
 	count := map[ctrWord]int{}
@@ -205,6 +224,9 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	g.Mark = "Running"
 	if len(said) > 0 {
 		g.Mark = strings.Join(said, ", ")
+	}
+	if !slices.ContainsFunc(list, func(c engine.ContainerInfo) bool { return ranFor(c) == "" }) {
+		g.Level, g.Mark = levelOff, "No service containers"
 	}
 	if stale {
 		g.Level, g.Mark = levelUnknown, "Last reported; its host does not answer"

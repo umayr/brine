@@ -546,10 +546,12 @@ func checkUp(r Request) error {
 func (h *Host) unavailableFiles(ctx context.Context, stack string, cfg *config.DillConfig) error {
 	failure := &Error{Reason: ReasonSecretFileUnavailable}
 	var grants []SecretGrant
+	var conflicts []string
 	for _, need := range secretfiles.Requirements(cfg) {
 		grant := SecretGrant{Name: need.Name, UID: need.Grant.UID, GID: need.Grant.GID, Mode: uint32(need.Grant.Mode)}
 		if need.Conflict {
 			failure.Secrets = append(failure.Secrets, SecretState{SecretGrant: grant, Status: SecretConflictingGrants})
+			conflicts = append(conflicts, need.ConflictText)
 			continue
 		}
 		grants = append(grants, grant)
@@ -564,6 +566,7 @@ func (h *Host) unavailableFiles(ctx context.Context, stack string, cfg *config.D
 			failure.Secrets = append(failure.Secrets, state)
 		}
 	}
+	failure.Detail = strings.Join(conflicts, " ")
 	return failure
 }
 

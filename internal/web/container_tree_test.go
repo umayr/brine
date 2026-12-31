@@ -53,6 +53,34 @@ func TestContainerTreeGroupsByStackAndPutsProblemsFirst(t *testing.T) {
 	}
 }
 
+// What Dill runs for a stack's jobs, probes and moves is listed with the
+// stack, not among other tools' containers, and says nothing of its services.
+func TestContainerTreeListsJobContainersWithTheirStack(t *testing.T) {
+	t.Parallel()
+	list := []engine.ContainerInfo{
+		{ID: "1", Name: "a-web", Stack: "alpha", State: "running"},
+		{ID: "2", Name: "dill-job-1", State: "exited", Status: "Exited (1) 1 hour ago", Labels: map[string]string{"dill.job-stack": "alpha", "dill.job-name": "backup"}},
+		{ID: "3", Name: "probe", State: "created", Labels: map[string]string{"dill.probe": "alpha"}},
+		{ID: "4", Name: "move", State: "running", Labels: map[string]string{"dill.move-helper": "alpha"}},
+		{ID: "5", Name: "dill-job-2", State: "exited", Status: "Exited (0) 1 hour ago", Labels: map[string]string{"dill.job-stack": "quiet", "dill.job-name": "backup"}},
+		{ID: "6", Name: "dill-job-3", State: "exited", Status: "Exited (0) 1 hour ago", Labels: map[string]string{"dill.job-stack": "byhand", "dill.job-name": "backup"}},
+	}
+	tree := containerTree(localGroupID, "pantry", "local", list, []*store.Stack{{ID: "alpha", Name: "alpha"}, {ID: "quiet", Name: "quiet"}}, false)
+	if got := treeNames(tree.Mine); !slices.Equal(got, []string{"quiet", "alpha"}) {
+		t.Fatalf("Brine's stacks: %v", got)
+	}
+	// A stack Brine does not have keeps its jobs under its own name.
+	if got := treeNames(tree.Others); !slices.Equal(got, []string{"byhand"}) {
+		t.Fatalf("other tools: %v", got)
+	}
+	if alpha := tree.Mine[1]; len(alpha.Members) != 4 || alpha.Level != levelOK || alpha.Mark != "Running" || alpha.Open {
+		t.Fatalf("alpha: %+v", alpha)
+	}
+	if quiet := tree.Mine[0]; quiet.Level != levelOff || quiet.Mark != "No service containers" {
+		t.Fatalf("a stack with only a job's container: %+v", quiet)
+	}
+}
+
 func TestContainerTreeNeverShowsALastReportAsFine(t *testing.T) {
 	t.Parallel()
 	list := []engine.ContainerInfo{{ID: "1", Name: "web", Stack: "alpha", State: "running"}, {ID: "2", Name: "db", Stack: "alpha", State: "running"}}

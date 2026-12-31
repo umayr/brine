@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,7 +32,17 @@ const (
 type client struct {
 	base, host, token, agent string
 	http                     *http.Client
+	// missed is set once Brine did not have an address that was asked for, to
+	// the release it says it is, "" where it says none.
+	missed atomic.Pointer[string]
 }
+
+// The headers Brine answers a token with: its release, and what the token acts
+// as, in words.
+const (
+	releaseHeader = "Brine-Version"
+	tokenHeader   = "Brine-Token"
+)
 
 // target is the address and token from the environment, or else from the file.
 // They are never mixed: a saved token goes only to the address saved with it.
@@ -58,7 +69,7 @@ func target(env Env) (address, token string, err error) {
 func savedTarget(path string) (address, token string, err error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", "", wrongUse("set BRINE_URL and BRINE_TOKEN_FILE, or write ~/%s", configFile)
+		return "", "", wrongUse("not logged in: run brinectl login, or set BRINE_URL and BRINE_TOKEN_FILE")
 	}
 	if err != nil {
 		return "", "", wrongUse("~/%s cannot be read: %v", configFile, errors.Unwrap(err))
@@ -88,10 +99,12 @@ func newClient(env Env, insecure bool) (*client, error) {
 	if err != nil {
 		return nil, err
 	}
-	token = strings.TrimSpace(token)
-	if token == "" || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
-		return nil, wrongUse("the token is empty or not one line of text")
-	}
+	return dial(env.Version, address, token, insecure)
+}
+
+// parseAddress is Brine's address. Its errors do not repeat what was given,
+// which may be a token typed in the wrong place.
+func parseAddress(address string, insecure bool) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSuffix(strings.TrimSpace(address), "/"))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return nil, wrongUse("the address of Brine has to be like https://brine.example.com")
@@ -99,11 +112,24 @@ func newClient(env Env, insecure bool) (*client, error) {
 	if u.Scheme == "http" && !insecure && !loopback(u.Hostname()) {
 		return nil, wrongUse("http would send the token readable to anyone on the way; use https, or --insecure-http to do it all the same")
 	}
+	return u, nil
+}
+
+// dial makes the client of the Brine at address. Nothing is sent.
+func dial(version, address, token string, insecure bool) (*client, error) {
+	token = strings.TrimSpace(token)
+	if token == "" || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return nil, wrongUse("the token is empty or not one line of text")
+	}
+	u, err := parseAddress(address, insecure)
+	if err != nil {
+		return nil, err
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = true
 	transport.ForceAttemptHTTP2 = false
 	transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
-	return &client{base: u.String(), host: u.Host, token: token, agent: "brine-cli/" + env.Version,
+	return &client{base: u.String(), host: u.Host, token: token, agent: "brinectl/" + version,
 		http: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
@@ -168,8 +194,11 @@ func (c *client) do(ctx context.Context, method, path string, body any) (*http.R
 		out.brine, out.text = true, said.Error
 	case resp.StatusCode/100 == 3:
 		out.text = c.host + " answered with a redirect, which is not followed; use the address it leads to"
-	case resp.StatusCode == http.StatusNotFound:
-		out.text = c.host + " does not have this; it may be an older Brine, or not Brine"
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed:
+		// Brine answers what it has in JSON, so this address is not there.
+		release := resp.Header.Get(releaseHeader)
+		c.missed.Store(&release)
+		out.text = c.host + " does not have this address; it may not be Brine"
 	default:
 		out.text = fmt.Sprintf("%s answered %d %s", c.host, resp.StatusCode, http.StatusText(resp.StatusCode))
 	}

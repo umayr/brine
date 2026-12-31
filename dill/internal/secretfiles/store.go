@@ -395,8 +395,8 @@ func (r Root) Write(stack, name string, grant Grant, value []byte) error {
 	return nil
 }
 
-// Remove deletes a managed secret file and its marker. It reports false when
-// there was no file.
+// Remove deletes a managed secret file and its marker, and the stack's folder
+// once nothing is left in it. It reports false when there was no file.
 func (r Root) Remove(stack, name string) (bool, error) {
 	if _, err := r.Path(stack, name); err != nil {
 		return false, InvalidRequest
@@ -411,6 +411,8 @@ func (r Root) Remove(stack, name string) (bool, error) {
 	defer unix.Close(dir)
 	markers, err := lock(dir, false)
 	if errors.Is(err, Missing) {
+		// Without the marker directory Dill did not make the folder, or has
+		// taken its own part back: it stays.
 		markers = -1
 	} else if err != nil {
 		return false, Unavailable
@@ -439,8 +441,35 @@ func (r Root) Remove(stack, name string) (bool, error) {
 		if err != nil && !errors.Is(err, unix.ENOENT) || unix.Fsync(markers) != nil {
 			return false, Unavailable
 		}
+		r.removeEmpty(dir, stack)
 	}
 	return exists, nil
+}
+
+// removeEmpty removes the folder of a stack, open as dir, if it holds nothing
+// but an empty marker directory, which says that Dill wrote into it. The engine
+// refuses to remove a directory that has something in it, so whatever else is
+// there stays, and so does the folder. It is best effort: the secret is gone.
+func (r Root) removeEmpty(dir int, stack string) {
+	// The root itself, which the walk to a stack's folder has checked.
+	root, err := r.stack(".", false)
+	if err != nil {
+		return
+	}
+	defer unix.Close(root)
+	fd, err := readable(dir, ".")
+	if err != nil {
+		return
+	}
+	folder := os.NewFile(uintptr(fd), ".")
+	names, err := folder.Readdirnames(2)
+	folder.Close()
+	if err != nil || len(names) != 1 || names[0] != markerDir {
+		return
+	}
+	if unix.Unlinkat(dir, markerDir, unix.AT_REMOVEDIR) == nil && unix.Unlinkat(root, stack, unix.AT_REMOVEDIR) == nil {
+		_ = syncDir(root)
+	}
 }
 
 // HelperDir is the folder of the helpers, beside the stacks. No stack can have the name.

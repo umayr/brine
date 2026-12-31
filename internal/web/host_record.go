@@ -323,14 +323,25 @@ func (v *hostRecordView) unanswered(rec *hostdeploy.Record, n hostNoticeData, la
 	v.Why, v.Blocks = why+" "+stillBlocked, notKnown
 }
 
+// onlyConflicting is whether every file behind the refusal is one the recipe
+// grants two ways, which no value of a secret settles.
+func onlyConflicting(r *agentapi.Refusal) bool {
+	return len(r.GetSecrets()) > 0 && !slices.ContainsFunc(r.GetSecrets(), func(s *agentapi.SecretState) bool {
+		return s.GetStatus() != string(host.SecretConflictingGrants)
+	})
+}
+
 // refusedSecretFiles names the files behind a "secret_file_unavailable"
 // refusal with the status the host reported, such as "db-password (owner_mismatch)".
 func refusedSecretFiles(r *agentapi.Refusal) string {
 	var names []string
 	for _, s := range r.GetSecrets() {
 		status := s.GetStatus()
-		if status == "" {
+		switch status {
+		case "":
 			status = "unavailable"
+		case string(host.SecretConflictingGrants):
+			status = "granted with different uid, gid or mode"
 		}
 		names = append(names, s.GetGrant().GetName()+" ("+status+")")
 	}

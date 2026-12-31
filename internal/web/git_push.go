@@ -20,6 +20,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -216,7 +217,7 @@ func spoolPush(w http.ResponseWriter, r *http.Request) (f *os.File, tooLarge boo
 
 // mayNotSave is why the stack's files cannot be saved now, "" when they can.
 // What Brine does not evaluate, it also does not take with a push.
-func (h *clonePages) mayNotSave(ctx context.Context, id store.StackID) string {
+func (h *Handler) mayNotSave(ctx context.Context, id store.StackID) string {
 	err := h.Deploys.Requests.NotMoving(ctx, id)
 	if err == nil {
 		err = h.Deploys.Requests.AgentSourceHeld(id)
@@ -227,7 +228,7 @@ func (h *clonePages) mayNotSave(ctx context.Context, id store.StackID) string {
 	if _, words := hostdeploy.HeldReason(err); words != "" {
 		return words
 	}
-	log.Printf("push: %v", err)
+	log.Printf("stack held: %v", err)
 	return "whether the stack is held cannot be told"
 }
 
@@ -278,6 +279,9 @@ func (h *clonePages) takePush(ctx context.Context, r *http.Request, request hist
 	// Checked before the lock is taken for the save: evaluating takes its time.
 	was, err := h.sourceOf(ctx, stack.ID)
 	if err != nil {
+		if errors.Is(err, errSourceBusy) {
+			return nil, nil, refusePush(pushBusy)
+		}
 		if h.recordedMissing(stack) {
 			return nil, nil, refusePush(pushMissing)
 		}
@@ -385,16 +389,19 @@ func (h *clonePages) stillHolds(id store.StackID, files map[string]string) bool 
 
 // recordedMissing is whether the only thing wrong with a stack's source is that
 // recorded files are missing.
-func (h *clonePages) recordedMissing(stack *store.Stack) bool {
+func (h *Handler) recordedMissing(stack *store.Stack) bool {
 	_, _, missing, err := h.Versions.Left(stack)
 	return err == nil && len(missing) > 0
 }
 
+// errSourceBusy is sourceOf of a stack that is being changed.
+var errSourceBusy = errors.New("the stack is busy")
+
 // sourceOf reads the stack's files while nothing changes them.
-func (h *clonePages) sourceOf(ctx context.Context, id store.StackID) (map[string]string, error) {
+func (h *Handler) sourceOf(ctx context.Context, id store.StackID) (map[string]string, error) {
 	unlock, err := h.holdStack(ctx, id, (*dill.Runner).ReadStackContext)
 	if err != nil {
-		return nil, refusePush(pushBusy)
+		return nil, errSourceBusy
 	}
 	defer unlock()
 	return h.Stacks.Source(id)
@@ -547,6 +554,43 @@ func hider(variables map[string]string) func(string) string {
 	}
 }
 
+// planChange is what a plan does with one thing, without the values of its
+// fields: what a push says of it and a diff answers.
+type planChange struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Service string `json:"service,omitempty"`
+	Verb    string `json:"verb"`
+	// Restarts are the services that start anew because of it.
+	Restarts []string `json:"restarts,omitempty"`
+	// of is the change in the plan; nil for a job or a save schedule.
+	of *agentapi.PlannedChange
+}
+
+// planChanges are all that plan lists, what stays as it is too. Names go through
+// hide.
+func planChanges(plan *agentapi.DeployPlan, hide func(string) string) []planChange {
+	out := []planChange{}
+	for _, c := range plan.GetChanges() {
+		of, verb := c.GetResource(), c.GetVerb()
+		change := planChange{Kind: of.GetKind(), Name: hide(of.GetName()), Service: hide(of.GetService()), Verb: verb, of: c}
+		if verb == "recreate" || verb == "restart" {
+			restarts := c.GetServices()
+			if of.GetKind() == "container" {
+				restarts = []string{cmp.Or(of.GetService(), of.GetName())}
+			}
+			for _, restart := range restarts {
+				change.Restarts = append(change.Restarts, hide(restart))
+			}
+		}
+		out = append(out, change)
+	}
+	for _, c := range jobChanges(plan) {
+		out = append(out, planChange{Kind: c.Kind, Name: hide(c.Name), Verb: c.Verb})
+	}
+	return out
+}
+
 // plannedLines is a line for each change of a plan: + for what is made, - for
 // what is removed and ~ for the rest, with what restarts. Names go through hide,
 // and the values of a change's fields are not said at all.
@@ -556,39 +600,21 @@ func plannedLines(rec *hostdeploy.Record, hide func(string) string) ([]string, e
 		return nil, err
 	}
 	var lines []string
-	line := func(verb, kind, name string, restarts []string) {
+	for _, c := range planChanges(plan, hide) {
 		mark := "~"
-		switch verb {
+		switch c.Verb {
 		case "none", "keep":
-			return
+			continue
 		case "create":
 			mark = "+"
 		case "remove":
 			mark = "-"
 		}
-		text := fmt.Sprintf("%s %s %s: %s", mark, kind, hide(name), verb)
-		if len(restarts) > 0 {
-			shown := make([]string, len(restarts))
-			for n, restart := range restarts {
-				shown[n] = hide(restart)
-			}
-			text += ", restarts " + strings.Join(shown, ", ")
+		text := fmt.Sprintf("%s %s %s: %s", mark, c.Kind, c.Name, c.Verb)
+		if len(c.Restarts) > 0 {
+			text += ", restarts " + strings.Join(c.Restarts, ", ")
 		}
 		lines = append(lines, text)
-	}
-	for _, c := range plan.GetChanges() {
-		of, verb := c.GetResource(), c.GetVerb()
-		var restarts []string
-		if verb == "recreate" || verb == "restart" {
-			restarts = c.GetServices()
-			if of.GetKind() == "container" {
-				restarts = []string{cmp.Or(of.GetService(), of.GetName())}
-			}
-		}
-		line(verb, of.GetKind(), of.GetName(), restarts)
-	}
-	for _, c := range jobChanges(plan) {
-		line(c.Verb, c.Kind, c.Name, nil)
 	}
 	if len(lines) == 0 {
 		lines = []string{"The plan changes nothing."}

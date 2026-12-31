@@ -95,6 +95,29 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 	}
 }
 
+// A secret the recipe grants two ways is said in Dill's words, not as a file to
+// fix or a source to give it.
+func TestHostRefusalSaysWhatConflicts(t *testing.T) {
+	t.Parallel()
+	r := newDeployRig(t)
+	testutil.OK(t, r.store.SetHost("web", "h1"))
+	const said = "Secret db is granted with different uid, gid or mode: the service web has uid 0, gid 0, mode 0400; the job backup has uid 999, gid 0, mode 0400. Give every grant of it the same uid, gid and mode in the recipe."
+	r.host.Refusal = &agentapi.Refusal{Reason: "secret_file_unavailable", Detail: said, Secrets: []*agentapi.SecretState{
+		{Grant: &agentapi.SecretGrant{Name: "db"}, Status: "conflicting_grants"},
+	}}
+	body := r.post("/web/stacks/local/web/host/plan", url.Values{}).Body.String()
+	if !strings.Contains(body, said+" Nothing was sent") || strings.Contains(body, "(conflicting_grants)") ||
+		strings.Contains(body, "a provider binding") || strings.Contains(body, "data-host-secrets-link") {
+		t.Fatalf("refusal: %s", body)
+	}
+	// Beside a file that only has to be fixed, each is named with what is wrong.
+	r.host.Refusal.Secrets = append(r.host.Refusal.Secrets, &agentapi.SecretState{Grant: &agentapi.SecretGrant{Name: "api"}, Status: "missing"})
+	body = r.post("/web/stacks/local/web/host/plan", url.Values{}).Body.String()
+	if !strings.Contains(body, "db (granted with different uid, gid or mode), api (missing)") || !strings.Contains(body, "data-host-secrets-link") {
+		t.Fatalf("mixed refusal: %s", body)
+	}
+}
+
 // Each coded refusal about secrets says what to fix, beside the reason as
 // reported.
 func TestSecretRefusalsSayWhatToFix(t *testing.T) {

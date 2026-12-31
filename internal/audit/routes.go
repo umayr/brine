@@ -188,6 +188,7 @@ var Routes = map[string]Rule{
 	"POST /api/stacks/{host}/{name}/git/push":                   {"stack.git.push", []string{"name"}},
 	"PATCH /api/stacks/{host}/{name}/git":                       {"stack.git.source", []string{"name"}},
 	"PUT /api/stacks/{host}/{name}/auto-rollback":               {"stack.auto_rollback.set", []string{"name"}},
+	"POST /api/stacks/{host}/{name}/diff":                       {"stack.diff", []string{"name"}},
 	"POST /api/stacks/{host}/{name}/entrypoint":                 {"stack.entrypoint", []string{"name"}},
 	"PUT /api/stacks/{host}/{name}/files/{filename}":            {"stack.file.write", []string{"name", "filename"}},
 	"DELETE /api/stacks/{host}/{name}/files/{filename}":         {"stack.file.delete", []string{"name", "filename"}},

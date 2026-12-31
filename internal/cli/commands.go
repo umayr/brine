@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -64,6 +65,8 @@ type check struct {
 type change struct {
 	Stack     string `json:"stack,omitempty"`
 	Action    string `json:"action"`
+	Job       string `json:"job,omitempty"`
+	Run       string `json:"run,omitempty"`
 	RequestID string `json:"request_id,omitempty"`
 	// Outcome is success, up_to_date, sent, failure, refused, unknown or
 	// wrong_use.
@@ -100,13 +103,14 @@ type field struct {
 	Redacted bool `json:"redacted,omitempty"`
 }
 
-func stacks(ctx context.Context, c *call) (int, error) {
+// listStacks are the stacks the token reads.
+func (c *call) listStacks(ctx context.Context) ([]stack, error) {
 	var all []struct {
 		stack
 		Git *struct{} `json:"git"`
 	}
 	if err := c.get(ctx, "/api/stacks", &all); err != nil {
-		return 0, reading(err)
+		return nil, reading(err)
 	}
 	out := []stack{}
 	for _, s := range all {
@@ -118,18 +122,31 @@ func stacks(ctx context.Context, c *call) (int, error) {
 		}
 		out = append(out, s.stack)
 	}
+	return out, nil
+}
+
+// ref is the stack as commands name it. The host of one that cannot be read may
+// not be known.
+func (s stack) ref() string {
+	if s.Host == "" {
+		return s.Name
+	}
+	return s.Host + "/" + s.Name
+}
+
+func stacks(ctx context.Context, c *call) (int, error) {
+	out, err := c.listStacks(ctx)
+	if err != nil {
+		return 0, err
+	}
 	c.print(map[string]any{"stacks": out}, func(w io.Writer) {
 		rows := [][]string{{"STACK", "SOURCE"}}
 		for _, s := range out {
-			// The host of one that cannot be read may not be known.
-			name := s.Name
-			if s.Host != "" {
-				name = s.Host + "/" + s.Name
-			}
+			source := map[string]string{"workspace": "Workspace", "git": "Git"}[s.Source]
 			if s.Unreadable {
-				s.Source = "unreadable"
+				source = "Unreadable"
 			}
-			rows = append(rows, []string{name, s.Source})
+			rows = append(rows, []string{s.ref(), source})
 		}
 		table(w, rows)
 	})
@@ -191,21 +208,70 @@ func status(ctx context.Context, c *call) (int, error) {
 	return code, nil
 }
 
-func describe(r request) string {
-	words := []string{r.Action, r.ID}
-	if r.State == "ended" {
-		words = append(words, r.Outcome)
-	} else {
-		words = append(words, r.State)
+// stateWord is how a request stands, in the browser's one word for it.
+func stateWord(r request) string {
+	switch r.State {
+	case "running":
+		return "Running"
+	case "unconfirmed":
+		return "Unknown"
+	case "planned":
+		return "Not sent"
+	case "ended":
+		switch r.Outcome {
+		case "success":
+			return "Succeeded"
+		case "failure":
+			return "Failed"
+		}
+		return "Unknown"
 	}
+	return r.State
+}
+
+// actionWord names a request's action as the browser does.
+func actionWord(action string) string {
+	switch action {
+	case "up":
+		return "deploy"
+	case "job_start":
+		return "job"
+	}
+	return action
+}
+
+func actor(by string) string { return strings.TrimPrefix(by, "api: ") }
+
+// shownAt is a time as it is written for people, "" for none.
+func shownAt(t *time.Time) string {
+	if t == nil || t.IsZero() {
+		return ""
+	}
+	return t.Local().Format("2006-01-02 15:04")
+}
+
+var reasonCode = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)+$`)
+
+// reasonWords is a reason for people: a code with spaces. The browser's words
+// for it are the server's, which this program does not link. What is already in
+// words stays as it is.
+func reasonWords(reason string) string {
+	if reasonCode.MatchString(reason) {
+		return strings.ReplaceAll(reason, "_", " ")
+	}
+	return reason
+}
+
+func describe(r request) string {
+	words := []string{actionWord(r.Action), r.ID, stateWord(r)}
 	if r.Reason != "" {
-		words = append(words, "("+r.Reason+")")
+		words = append(words, "("+reasonWords(r.Reason)+")")
 	}
 	if r.SentAt != nil {
-		words = append(words, "sent", r.SentAt.Local().Format(time.DateTime))
+		words = append(words, "sent", shownAt(r.SentAt))
 	}
 	if r.Actor != "" {
-		words = append(words, "by", strings.TrimPrefix(r.Actor, "api: "))
+		words = append(words, "by", actor(r.Actor))
 	}
 	return safe(strings.Join(words, " "))
 }
@@ -336,7 +402,7 @@ func plan(ctx context.Context, c *call) (int, error) {
 		} else {
 			fmt.Fprintln(w, "\nIf it fails, the previous containers are not put back.")
 		}
-		fmt.Fprintf(w, "Plan ID: %s\nApply it with: brine apply %s %s\n", safe(out.RequestID), c.stack, safe(out.RequestID))
+		fmt.Fprintf(w, "Plan ID: %s\nApply it with: brinectl apply %s %s\n", safe(out.RequestID), c.stack, safe(out.RequestID))
 	})
 	if out.UpToDate {
 		return exitNothing, nil
@@ -354,10 +420,10 @@ func planning(err error) error {
 }
 
 func apply(ctx context.Context, c *call) (int, error) {
-	if !requestID.MatchString(c.args[1]) {
-		return 0, wrongUse("%q is not a plan's ID; brine plan %s prints one", c.args[1], c.stack)
+	if !requestID.MatchString(c.args[0]) {
+		return 0, wrongUse("%q is not a plan's ID; brinectl plan %s prints one", c.args[0], c.stack)
 	}
-	return c.send(ctx, c.args[1])
+	return c.send(ctx, c.args[0])
 }
 
 func update(ctx context.Context, c *call) (int, error) {
@@ -393,10 +459,31 @@ func (c *call) send(ctx context.Context, id string) (int, error) {
 		c.ended(change{Outcome: "sent"})
 		return exitDone, nil
 	}
-	// Only reads from here. A Brine that cannot be reached is asked again, ever
-	// less often, until the time is up.
+	return c.followRequest(ctx, got)
+}
+
+// followRequest reads the request that was sent until it has ended.
+func (c *call) followRequest(ctx context.Context, got request) (int, error) {
+	if got.State != "ended" {
+		if err := c.watch(ctx, func(ctx context.Context) (bool, string, error) {
+			err := c.get(ctx, c.path("/requests/"+c.id), &got)
+			note := ""
+			if got.State == "unconfirmed" {
+				note = "the host has not said what became of it"
+			}
+			return got.State == "ended", note, err
+		}); err != nil {
+			return 0, err
+		}
+	}
+	return c.outcome(change{Outcome: got.Outcome, Reason: got.Reason, details: got.details})
+}
+
+// watch reads with read until that says the end is known. Only reads: a Brine
+// that cannot be reached is asked again, ever less often, until the time is up.
+func (c *call) watch(ctx context.Context, read func(context.Context) (ended bool, note string, err error)) error {
 	pause, last := time.Second, ""
-	for got.State != "ended" {
+	for {
 		select {
 		case <-ctx.Done():
 			why := "the time is up"
@@ -406,24 +493,22 @@ func (c *call) send(ctx context.Context, id string) (int, error) {
 			if last != "" {
 				why += "; " + last
 			}
-			return 0, c.unknown(why)
+			return c.unknown(why)
 		case <-time.After(pause):
 		}
-		err := c.get(ctx, c.path("/requests/"+id), &got)
+		ended, note, err := read(ctx)
 		var said *answerError
 		switch {
+		case err == nil && ended:
+			return nil
 		case err == nil:
-			last, pause = "", min(pause*3/2, 5*time.Second)
-			if got.State == "unconfirmed" {
-				last = "the host has not said what became of it"
-			}
+			last, pause = note, min(pause*3/2, 5*time.Second)
 		case errors.As(err, &said) && said.status/100 == 4 && said.status != http.StatusTooManyRequests:
-			return 0, c.unknown(said.text)
+			return c.unknown(said.text)
 		default:
 			last, pause = err.Error(), min(pause*2, 30*time.Second)
 		}
 	}
-	return c.outcome(change{Outcome: got.Outcome, Reason: got.Reason, details: got.details})
 }
 
 // outcome reports a request that ended.
@@ -442,7 +527,7 @@ func (c *call) outcome(out change) (int, error) {
 }
 
 func (c *call) ended(out change) {
-	out.Stack, out.Action, out.RequestID = c.stack, c.verb, c.id
+	out.Stack, out.Action, out.RequestID, out.Job, out.Run = c.stack, c.verb, c.id, c.job, c.jobRun
 	c.print(out, func(w io.Writer) {
 		for _, lines := range [][]string{out.Jobs, out.Snapshots, out.Output} {
 			for _, line := range lines {
@@ -456,18 +541,22 @@ func (c *call) ended(out change) {
 		text := c.stack + ": "
 		switch out.Outcome {
 		case "success":
-			text += c.verb + " done"
+			text += c.what() + " succeeded"
 		case "up_to_date":
 			text += "already up to date"
 		case "sent":
-			text += c.verb + " sent. Look with: brine status " + c.stack
+			text += c.what() + " sent"
+			if out.Run != "" {
+				text += ", run " + out.Run
+			}
+			text += ". Look with: " + c.look()
 		case "failure":
-			text += c.verb + " failed"
+			text += c.what() + " failed"
 		default:
-			text += "whether the " + c.verb + " was done is unknown. Look with: brine status " + c.stack
+			text += "whether the " + c.what() + " was done is unknown. Look with: " + c.look()
 		}
 		if out.Reason != "" {
-			text += " (" + out.Reason + ")"
+			text += " (" + reasonWords(out.Reason) + ")"
 		}
 		fmt.Fprintln(w, safe(text))
 	})
@@ -479,6 +568,11 @@ func lifecycle(ctx context.Context, c *call) (int, error) {
 	if err != nil {
 		return 0, c.changing(err)
 	}
+	return c.told(data)
+}
+
+// told reads the answer of a request that Brine answers once it has ended.
+func (c *call) told(data []byte) (int, error) {
 	var out change
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimSpace(line)
@@ -565,6 +659,14 @@ func (r run) last() string {
 	return r.Last.State + " " + r.Last.At.Local().Format(time.DateTime)
 }
 
+// savedRuns lists the saved runs, or shows the one that is named.
+func savedRuns(ctx context.Context, c *call) (int, error) {
+	if len(c.args) == 1 {
+		return showRun(ctx, c)
+	}
+	return listRuns(ctx, c)
+}
+
 func listRuns(ctx context.Context, c *call) (int, error) {
 	var read struct {
 		Runs []readRun `json:"runs"`
@@ -585,7 +687,7 @@ func listRuns(ctx context.Context, c *call) (int, error) {
 
 func showRun(ctx context.Context, c *call) (int, error) {
 	if !runID.MatchString(c.args[0]) {
-		return 0, wrongUse("%q is not a run's ID; brine runs lists them", c.args[0])
+		return 0, wrongUse("%q is not a run's ID; brinectl runs lists them", c.args[0])
 	}
 	var read readRun
 	if err := c.get(ctx, "/api/runs/"+c.args[0], &read); err != nil {
@@ -601,7 +703,7 @@ func showRun(ctx context.Context, c *call) (int, error) {
 		if r.Last != nil {
 			rows := [][]string{{"STACK", "STATE", "REASON", "REQUEST"}}
 			for _, s := range r.Last.Steps {
-				rows = append(rows, []string{s.Stack, s.State, s.Reason, s.RequestID})
+				rows = append(rows, []string{s.Stack, s.State, reasonWords(s.Reason), s.RequestID})
 			}
 			fmt.Fprintln(w)
 			table(w, rows)
