@@ -471,8 +471,8 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 			if source.service != "" && covers(source.rel, f.rel) {
 				plan.restart[source.service] = restartReason
 				// Two binds of a service may cover one file.
-				if !slices.Contains(plan.replaced[source.service], f.rel) {
-					plan.replaced[source.service] = append(plan.replaced[source.service], f.rel)
+				if names := plan.replaced[source.service]; len(names) == 0 || names[len(names)-1] != f.rel {
+					plan.replaced[source.service] = append(names, f.rel)
 				}
 			}
 		}

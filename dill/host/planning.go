@@ -976,6 +976,17 @@ func containerName(cfg *config.DillConfig, stack string, change plan.Change) str
 	return cfg.Services[change.Service].EffectiveContainerName(stack, change.Service)
 }
 
+// restartNames is what a plan says of the files a service restarts for: up to
+// three names and how many more, short since it is stored with the plan.
+func restartNames(files []string) string {
+	const named = 3
+	text := strings.Join(files[:min(len(files), named)], ", ")
+	if more := len(files) - named; more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
+}
+
 func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed) []Change {
 	live := found.live
 	out := []Change{}
@@ -1022,7 +1033,7 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 			item.Fields = append(item.Fields, Field{Name: diff.Field, Before: diff.Before, After: diff.After,
 				Redacted: diff.Before == redactedValue || diff.After == redactedValue})
 			if diff.Field == "reason" && diff.After == restartReason {
-				item.Detail = strings.Join(found.restarted[change.Service], "\n")
+				item.Detail = restartNames(found.restarted[change.Service])
 			}
 		}
 		out = append(out, item)
