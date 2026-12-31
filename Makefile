@@ -48,7 +48,8 @@ dist: web helper
 
 ## web: install frontend dependencies and build embedded web assets
 web:
-	npm ci
+	@# Through a link, npm ci would empty the folder of another checkout.
+	[ -L node_modules ] || npm ci
 	npm run build:web
 
 ## run: build and run with defaults
