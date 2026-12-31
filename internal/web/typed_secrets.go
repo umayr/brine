@@ -129,7 +129,12 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 	// Once admitted the write is seen to its answer, whatever the browser does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), typedSecretTimeout)
 	defer cancel()
-	err = h.Deploys.TypeSecret(ctx, stack, secret, revision, h.Auth.User(r), value)
+	err = h.Deploys.TypeSecret(ctx, stack, secret, revision, h.Auth.User(r), value, func() error {
+		if !h.Auth.StillEdits(r, id) {
+			return errNotStillEditing
+		}
+		return nil
+	})
 	var refused *secretfiles.Error
 	switch {
 	case err == nil:
@@ -143,6 +148,10 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 			text += " It ends in a space."
 		}
 		h.answerTyped(w, r, id, http.StatusOK, "success", text)
+	case errors.Is(err, errNotStillEditing):
+		// Not the panel: it is not theirs to read any more.
+		audit.Failed(w)
+		http.Error(w, notStillEditing, http.StatusForbidden)
 	case errors.Is(err, secretfiles.ErrUnknown):
 		note()
 		audit.NoteOption(r.Context(), "outcome unknown")

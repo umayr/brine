@@ -24,6 +24,7 @@
 {{define "ui/stack-variables-content"}}{{$name := .Stack.Name}}{{$ref := .Ref}}
   {{if .Variables.Unavailable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Variables not readable" "Why" "Their file could not be read, so what is set is not known." "Role" "alert")}}
   {{else}}
+    {{if not .CanOwn}}<p class="stack-help stack-note" id="variables-shared-read">Shared variables: only those the stack reads.</p>{{end}}
     {{with .Variables.Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
     {{range .Variables.Rows}}
       {{if .Local}}

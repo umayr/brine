@@ -206,7 +206,7 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 		recipe = pkl.AmendingNewest(recipe)
 	}
 	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), storedHost(host), name, catalog.RecipeFile,
-		map[string]string{catalog.RecipeFile: pkl.WithStackName(recipe, name)}, answers.Variables, h.variableAuthority(r))
+		map[string]string{catalog.RecipeFile: pkl.WithStackName(recipe, name)}, answers.Variables, h.variableAuthority(r, ""))
 	if err != nil {
 		return refuseAll([]entryProblem{nameProblem("stack", name, err)})
 	}
@@ -268,7 +268,7 @@ func (h *catalogPages) writeSecret(ctx context.Context, r *http.Request, id stor
 	if err != nil {
 		return err
 	}
-	return h.Deploys.TypeSecret(ctx, stack, s.Name, snapshot.Revision, h.Auth.User(r), s.Value)
+	return h.Deploys.TypeSecret(ctx, stack, s.Name, snapshot.Revision, h.Auth.User(r), s.Value, nil)
 }
 
 // ---------------------------------------------------------------- API

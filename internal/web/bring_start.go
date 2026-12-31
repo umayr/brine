@@ -124,7 +124,7 @@ func (h *bringPages) settingsBringStart(w http.ResponseWriter, r *http.Request) 
 // nothing. problem beside a stack that was made is what is left to do by hand.
 func (h *bringPages) makeBrought(r *http.Request, on, name, recipe string, running dill.Running, start *bringStart) (made bool, problem string) {
 	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), storedHost(on), name, "compose.pkl",
-		map[string]string{"compose.pkl": recipe}, running.Result.Values, h.variableAuthority(r))
+		map[string]string{"compose.pkl": recipe}, running.Result.Values, h.variableAuthority(r, ""))
 	if err != nil {
 		return false, err.Error()
 	}

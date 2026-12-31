@@ -48,6 +48,7 @@ func (h *editorPages) stackLiveCheck(w http.ResponseWriter, r *http.Request, sta
 	answer := liveAnswer{Verdict: dill.VerdictUnchecked}
 	if err == nil {
 		defer copied.Close()
+		h.keepVisible(r.Context(), stack.ID, copied)
 		var checked dill.Checked
 		if checked, err = copied.CheckLive(r.Context(), content[0]); err == nil {
 			answer.Verdict, answer.Message = checked.Verdict, checked.Message

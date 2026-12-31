@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,7 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
@@ -507,5 +510,115 @@ func TestTheWarningNamesBrineWhereALineReachesIt(t *testing.T) {
 	// This machine's name is its own.
 	if got := warns["stack:local/"+heldMine]; !strings.HasPrefix(got, brine+"folder of ") || strings.HasSuffix(got, "of its folders.") {
 		t.Error("a stack of this machine:", got)
+	}
+}
+
+// A save refused because the file changed is not recorded as made.
+func TestARefusedSaveIsNotRecordedAsAccepted(t *testing.T) {
+	f := newHeldFixture(t)
+	p := f.held(t, "edie", stackLine(f.mine, auth.LevelEdit))
+	for who, as := range map[string]principal{"edie": p, "the owner": f.owner} {
+		form := url.Values{"pkl_content": {"// new\n"}, "active_file": {"compose.pkl"}, "base": {strings.Repeat("0", 64)}}
+		w := f.formAs(as, http.MethodPut, "/web/stacks/local/"+heldMine, strings.NewReader(form.Encode()), true)
+		if !strings.Contains(w.Body.String(), "Overwrite") {
+			t.Fatalf("%s: not refused: %d %s", who, w.Code, w.Body)
+		}
+		f.s.audit.Flush()
+		page, err := f.s.audit.Read("stack.", 0, 10)
+		testutil.OK(t, err)
+		if len(page.Entries) == 0 || page.Entries[0].Result == "accepted" {
+			t.Errorf("%s: recorded as %+v", who, page.Entries)
+		}
+	}
+}
+
+// With Edit, shared variables: only those the stack reads.
+func TestAnEditorIsShownTheSharedVariablesTheStackReads(t *testing.T) {
+	pkl, err := exec.LookPath("pkl")
+	if err != nil {
+		t.Skip("pkl is not installed")
+	}
+	f := newHeldFixture(t)
+	runner := f.s.Agent.Dill()
+	runner.InProcess = &host.ValidateOptions{PklPath: pkl}
+	runner.ResolveStack = func(string) (store.StackID, string, error) { return f.mine.ID, f.mine.Name, nil }
+	runner.Variables, err = configvars.New(f.dataDir, f.stacks)
+	testutil.OK(t, err)
+	set := func(address, name, value string) {
+		t.Helper()
+		if w := f.postAs(f.owner, address, url.Values{"action": {"save"}, "name": {name}, "value": {value}}); w.Code != http.StatusSeeOther {
+			t.Fatal(name, w.Code, w.Body)
+		}
+	}
+	set("/variables", "SHARED_READ", "value-read")
+	set("/variables", "SHARED_OTHER", "value-other")
+	set("/stacks/local/"+heldMine+"/variables", "OWN", "value-own")
+	testutil.OK(t, f.stacks.WriteFile(f.mine.ID, "compose.pkl", `x = read("env:DILL_VAR_SHARED_READ")`+"\n"))
+	p := f.held(t, "edie", stackLine(f.mine, auth.LevelEdit))
+	tab, editor := "/web/stacks/local/"+heldMine+"/variables", "/stacks/local/"+heldMine+"/edit"
+	names := regexp.MustCompile(`(?m)^\s*variables: (.*),$`)
+	suggested := func(as principal) string {
+		t.Helper()
+		w := f.get(editor, &as)
+		found := names.FindStringSubmatch(w.Body.String())
+		if found == nil {
+			t.Fatalf("no suggestions: %d %s", w.Code, w.Body)
+		}
+		return found[1]
+	}
+	// Typed text whose own problem says whether it was given a variable's
+	// value: the value is redacted, and the report quotes the line.
+	given := func(as principal, name, value string) bool {
+		text := `x = if (read("env:DILL_VAR_` + name + `") == "` + value + `") throw("was-" + "given") else throw("was-not")`
+		form := url.Values{"pkl_content": {text}, "active_file": {"compose.pkl"}}
+		body := f.formAs(as, http.MethodPost, "/web/stacks/local/"+heldMine+"/validate", strings.NewReader(form.Encode()), true).Body.String()
+		return strings.Contains(body, "was-given")
+	}
+	const note = "Shared variables: only those the stack reads."
+
+	all := f.get(tab, &f.owner).Body.String()
+	for _, want := range []string{"SHARED_READ", "value-read", "SHARED_OTHER", "value-other", "OWN", "value-own"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the owner's tab lacks %s", want)
+		}
+	}
+	if strings.Contains(all, note) || !strings.Contains(suggested(f.owner), "SHARED_OTHER") || !given(f.owner, "SHARED_OTHER", "value-other") {
+		t.Error("the owner is not shown what they were:", suggested(f.owner))
+	}
+
+	mine := f.get(tab, &p).Body.String()
+	for _, want := range []string{note, "SHARED_READ", "value-read", "OWN", "value-own"} {
+		if !strings.Contains(mine, want) {
+			t.Errorf("the tab lacks %s", want)
+		}
+	}
+	if strings.Contains(mine, "SHARED_OTHER") || strings.Contains(mine, "value-other") {
+		t.Error("the tab shows a shared variable the stack does not read")
+	}
+	if got := suggested(p); got != `["OWN","SHARED_READ"]` {
+		t.Error("suggested:", got)
+	}
+	if given(p, "SHARED_OTHER", "value-other") {
+		t.Error("a check of typed text is given a shared variable the stack does not read")
+	}
+	if !given(p, "SHARED_READ", "value-read") {
+		t.Error("a check of typed text lacks what the stack reads")
+	}
+	// Refused saves draw the whole page.
+	refused := f.postAs(p, "/stacks/local/"+heldMine+"/variables", url.Values{"action": {"save"}, "name": {"not a name"}, "value": {"x"}})
+	if refused.Code != http.StatusBadRequest || strings.Contains(refused.Body.String(), "SHARED_OTHER") {
+		t.Errorf("a refused save: %d", refused.Code)
+	}
+
+	// A file that cannot be read shows none.
+	testutil.OK(t, f.stacks.WriteFile(f.mine.ID, "other.pkl", "// other\n"))
+	found, err := filepath.Glob(filepath.Join(f.dataDir, "stacks", "*", "other.pkl"))
+	testutil.OK(t, err)
+	if len(found) != 1 {
+		t.Fatal("other.pkl:", found)
+	}
+	testutil.OK(t, os.Chmod(found[0], 0))
+	if body := f.get(tab, &p).Body.String(); strings.Contains(body, "SHARED_") || !strings.Contains(body, "OWN") {
+		t.Error("with a file unread:", body)
 	}
 }

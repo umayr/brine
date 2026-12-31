@@ -65,6 +65,17 @@ async function shots(page, name, ready) {
   }
 }
 
+// asSeen takes a page that a reload would lose, in both themes at both widths.
+async function asSeen(page, name) {
+  for (const theme of ['light', 'dark']) {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(value => window.setBrineTheme(value), theme);
+      await page.screenshot({ path: `.shots/edit-${name}-${theme}-${width}.png` });
+    }
+  }
+}
+
 test('A person given Edit saves a file, and History names them', async ({ browser }) => {
   test.setTimeout(120_000);
   const owner = await asOwner(browser);
@@ -92,6 +103,8 @@ test('A person given Edit saves a file, and History names them', async ({ browse
   await eli.goto(people + stack);
   await expect(eli.locator('#panel-Variables')).toBeAttached();
   await shots(eli, 'stack', () => expect(eli.locator('#panel-Variables')).toBeAttached());
+  await eli.goto(`${people}${stack}?tab=variables`);
+  await shots(eli, 'variables', () => expect(eli.locator('#variables-shared-read')).toBeVisible());
   await eli.goto(`${people}${stack}/edit`);
   await eli.locator('.cm-content').focus();
   await eli.keyboard.press('ControlOrMeta+End');
@@ -136,4 +149,45 @@ test('A person given Edit saves a file, and History names them', async ({ browse
   await expect(added.locator('[name="name"]')).toHaveValue('GREETING');
   await expect(added.locator('[name="value"]')).toHaveValue('kept too');
   await again.screenshot({ path: '.shots/edit-refused-variables.png', fullPage: true });
+});
+
+// A session lost while something is typed: the page stays, says so on whichever
+// tab is open, and nothing goes on waiting. For an owner as for anyone.
+test('A lost session is said on every tab, and Plan stops planning', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const owner = await asOwner(browser);
+  await give(owner, 'edit');
+  await saveAccess(owner);
+  for (const signIn of [asOwner, asEli]) {
+    const page = await signIn(browser);
+    await page.goto(`${people}${stack}?tab=variables`);
+    const value = page.locator('#variables .variables-add [name="value"]');
+    await value.fill('typed and not saved');
+    await page.locator('#tab-Overview').click();
+    await page.context().clearCookies();
+    await page.locator('#host-plan-button').click();
+    const notice = page.locator('[data-signed-out]');
+    await expect(notice).toBeVisible();
+    await expect(page.locator('[data-host-plan-failed]')).toContainText('Nothing was sent.');
+    await expect(page.locator('#plan-result .stack-loading')).toHaveCount(0);
+    await expect(value).toHaveValue('typed and not saved');
+    if (signIn === asEli) await asSeen(page, 'signed-out');
+    await page.context().close();
+  }
+});
+
+// The page can hold an alert of its own before the tab's refusal.
+test('A refused variable says what the Variables tab answered', async ({ browser }) => {
+  const page = await asOwner(browser);
+  await page.goto(`${people}${stack}?tab=variables`);
+  await page.route('**/variables', route => route.request().method() !== 'POST' ? route.continue() : route.fulfill({
+    status: 400,
+    contentType: 'text/html',
+    body: '<div class="ui-alert ui-alert-wrong">Another alert</div><div id="stack-variables-content"><div class="ui-alert ui-alert-wrong">Why it was refused</div></div>',
+  }));
+  const added = page.locator('#variables .variables-add');
+  await added.locator('[name="name"]').fill('GREETING');
+  await added.locator('[name="value"]').fill('x');
+  await added.locator('[name="value"]').press('Enter');
+  await expect(page.locator('[data-not-saved]')).toHaveText('Why it was refused');
 });

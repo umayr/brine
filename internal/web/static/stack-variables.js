@@ -36,13 +36,30 @@
     note.replaceChildren(box);
   }
   const signedOut = 'Not saved: you were signed out. Copy what you typed before you reload.';
+  // One notice for the whole page, fixed where every tab shows it.
+  function stayed() {
+    const toasts = document.getElementById('toasts');
+    if (toasts.querySelector('[data-signed-out]')) return;
+    const { box, text } = BrineUI.alert(document, 'wrong', 'alert');
+    box.setAttribute('data-signed-out', '');
+    text.textContent = signedOut;
+    toasts.append(box);
+  }
   // The form whose save is on its way, which the message goes below.
   let saving;
   document.addEventListener('brine:signed-out', event => {
     const fields = document.querySelectorAll('#panel-Variables input:not([type="hidden"], [type="checkbox"]), #panel-Variables textarea');
     if (![...fields].some(field => field.value !== field.defaultValue)) return;
     event.preventDefault();
-    say(saving, signedOut);
+    stayed();
+  });
+  // A request that the page stayed for gets no other answer. It is told to
+  // whatever waits for it, as a failure is, so that nothing goes on waiting.
+  document.addEventListener('htmx:beforeOnLoad', event => {
+    const { elt, xhr, target } = event.detail;
+    if (!event.defaultPrevented || xhr.status !== 401 || !document.getElementById('panel-Variables')) return;
+    window.htmx.trigger(elt, 'htmx:responseError', { ...event.detail });
+    for (const loading of target?.querySelectorAll('.stack-loading, p.ui-none[role="status"]') ?? []) loading.textContent = 'Not read: you were signed out.';
   });
   // A variable is saved in place, so that a refusal leaves what was typed. A save
   // that worked reads the page again, as the redirect of a plain form would.
@@ -60,11 +77,13 @@
         location.reload();
         return;
       }
-      if (response.status === 401) say(form, signedOut);
+      if (response.status === 401) stayed();
       else {
         const answer = await response.text();
         const page = new DOMParser().parseFromString(answer, 'text/html');
-        const said = response.headers.get('Content-Type')?.startsWith('text/plain') ? answer : page.querySelector('#stack-variables-content .ui-alert-wrong, .ui-alert-wrong')?.textContent;
+        // The tab's own refusal, before any other alert of the page.
+        const alert = page.querySelector('#stack-variables-content .ui-alert-wrong') ?? page.querySelector('.ui-alert-wrong');
+        const said = response.headers.get('Content-Type')?.startsWith('text/plain') ? answer : alert?.textContent;
         say(form, said?.trim() || 'Not saved. Brine gave no reason.');
       }
     } catch {
@@ -80,7 +99,8 @@
       const form = event.detail.elt;
       if (!form.matches('[data-typed-secret]')) return;
       const field = form.elements.namedItem('value');
-      if (field && !(type === 'htmx:responseError' && event.detail.xhr.status === 403)) field.value = '';
+      const refused = type === 'htmx:responseError' && [401, 403].includes(event.detail.xhr.status);
+      if (field && !refused) field.value = '';
       let result = form.querySelector('[data-typed-result]');
       if (!result) {
         result = document.createElement('div');
@@ -91,7 +111,7 @@
       const xhr = event.detail.xhr;
       const said = type === 'htmx:responseError' && xhr.status < 500;
       const { box, text } = BrineUI.alert(document, said ? 'wrong' : 'unknown', '');
-      text.textContent = said ? xhr.responseText : 'Not known whether it was saved. Reload before relying on it.';
+      text.textContent = said && xhr.status === 401 ? signedOut : said ? xhr.responseText : 'Not known whether it was saved. Reload before relying on it.';
       result.replaceChildren(box);
       result.hidden = false;
     });

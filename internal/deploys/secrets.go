@@ -74,12 +74,12 @@ func (s *Service) SecretStatus(ctx context.Context, stack *store.Stack, declared
 
 // TypeSecret writes a value by typed to the stack's host, if the stack's secrets
 // are still at revision.
-func (s *Service) TypeSecret(ctx context.Context, stack *store.Stack, secret string, revision int64, by string, value []byte) error {
+func (s *Service) TypeSecret(ctx context.Context, stack *store.Stack, secret string, revision int64, by string, value []byte, allowed func() error) error {
 	in, err := s.evaluated(ctx, stack)
 	if err != nil {
 		return err
 	}
-	return s.Requests.TypeSecret(ctx, in, secret, revision, by, value)
+	return s.Requests.TypeSecret(ctx, in, secret, revision, by, value, allowed)
 }
 
 // RewriteSecrets writes the managed secret files of a stack on this machine

@@ -111,7 +111,7 @@ func TestStackPageSaysWhichSecretsAreNeeded(t *testing.T) {
 
 	// A Plan refuses a value typed for another host, though a file is there.
 	required := []secretfiles.Requirement{{Name: "db-password", Mode: "0400"}}
-	if err := m.Type(context.Background(), "web", "web", "elsewhere", "db-password", 1, "admin", required, presentWriter{}, []byte("synthetic")); err != nil {
+	if err := m.Type(context.Background(), "web", "web", "elsewhere", "db-password", 1, "admin", required, presentWriter{}, []byte("synthetic"), nil); err != nil {
 		t.Fatal(err)
 	}
 	r.host.Secrets = fileStates(map[string]string{"api-token": "present", "db-password": "present"})

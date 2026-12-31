@@ -86,6 +86,8 @@ func (h *Handler) changing(w http.ResponseWriter, r *http.Request, id store.Stac
 // does.
 const notStillEditing = "Not saved: your access to this stack changed."
 
+var errNotStillEditing = errors.New(notStillEditing)
+
 // stillEdits answers a request that only an Edit line admitted and that may not
 // change the stack any more. Nothing was changed.
 func (h *Handler) stillEdits(w http.ResponseWriter, r *http.Request, id store.StackID) bool {
@@ -111,6 +113,10 @@ func (h *Handler) saving(w http.ResponseWriter, r *http.Request, id store.StackI
 		return nil, false
 	}
 	saved := h.Versions.Saving(r.Context(), id, auth.By(r.Context()), howOf(r))
+	// Saving waited for the history, so it is asked again.
+	if !h.stillEdits(w, r, id) {
+		return nil, false
+	}
 	return func() { changed(); saved() }, true
 }
 
@@ -317,9 +323,10 @@ func (h *Handler) credentialForm(w http.ResponseWriter, r *http.Request, signIn 
 	return release, true
 }
 
-// variableAuthority holds a browser session open while variables are saved, so
-// that signing out stops the write. It is nil for other requests.
-func (h *Handler) variableAuthority(r *http.Request) func(context.Context) (context.Context, func(), error) {
+// variableAuthority holds a browser session open while the variables of stack id,
+// or the shared ones, are saved, so that signing out stops the write. It is asked
+// after the wait for the variables. It is nil for other requests.
+func (h *Handler) variableAuthority(r *http.Request, id store.StackID) func(context.Context) (context.Context, func(), error) {
 	if !auth.CookieAuthenticated(r) {
 		return nil
 	}
@@ -327,6 +334,10 @@ func (h *Handler) variableAuthority(r *http.Request) func(context.Context) (cont
 		ctx, release, ok := h.Auth.SubmissionLease(r)
 		if !ok {
 			return nil, nil, errVariableSession
+		}
+		if !h.Auth.StillEdits(r, id) {
+			release()
+			return nil, nil, errNotStillEditing
 		}
 		return ctx, release, nil
 	}

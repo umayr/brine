@@ -212,7 +212,7 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		Snippets:           byCategory,
 		SnippetCompletions: completions,
 		EngineAlignment:    h.stacks.engineAlignmentFor(stack, fileContents),
-		VariableNames:      h.variableNames(id),
+		VariableNames:      h.variableNames(r.Context(), id),
 		TemplateSettings:   h.templateSettings(r.Context(), id, activeFile),
 	})
 }
@@ -252,14 +252,17 @@ func (h *editorPages) templateSettings(ctx context.Context, stack store.StackID,
 
 // variableNames are a stack's variable names, as a recipe asks dill:helpers for
 // them, or none when they cannot be read. Values stay on the Variables tab.
-func (h *editorPages) variableNames(stack store.StackID) []string {
+func (h *editorPages) variableNames(ctx context.Context, stack store.StackID) []string {
 	variables, err := h.Agent.Dill().Variables.Effective(stack)
 	if err != nil {
 		return nil
 	}
-	names := slices.Sorted(maps.Keys(variables))
-	for i, name := range names {
-		names[i] = strings.TrimPrefix(name, configvars.Prefix)
+	visible := h.visibleVariable(ctx, stack)
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(variables)) {
+		if name = strings.TrimPrefix(name, configvars.Prefix); visible(name) {
+			names = append(names, name)
+		}
 	}
 	return names
 }
@@ -324,6 +327,7 @@ func (h *editorPages) refuseStaleSave(w http.ResponseWriter, r *http.Request, id
 	if now == r.PostForm.Get("base") || (!gone && current == content) {
 		return false
 	}
+	audit.Failed(w)
 	h.render(w, "file-conflict", struct{ Hash, ReloadURL string }{
 		now, stackHref(addressed(r)) + "/edit?file=" + url.QueryEscape(filename),
 	})
@@ -445,6 +449,9 @@ func (h *editorPages) renderValid(ctx context.Context, w http.ResponseWriter, st
 	said := "No problems"
 	files, folder, _ := h.Deploys.RepositoryModules(ctx, stack, h.editorReadFile)
 	set, setErr := h.Agent.Dill().Variables.Effective(stack)
+	// A name that a person is not shown counts as not set, and tells nothing.
+	visible := h.visibleVariable(ctx, stack)
+	maps.DeleteFunc(set, func(name, _ string) bool { return !visible(strings.TrimPrefix(name, pkl.VariablePrefix)) })
 	if files != nil && setErr == nil {
 		if edited != "" {
 			files[path.Join(folder, edited)] = content
@@ -509,7 +516,19 @@ func (h *editorPages) validateCopy(ctx context.Context, stack *store.Stack, file
 		return err
 	}
 	defer copied.Close()
+	// Typed text could read any variable and say its value.
+	if text != nil {
+		h.keepVisible(ctx, stack.ID, copied)
+	}
 	return copied.Validate(ctx, text)
+}
+
+// keepVisible leaves a check of typed text only the variables its person is shown.
+func (h *Handler) keepVisible(ctx context.Context, id store.StackID, copied *dill.Copy) {
+	if !mayOfContext(ctx).CanOwn() {
+		visible := h.visibleVariable(ctx, id)
+		copied.KeepVariables(func(name string) bool { return visible(strings.TrimPrefix(name, pkl.VariablePrefix)) })
+	}
 }
 
 // foundProblem is one thing Dill said is wrong. File is empty for the file in

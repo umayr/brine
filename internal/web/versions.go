@@ -387,6 +387,10 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		failed("The files as they are now could not be kept as a version, so nothing was restored.", err)
 		return
 	}
+	// Keeping them waited for the history, so it is asked again.
+	if !h.stillEdits(w, r, id) {
+		return
+	}
 	// Of files of which some are missing there is no digest: whoever deploys
 	// next is shown the plan.
 	before := ""

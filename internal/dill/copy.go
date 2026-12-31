@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -104,6 +105,13 @@ func (r *Runner) copy(ctx context.Context, pklPath string) (*Copy, error) {
 		return nil, errors.New("the stack's files could not be copied for checking")
 	}
 	return c, nil
+}
+
+// KeepVariables leaves the check only the variables that keep names, as the
+// recipe reads them from the environment.
+func (c *Copy) KeepVariables(keep func(name string) bool) {
+	c.variables = maps.Clone(c.variables)
+	maps.DeleteFunc(c.variables, func(name, _ string) bool { return !keep(name) })
 }
 
 // Replace makes text what the copy holds for the file beside the recipe, or
