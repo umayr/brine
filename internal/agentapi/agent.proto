@@ -1540,7 +1540,8 @@ message DeployResult {
   // stays unknown.
   bool acknowledged = 9;
   // checks and detail are those of the error Apply returned with this record,
-  // for a declined request. A later Status has neither: Dill does not keep them.
+  // for a request that was declined or failed in its checks, before it attempted
+  // any resource. A later Status has neither: Dill does not keep them.
   repeated PlanCheck checks = 10;
   string detail = 11;
   // steps are what the request did, in the order it ended, and then what it is

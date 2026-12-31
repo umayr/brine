@@ -9281,7 +9281,8 @@ type DeployResult struct {
 	// stays unknown.
 	Acknowledged bool `protobuf:"varint,9,opt,name=acknowledged,proto3" json:"acknowledged,omitempty"`
 	// checks and detail are those of the error Apply returned with this record,
-	// for a declined request. A later Status has neither: Dill does not keep them.
+	// for a request that was declined or failed in its checks, before it attempted
+	// any resource. A later Status has neither: Dill does not keep them.
 	Checks []*PlanCheck `protobuf:"bytes,10,rep,name=checks,proto3" json:"checks,omitempty"`
 	Detail string       `protobuf:"bytes,11,opt,name=detail,proto3" json:"detail,omitempty"`
 	// steps are what the request did, in the order it ended, and then what it is

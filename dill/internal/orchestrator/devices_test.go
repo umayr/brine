@@ -96,8 +96,10 @@ func TestDockerDevicesReadBackAsConfigured(t *testing.T) {
 // anything of the image, and leaves nothing.
 func TestProbeTriesDevices(t *testing.T) {
 	const absent = `exec: "/dill-no-such-program": stat /dill-no-such-program: no such file or directory`
+	const rlimit = "runc create failed: unable to start container process: error during container init: error setting rlimits for ready process: error setting rlimit type 8: operation not permitted"
 	gpus := &config.GPUs{Count: config.AllGPUs}
 	device := []config.Device{{HostPath: "/dev/absent"}}
+	limits := map[string]config.Ulimit{"memlock": {Soft: -1, Hard: -1}}
 	for name, tc := range map[string]struct {
 		adapter, answer string
 		svc             config.Service
@@ -111,8 +113,12 @@ func TestProbeTriesDevices(t *testing.T) {
 		"docker, a GPU": {"docker", absent, config.Service{GPUs: gpus}, 1, ""},
 		"docker, no GPU": {"docker", `could not select device driver "" with capabilities: [[gpu]]`, config.Service{GPUs: gpus}, 1,
 			`cannot give it the GPUs it asks for: could not select device driver "" with capabilities: [[gpu]]. The host needs`},
-		"podman, a device": {adapter: "podman", svc: config.Service{Devices: device}},
-		"podman, a GPU":    {"podman", absent, config.Service{GPUs: gpus}, 1, ""},
+		"docker, a ulimit":          {"docker", absent, config.Service{Ulimits: limits}, 1, ""},
+		"docker, a ulimit too high": {"docker", rlimit, config.Service{Ulimits: limits, GPUs: gpus}, 1, "rejected ulimits (the host does not let it raise them so far)"},
+		"podman, a ulimit":          {"podman", absent, config.Service{Ulimits: limits}, 1, ""},
+		"podman, a ulimit too high": {"podman", rlimit, config.Service{Ulimits: limits}, 1, "rejected ulimits (the host does not let it raise them so far)"},
+		"podman, a device":          {adapter: "podman", svc: config.Service{Devices: device}},
+		"podman, a GPU":             {"podman", absent, config.Service{GPUs: gpus}, 1, ""},
 		"podman, no GPU": {"podman", "setting up CDI devices: unresolvable CDI devices nvidia.com/gpu=all", config.Service{GPUs: gpus}, 1,
 			"cannot give it the GPUs it asks for: setting up CDI devices: unresolvable CDI devices nvidia.com/gpu=all. The host needs"},
 	} {

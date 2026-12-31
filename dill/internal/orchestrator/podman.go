@@ -309,7 +309,7 @@ func (p *PodmanEngine) try(ctx context.Context, c *creation, s *specgen.SpecGene
 	if err := finishProbe(ctx, c.name, c.svc, c.volumes, c.probe, err, p.removeProbe); err != nil {
 		return err
 	}
-	return p.tryDevices(ctx, c.name, c.image, c.svc, c.stack)
+	return p.tryStart(ctx, c.name, c.image, c.svc, c.stack)
 }
 
 // mount adds everything the container mounts.

@@ -83,6 +83,9 @@ func (e *ProbeError) Error() string {
 			break
 		}
 	}
+	if e.Field == "ulimits" && strings.Contains(msg, "not permitted") {
+		reason = " (the host does not let it raise them so far)"
+	}
 	kind := "service"
 	if e.Job {
 		kind = "job"
@@ -156,8 +159,8 @@ func finishProbe(ctx context.Context, name string, svc *config.Service, volumes 
 
 // ProbeService creates, without starting, a throwaway container with svc's
 // mounts, devices, image and options and no network, reads the storage markers
-// its mounts expect, then removes it. Devices and GPUs an engine looks for only
-// at a start are tried with a second one, in which nothing runs.
+// its mounts expect, then removes it. Devices, GPUs and ulimits, which an engine
+// refuses only at a start, are tried with a second one, in which nothing runs.
 func (d *DockerEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string, o StartOptions) error {
 	_, err := d.create(ctx, &creation{name: name, stack: stack, svc: svc, options: o, probe: probeName()})
 	return err

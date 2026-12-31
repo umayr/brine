@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http/httptest"
@@ -528,6 +529,35 @@ func TestHostFiguresThatAreNotTheHostsStayUnset(t *testing.T) {
 	if err != nil || sample.CpuUsedRatio != nil || sample.MemoryTotalBytes != nil || sample.MemoryAvailableBytes != nil || sample.LoadPerCore != nil || sample.EngineDisk == nil {
 		t.Fatal(sample, err)
 	}
+
+	// The cgroup of everything in the LXC has them, for an agent that sees it.
+	cgroups := t.TempDir()
+	write := func(path, text string) {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(cgroups, "memory.current"), "1000\n")
+	write(filepath.Join(cgroups, "memory.stat"), "anon 300\nactive_file 400\ninactive_file 200\nslab_reclaimable 100\n")
+	write(filepath.Join(cgroups, "cpu.stat"), "usage_usec 7000\nuser_usec 1\n")
+	for own, want := range map[string]bool{"0::/system.slice/docker-1.scope\n": true, "0::/\n": false, "0::/../1\n": false, "4:memory:/docker/1\n0::/\n": false, "": false} {
+		write(filepath.Join(proc, "self", "cgroup"), own)
+		got := hostSample{at: started.Add(time.Second)}
+		got.readCgroup(proc, cgroups, 5000, 2)
+		if got.hasCPU != want || want && (*got.memoryTotal != 5000 || *got.memFree != 4700 || got.cpuBusy != 7000 || got.cpuTotal != 2_000_000) || !want && got.memoryTotal != nil || got.loadPerCore != nil {
+			t.Errorf("%q: %+v", own, got)
+		}
+	}
+	write(filepath.Join(proc, "self", "cgroup"), "0::/system.slice/docker-1.scope\n")
+	if err := os.Remove(filepath.Join(cgroups, "memory.current")); err != nil {
+		t.Fatal(err)
+	}
+	var machine hostSample
+	if machine.readCgroup(proc, cgroups, 5000, 2); machine.hasCPU || machine.memoryTotal != nil {
+		t.Errorf("the root of a real machine: %+v", machine)
+	}
+
 	for _, c := range []struct {
 		proc   uint64
 		engine int64
