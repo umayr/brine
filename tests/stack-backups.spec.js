@@ -244,3 +244,13 @@ test('a backup is followed while the tab is shown', async ({ page }) => {
   await expect(panel.locator('[data-backup-job-state], #backup-chosen')).toHaveCount(1);
   expect(reads).toBe(3);
 });
+
+test('switches of their own forms stand as close as the rows of one form', async ({ page }) => {
+  const pitch = async (path, rows) => {
+    await page.goto(root + path);
+    const tops = await page.locator(rows).evaluateAll(all => all.map(box => box.getBoundingClientRect().top));
+    return Math.round(tops[1] - tops[0]);
+  };
+  const agents = await pitch('/settings/agents', 'input.ui-switch[name="tool"]');
+  expect(await pitch('/settings/alerts', '#needs-attention input.ui-switch')).toBe(agents);
+});
