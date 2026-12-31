@@ -181,7 +181,13 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		}
 		fileContents[entrypoint] = entrypointContent
 	}
-	byCategory, _ := h.Recipes.ListByCategory()
+	// Building blocks are the owner's library, not the stack's.
+	var byCategory map[string][]*store.Recipe
+	var completions []map[string]string
+	if mayOf(r).CanOwn() {
+		byCategory, _ = h.Recipes.ListByCategory()
+		completions = h.snippetCompletions()
+	}
 
 	h.render(w, "stacks/editor.html", &stackEditorData{
 		Ref:                addressed(r),
@@ -204,7 +210,7 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		OpenedHash:         opened,
 		Files:              files,
 		Snippets:           byCategory,
-		SnippetCompletions: h.snippetCompletions(),
+		SnippetCompletions: completions,
 		EngineAlignment:    h.stacks.engineAlignmentFor(stack, fileContents),
 		VariableNames:      h.variableNames(id),
 		TemplateSettings:   h.templateSettings(r.Context(), id, activeFile),

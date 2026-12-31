@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -25,7 +27,11 @@ func personHref(handle string) string { return personPath + "?handle=" + url.Que
 var levelWords = []struct {
 	Level       auth.Level
 	Value, Name string
-}{{auth.LevelView, "view", "View"}, {auth.LevelDeploy, "deploy", "Deploy"}}
+}{{auth.LevelView, "view", "View"}, {auth.LevelDeploy, "deploy", "Deploy"}, {auth.LevelEdit, "edit", "Edit"}}
+
+// editWarns is what the page says beside a line that gives Edit, of a group or
+// of all stacks. A line for one stack names its host.
+const editWarns = "Edit reaches the whole host. A recipe can mount any of its folders."
 
 func accessLevel(level auth.Level) string {
 	for _, l := range levelWords {
@@ -59,6 +65,8 @@ func personLines(p auth.Person) []auth.Line {
 // accessTarget is one thing a line can be for: every stack, a group or a stack.
 type accessTarget struct {
 	Value, Name, Host string
+	// Warns is what a line with Edit for it is said to reach.
+	Warns string
 	// Reaches are the stacks it covers now, as they are called on the page.
 	Reaches []string
 	covers  []store.StackID
@@ -87,14 +95,15 @@ func (h *accountPages) accessTargets(ctx context.Context) (accessTargets, error)
 		if link.Host != "" {
 			called[st.ID] += " · " + link.Host
 		}
-		out.Stacks = append(out.Stacks, accessTarget{Value: "stack:" + link.At, Name: link.Name, Host: link.Host, Reaches: []string{called[st.ID]}, covers: []store.StackID{st.ID}})
+		warns := "Edit reaches the whole host. A recipe can mount any folder of " + h.hostName(cmp.Or(st.Host, hostdeploy.LocalHost)) + "."
+		out.Stacks = append(out.Stacks, accessTarget{Value: "stack:" + link.At, Name: link.Name, Host: link.Host, Warns: warns, Reaches: []string{called[st.ID]}, covers: []store.StackID{st.ID}})
 	}
 	byName := func(a, b accessTarget) int { return strings.Compare(a.Name+"/"+a.Host, b.Name+"/"+b.Host) }
 	slices.SortFunc(out.Stacks, byName)
 	saved, err := h.Groups.List()
 	out.GroupsUnread = err != nil
 	for _, g := range saved {
-		one := accessTarget{Value: "group:" + g.ID, Name: g.Name}
+		one := accessTarget{Value: "group:" + g.ID, Name: g.Name, Warns: editWarns}
 		for _, m := range g.Stacks {
 			if name, ok := called[m.Stack]; ok && !m.Unreadable {
 				one.Reaches, one.covers = append(one.Reaches, name), append(one.covers, m.Stack)
@@ -105,6 +114,19 @@ func (h *accountPages) accessTargets(ctx context.Context) (accessTargets, error)
 	}
 	slices.SortFunc(out.Groups, byName)
 	return out, nil
+}
+
+// EditWarns is editWarns, for the line of all stacks.
+func (accessTargets) EditWarns() string { return editWarns }
+
+// Warns is what a line with Edit for the chosen value is said to reach.
+func (t accessTargets) Warns(value string) string {
+	for _, one := range slices.Concat(t.Groups, t.Stacks) {
+		if one.Value == value {
+			return one.Warns
+		}
+	}
+	return editWarns
 }
 
 // value is how the page's form says what a line is for, or "" for a stack or a

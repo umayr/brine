@@ -61,6 +61,9 @@ func htmlEscape(s string) string {
 // made when that fails, and what it returns once the change is made, so that a
 // plan which read what was there before does not count it as deployed.
 func (h *Handler) changing(w http.ResponseWriter, r *http.Request, id store.StackID) (made func(), ok bool) {
+	if !h.stillEdits(w, r, id) {
+		return nil, false
+	}
 	by := auth.By(r.Context())
 	record := func() error {
 		if id == "" {
@@ -77,6 +80,27 @@ func (h *Handler) changing(w http.ResponseWriter, r *http.Request, id store.Stac
 			log.Print("Who changed a stack could not be saved again after the change")
 		}
 	}, true
+}
+
+// notStillEditing is what a save says that an Edit line admitted and no longer
+// does.
+const notStillEditing = "Not saved: your access to this stack changed."
+
+// stillEdits answers a request that only an Edit line admitted and that may not
+// change the stack any more. Nothing was changed.
+func (h *Handler) stillEdits(w http.ResponseWriter, r *http.Request, id store.StackID) bool {
+	if h.Auth.StillEdits(r, id) {
+		return true
+	}
+	audit.Failed(w)
+	// The editor shows a notice in place; a form of secrets keeps what was typed
+	// only when the answer is a refusal, as does a form without htmx.
+	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") != "stack-secrets-body" {
+		h.renderAlert(w, "error", notStillEditing)
+	} else {
+		http.Error(w, notStillEditing, http.StatusForbidden)
+	}
+	return false
 }
 
 // saving is changing for a save of a workspace stack's files, of which it keeps

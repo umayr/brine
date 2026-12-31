@@ -78,6 +78,15 @@ func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 		h.answerTyped(w, r, id, http.StatusBadRequest, "error", "A value is 1 to 65536 bytes. Nothing was written.")
 		return
 	}
+	// A value typed over a binding takes away what the owner gave the stack. At
+	// this revision there is none, or the write is refused.
+	if action == "save" && !mayOf(r).CanOwn() {
+		bound, err := h.Secrets.Store.Load(id)
+		if b, ok := bound.Bindings[secret]; err != nil || bound.Revision != revision || ok && !b.Typed() {
+			h.answerTyped(w, r, id, http.StatusConflict, "error", "That secret is bound to a provider, or changed elsewhere. Nothing was written.")
+			return
+		}
+	}
 	session, release, ok := h.Auth.SubmissionLease(r)
 	if !ok {
 		http.Error(w, "Session unavailable", http.StatusForbidden)

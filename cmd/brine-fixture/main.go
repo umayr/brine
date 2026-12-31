@@ -25,6 +25,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/configvars"
@@ -35,6 +36,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/history"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/registrylogin"
@@ -70,7 +72,7 @@ func main() {
 	noStacks := flag.Bool("no-stacks", false, "start with no stacks, as a new Brine does")
 	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
 	syntheticFactors := flag.Bool("synthetic-factors", false, "the login can be given second factors, kept in the fixture's own temporary data; requires --auth")
-	syntheticPeople := flag.Bool("synthetic-people", false, "people who signed in through a provider, whose access can be changed in the fixture's own temporary data; requires --auth; the provider is never contacted")
+	syntheticPeople := flag.Bool("synthetic-people", false, "people who signed in through a provider, whose access can be changed in the fixture's own temporary data; requires --auth; a provider of the fixture signs them in")
 	flag.Parse()
 	if *syntheticAgents || *syntheticFactors || *syntheticPeople {
 		*withAuth = true
@@ -261,6 +263,10 @@ func main() {
 		}
 	}
 	if *syntheticPeople {
+		// A stack of plain files, which a person with Edit saves.
+		if _, err := st.Create("wiki", "amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = \"wiki\"\n"); err != nil {
+			log.Fatal(err)
+		}
 		if err := seedPeople(authn, dir, "http://127.0.0.1:"+*port); err != nil {
 			log.Fatal(err)
 		}
@@ -322,7 +328,10 @@ func main() {
 				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + pantryStack + "/waiting", "/api/stacks/local/" + gardenStack + "/waiting"}, r.URL.Path))
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			peopleOnly := *syntheticPeople && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/settings/people/")
+			// Who may reach what, and a stack's files that a person with Edit saves.
+			peopleOnly := *syntheticPeople && (r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/settings/people/") ||
+				r.Method == http.MethodPut && r.URL.Path == "/web/stacks/local/wiki" ||
+				r.Method == http.MethodPost && r.URL.Path == "/stacks/local/wiki/variables")
 			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
@@ -336,6 +345,10 @@ func main() {
 	r.Post("/logout", authn.HandleLogout)
 	r.Get("/login/factor", authn.HandleSignInFactor)
 	r.Post("/login/factor", authn.HandleSignInFactor)
+	if authn.OIDCEnabled() {
+		r.Get("/login/oidc", authn.HandleSSOStart)
+		r.Get(audit.SignInPath, authn.HandleSSOCallback)
+	}
 	r.Get("/settings/second-factor", authn.HandleFactors)
 	r.Post("/settings/second-factor", authn.HandleFactors)
 	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
@@ -464,6 +477,24 @@ func main() {
 	}
 	handler.Mount(r)
 	authn.SetPages(handler.Pages)
+	// What a person below owner reaches is told by the route and the stack.
+	if *syntheticPeople {
+		authn.SetRoutes(r)
+		authn.SetStacks(func(hostName, name string) (store.StackID, time.Time, error) {
+			stack, err := hosts.FindStack(st, handler, hostName, name)
+			if err != nil {
+				return "", time.Time{}, err
+			}
+			return stack.ID, stack.CreatedAt, nil
+		})
+		authn.SetStackFiles(func(id store.StackID) (time.Time, bool, error) {
+			stack, err := st.Get(id)
+			if err != nil {
+				return time.Time{}, false, err
+			}
+			return stack.CreatedAt, stack.Git != nil, nil
+		})
+	}
 	// The API's deploys are out of reach: the guard above refuses them.
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	answers, err := api.New(api.Deps{

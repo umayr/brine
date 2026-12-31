@@ -290,6 +290,13 @@ func (s *Server) route() error {
 		return stack.ID, stack.CreatedAt, nil
 	})
 
+	authn.SetStackFiles(func(id store.StackID) (time.Time, bool, error) {
+		stack, err := s.Stacks.Get(id)
+		if err != nil {
+			return time.Time{}, false, err
+		}
+		return stack.CreatedAt, stack.Git != nil, nil
+	})
 	authn.SetGroups(s.accessGroups)
 
 	// Login is public; logout requires authentication and CSRF for sessions.
