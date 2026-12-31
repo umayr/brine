@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -122,7 +123,11 @@ func (h *versionPages) versionsOf(r *http.Request, stack *store.Stack, running *
 	now, _, err := h.Versions.Now(stack)
 	switch {
 	case err != nil:
-		out.Notes = append(out.Notes, "The files as they are now cannot be kept as a version: "+err.Error()+".")
+		note := "The files as they are now cannot be kept as a version: " + err.Error() + "."
+		if _, _, missing, err := h.Versions.Left(stack); err == nil && len(missing) > 0 {
+			note += " Restore puts it right."
+		}
+		out.Notes = append(out.Notes, note)
 	case len(versions) == 0 || versions[0].Digest != now.Digest:
 		out.Notes = append(out.Notes, "The files as they are now are not a version yet. The next save, plan or restore keeps them.")
 	}
@@ -240,7 +245,9 @@ type restoreData struct {
 	// that was asked for.
 	Refused, Note string
 	// Outside is set when the files now are not a version yet.
-	Outside  bool
+	Outside bool
+	// Missing names the recorded files that are not there now.
+	Missing  []string
 	Files    []sourceDiff
 	From, To string // the entrypoints
 	// Seen is of everything the page shows. A restore from it is refused once any of
@@ -262,18 +269,21 @@ func (h *versionPages) restoreOf(ctx context.Context, stack *store.Stack, number
 	if err != nil {
 		return d, err
 	}
-	now, before, err := h.Versions.Now(stack)
+	// Missing recorded files do not stand in the way: restoring is what puts
+	// that right.
+	now, before, missing, err := h.Versions.Left(stack)
 	if err != nil {
 		d.Refused = "The files as they are now cannot be kept, so nothing is restored over them: " + err.Error() + "."
 		return d, nil
 	}
-	if now.Digest == v.Digest {
+	d.Missing = missing
+	if now.Digest == v.Digest && len(missing) == 0 {
 		d.Refused = "The files are already as they were in this version."
 		return d, nil
 	}
 	d.Outside = len(newest) == 0 || newest[0].Digest != now.Digest
 	d.Files, d.From, d.To = versionDiffs(before, files), now.Entrypoint, v.Entrypoint
-	d.Seen = store.ContentHash([]byte(now.Digest + " " + v.Digest))
+	d.Seen = store.ContentHash(fmt.Appendf(nil, "%s %s %q", now.Digest, v.Digest, missing))
 	return d, nil
 }
 
@@ -365,11 +375,20 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 		log.Printf("restore version %d of %s: %v", number, name, err)
 		h.showRestore(w, r, stack, http.StatusInternalServerError, note)
 	}
-	if _, err := h.Versions.KeepNow(ctx, stack, history.Version{How: history.Outside}); err != nil {
+	now, left, missing, err := h.Versions.Left(stack)
+	if err == nil {
+		_, err = h.Versions.Keep(ctx, stack, history.Version{How: history.Outside, Entrypoint: now.Entrypoint}, left)
+	}
+	if err != nil {
 		failed("The files as they are now could not be kept as a version, so nothing was restored.", err)
 		return
 	}
-	before, err := h.Stacks.SourceDigest(id)
+	// Of files of which some are missing there is no digest: whoever deploys
+	// next is shown the plan.
+	before := ""
+	if len(missing) == 0 {
+		before, err = h.Stacks.SourceDigest(id)
+	}
 	if err == nil {
 		err = h.Stacks.MarkRestored(id, before)
 	}
@@ -386,7 +405,7 @@ func (h *versionPages) restore(w http.ResponseWriter, r *http.Request) {
 	for path, f := range d.files {
 		files[path] = string(f.Content)
 	}
-	if err := h.Stacks.ReplaceFiles(id, d.Version.Entrypoint, files); err != nil {
+	if err := h.Stacks.RestoreFiles(id, d.Version.Entrypoint, files); err != nil {
 		note := "The files could not be written, so they are as they were: " + err.Error() + "."
 		if errors.Is(err, store.ErrPartlyReplaced) {
 			note = "Only some of the files were restored. Look at them before you plan. The version before has them all."

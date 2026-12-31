@@ -25,6 +25,21 @@ func (h *History) Now(stack *store.Stack) (Version, map[string]File, error) {
 	if err != nil {
 		return Version{}, nil, err
 	}
+	return asVersion(stack, source)
+}
+
+// Left is Now of a stack of which recorded files may be missing: what there is
+// without them, and their names.
+func (h *History) Left(stack *store.Stack) (Version, map[string]File, []string, error) {
+	source, missing, err := h.stacks.SourceLeft(stack.ID)
+	if err != nil {
+		return Version{}, nil, nil, err
+	}
+	v, files, err := asVersion(stack, source)
+	return v, files, missing, err
+}
+
+func asVersion(stack *store.Stack, source map[string]string) (Version, map[string]File, error) {
 	files := make(map[string]File, len(source))
 	for name, text := range source {
 		files[name] = File{Content: []byte(text)}

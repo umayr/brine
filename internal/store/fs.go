@@ -362,7 +362,7 @@ func (s *FSStore) ReadPkl(id StackID) (string, error) {
 }
 
 // Files returns the addressable root .pkl filenames within the stack's files directory.
-func (s *FSStore) Files(id StackID) ([]string, error) { return s.files(id, false, false, nil) }
+func (s *FSStore) Files(id StackID) ([]string, error) { return s.files(id, false, false, nil, nil) }
 
 // SourceFiles is Files for sending the stack's files to be deployed. A file it
 // cannot open, such as a link or one nobody can read, is an error that names
@@ -377,7 +377,7 @@ func (s *FSStore) SourceFiles(id StackID) ([]string, error) {
 // stack with more entries than can be searched, in which no module was found, is
 // taken for data and named in a note, which the review shows.
 func (s *FSStore) SourceReport(id StackID) (files, notes []string, err error) {
-	files, err = s.files(id, true, false, &notes)
+	files, err = s.files(id, true, false, &notes, nil)
 	return files, notes, err
 }
 
@@ -386,10 +386,12 @@ func (s *FSStore) SourceReport(id StackID) (files, notes []string, err error) {
 // since the archive decides whether it stays inside the folder; a file that is
 // not a link and cannot be opened is an error naming it.
 func (s *FSStore) GitSourceFiles(id StackID) ([]string, error) {
-	return s.files(id, true, true, nil)
+	return s.files(id, true, true, nil, nil)
 }
 
-func (s *FSStore) files(id StackID, strict, keepLinks bool, notes *[]string) ([]string, error) {
+// missing, where it is not nil, takes the names of recorded files that are not
+// there, which are otherwise an error for a strict list.
+func (s *FSStore) files(id StackID, strict, keepLinks bool, notes, missing *[]string) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := ValidateStackID(id); err != nil {
@@ -446,6 +448,10 @@ func (s *FSStore) files(id StackID, strict, keepLinks bool, notes *[]string) ([]
 		}
 		f, err := openKeptFile(fd, kept, unix.O_RDONLY)
 		if err != nil {
+			if missing != nil && errors.Is(err, unix.ENOENT) {
+				*missing = append(*missing, kept)
+				continue
+			}
 			// A Git stack's may be gone with what was pulled.
 			if strict && !(stack.Git != nil && errors.Is(err, unix.ENOENT)) {
 				return nil, fmt.Errorf("%s is recorded as a file of this stack but cannot be read", kept)
@@ -491,6 +497,8 @@ func (s *FSStore) files(id StackID, strict, keepLinks bool, notes *[]string) ([]
 				}
 			}
 			switch {
+			case found == nil && missing != nil:
+				*missing = append(*missing, kept)
 			case found == nil:
 				return nil, fmt.Errorf("%s is recorded as a file of this stack but is missing", kept)
 			case found.IsDir():
