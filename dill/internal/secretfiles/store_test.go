@@ -418,7 +418,8 @@ func TestRequirements(t *testing.T) {
 	}
 	want := []Requirement{
 		{Name: "api", Grant: Grant{7, 8, 0440}},
-		{Name: "shared", Grant: Grant{1, 0, 0400}, Conflict: true},
+		{Name: "shared", Grant: Grant{1, 0, 0400}, Conflict: true, ConflictText: "Secret shared is granted with different uid, gid or mode: " +
+			"the service a has uid 1, gid 0, mode 0400; the service b has uid 2, gid 0, mode 0400. Give every grant of it the same uid, gid and mode in the recipe."},
 	}
 	got := Requirements(cfg)
 	if len(got) != len(want) {
