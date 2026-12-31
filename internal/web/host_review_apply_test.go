@@ -61,14 +61,14 @@ func TestHostReviewOffersToApplyJobsOnly(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	body := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("none", "container", "web-app")},
-		Jobs: []*agentapi.PlannedJob{{Job: "backup", Change: "added"}, {Job: "scan", Change: "changed"}, {Job: "sync", Change: "removed"}}})
+		Jobs: []*agentapi.PlannedJob{{Job: "backup", Change: "added"}, {Job: "scan", Change: "changed"}, {Job: "sync", Change: "removed"}}, SaveSchedules: []*agentapi.PlannedSaveSchedule{{Service: "db", Change: "added"}}})
 	if !strings.Contains(body, "data-host-apply-button") || strings.Contains(body, "Nothing to change") {
 		t.Errorf("a plan that changes jobs offers no apply:\n%s", body)
 	}
 	for _, want := range []string{
 		`ui-status-success">add</span>`, "job backup<",
 		`ui-status-info">change</span>`, "job scan<",
-		`ui-status-error">remove</span>`, "job sync<",
+		`ui-status-error">remove</span>`, "job sync<", "save schedule db<",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in:\n%s", want, body)

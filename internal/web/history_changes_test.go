@@ -57,12 +57,13 @@ func TestHistoryNamesJobsThatChanged(t *testing.T) {
 	t.Parallel()
 	image := &agentapi.PlannedImage{Reference: "app:1", Id: "sha256:aaaaaaaaaaaa1111", Services: []string{"app"}}
 	first, second := deployedAs(t, -3*time.Hour, "", nil, nil, image), deployedAs(t, -2*time.Hour, "", nil, nil, image)
-	plan, err := protojson.Marshal(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{image}}, Jobs: []*agentapi.PlannedJob{{Job: "scan", Change: "changed"}}})
+	plan, err := protojson.Marshal(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{image}}, Jobs: []*agentapi.PlannedJob{{Job: "scan", Change: "changed"}},
+		SaveSchedules: []*agentapi.PlannedSaveSchedule{{Service: "db", Change: "added"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	second.Plan = plan
-	if got, _ := changesOf(second, []*hostdeploy.Record{second, first}); !reflect.DeepEqual(got, []string{"job scan: changed"}) {
+	if got, _ := changesOf(second, []*hostdeploy.Record{second, first}); !reflect.DeepEqual(got, []string{"job scan: changed", "save schedule db: added"}) {
 		t.Errorf("got %q", got)
 	}
 }

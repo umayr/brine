@@ -35,3 +35,31 @@ func TestPlanAndUpNoteSchedules(t *testing.T) {
 		}
 	}
 }
+
+// A stack that saves on a schedule is told of both in one note, in place of
+// that of its jobs.
+func TestPlanAndUpNoteSaveSchedules(t *testing.T) {
+	const note = "Note: Only Brine saves data and runs jobs on a schedule.\n"
+	for _, jobs := range []bool{false, true} {
+		cfg := testConfig()
+		for _, service := range cfg.Services {
+			service.Snapshot = &config.Snapshot{Image: "busybox", Save: []string{"true"},
+				Keep: config.SnapshotKeep{Count: 1}, Schedule: &config.Schedule{At: "03:00"}}
+		}
+		if jobs {
+			cfg.Jobs = map[string]*config.Job{"sweep": {Image: "busybox", Command: []string{"true"}, Trigger: "manual",
+				Schedule: &config.Schedule{At: "07:40"}}}
+		}
+		for _, args := range [][]string{{"plan"}, {"plan", "--format", "json"}, {"up", "--dry-run"}} {
+			withTestRuntime(t, newFakeEngine(), cfg, func() {
+				out, errs, err := captureCommand(t, "", func() error { return run(args) })
+				if err != nil && !errors.Is(err, errPlanHasChanges) {
+					t.Fatal(args, err)
+				}
+				if strings.Count(errs, note) != 1 || strings.Count(errs, "Only Brine") != 1 || strings.Contains(out, note) {
+					t.Errorf("%v with jobs %v: %q %q", args, jobs, out, errs)
+				}
+			})
+		}
+	}
+}

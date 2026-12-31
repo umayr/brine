@@ -638,7 +638,7 @@
       }
     },
     "Schedule": {
-      "doc": "When a job runs: `every`, counted from `at` or from midnight, or `at` alone,\nwhich is daily, and weekly with `day`.\n\n```\nschedule { every = 6.h; at = \"02:15\" }\nschedule { at = \"07:40\"; day = \"sunday\" }\n```",
+      "doc": "When a job runs, or a service's data is saved: `every`, counted from `at` or\nfrom midnight, or `at` alone, which is daily, and weekly with `day`.\n\n```\nschedule { every = 6.h; at = \"02:15\" }\nschedule { at = \"07:40\"; day = \"sunday\" }\n```",
       "props": {
         "every": {
           "type": "Duration?",
@@ -650,7 +650,7 @@
         },
         "day": {
           "type": "\"monday\"|\"tuesday\"|\"wednesday\"|\"thursday\"|\"friday\"|\"saturday\"|\"sunday\"?",
-          "doc": "Weekday of a weekly run, which takes `at` and no `every`."
+          "doc": "Weekday of a weekly one, which takes `at` and no `every`."
         },
         "zone": {
           "type": "String?",
@@ -754,6 +754,10 @@
         "keep": {
           "type": "SnapshotKeep",
           "doc": "Which saved snapshots stay. An expired one is only marked, unless there\nis a `remove` and a request asks for it."
+        },
+        "schedule": {
+          "type": "Schedule?",
+          "doc": "When Brine saves the data by itself. Dill itself saves nothing on a\nschedule, and changing it saves and replaces nothing."
         },
         "timeout": {
           "type": "WholeSeconds?",

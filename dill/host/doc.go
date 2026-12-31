@@ -818,6 +818,12 @@
 // the caller. It is no part of what a job is, so changing it runs and replaces
 // nothing, and a plan names the job in [Plan.Jobs].
 //
+// A snapshot block may have a schedule too. Dill checks it, notes it with the
+// last up and lists it in [JobList.Saves], and saves nothing at its times: the
+// caller starts a [Save], naming in [Request.Services] the services that are
+// due. Changing it saves and replaces nothing, and a plan names the service in
+// [Plan.SaveSchedules].
+//
 // They live in [Options.StateDir], under a lock of their own that is held only
 // while they are read and written, and taken after the stack's where both are.
 // Records that cannot be read are [ReasonStateUnavailable], and are not written

@@ -60,7 +60,9 @@ func TestJobsSurviveTheAgent(t *testing.T) {
 		Schedule: host.JobSchedule{Every: 6 * time.Hour, At: "02:15", Zone: "Europe/Berlin"},
 	}
 	noZero(t, status)
-	list := host.JobList{Known: true, Jobs: []host.JobStatus{status}}
+	save := host.DeployedSave{Service: "db", Schedule: host.JobSchedule{At: "03:00"}, WhileRunning: true}
+	noZero(t, save)
+	list := host.JobList{Known: true, Jobs: []host.JobStatus{status}, Saves: []host.DeployedSave{save}}
 	noZero(t, list)
 
 	agent := &agenthost.Service{Version: "test"}
@@ -87,13 +89,16 @@ func TestJobSchedulesThroughTheAgent(t *testing.T) {
 		{}, {Every: 15 * time.Minute}, {Every: 12 * time.Hour, At: "02:15"}, {At: "07:40"},
 		{At: "07:40", Day: "sunday", Zone: "Europe/Berlin"},
 	} {
-		list := host.JobList{Known: true, Jobs: []host.JobStatus{{Name: "report", Schedule: schedule}}}
+		list := host.JobList{Known: true, Jobs: []host.JobStatus{{Name: "report", Schedule: schedule}},
+			Saves: []host.DeployedSave{{Service: "db", Schedule: schedule}}}
 		agent := &agenthost.Service{Version: "test"}
 		agent.EnableDeploy(&agenthost.Deploying{Deployer: jobAnswers{list: list}})
 		jobs, err := agent.ListJobs(t.Context(), &agentapi.ListJobsRequest{Stack: "web"})
 		testutil.OK(t, err)
-		if sent := jobs.GetJobs().GetItems()[0].GetSchedule(); (sent == nil) != (schedule == host.JobSchedule{}) {
-			t.Fatal(schedule, sent)
+		for _, sent := range []*agentapi.JobSchedule{jobs.GetJobs().GetItems()[0].GetSchedule(), jobs.GetJobs().GetSaves()[0].GetSchedule()} {
+			if (sent == nil) != (schedule == host.JobSchedule{}) {
+				t.Fatal(schedule, sent)
+			}
 		}
 		got, err := jobList(jobs.GetJobs())
 		if err != nil || !reflect.DeepEqual(got, list) {
@@ -109,6 +114,10 @@ func TestJobSchedulesThroughTheAgent(t *testing.T) {
 		"both":    {Every: durationpb.New(time.Hour), Day: "monday"},
 	} {
 		_, err := jobList(&agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{{Name: "report", Schedule: schedule}}})
+		if !errors.Is(err, ErrRunUnreadable) {
+			t.Error(name, err)
+		}
+		_, err = jobList(&agentapi.Jobs{Known: true, Saves: []*agentapi.DeployedSave{{Service: "db", Schedule: schedule}}})
 		if !errors.Is(err, ErrRunUnreadable) {
 			t.Error(name, err)
 		}

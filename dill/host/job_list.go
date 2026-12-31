@@ -19,6 +19,14 @@ type deployedJobs struct {
 	Request string                 `json:"request"`
 	At      time.Time              `json:"at"`
 	Jobs    map[string]deployedJob `json:"jobs"`
+	// Saves are the services with a snapshot block, by name. What an earlier
+	// release recorded has none.
+	Saves map[string]deployedSave `json:"saves,omitempty"`
+}
+
+type deployedSave struct {
+	Schedule     JobSchedule `json:"schedule,omitzero"`
+	WhileRunning bool        `json:"whileRunning,omitempty"`
 }
 
 type deployedJob struct {
@@ -32,7 +40,8 @@ type deployedJob struct {
 }
 
 // noteDeployedJobs records what a request that succeeded leaves of the stack's
-// jobs: an up those of its recipe, and what takes the whole stack away none.
+// jobs and saves: an up those of its recipe, and what takes the whole stack away
+// none.
 // The caller holds the stack's lock. Failing to is logged and fails nothing:
 // the deployment is done.
 func (a *applyRun) noteDeployedJobs(ctx context.Context) {
@@ -40,7 +49,7 @@ func (a *applyRun) noteDeployedJobs(ctx context.Context) {
 	var deployed *deployedJobs
 	switch {
 	case r.Action == Up && a.ev != nil:
-		deployed = &deployedJobs{Request: a.req.RequestID, At: time.Now().UTC(), Jobs: a.h.jobsOf(a.ev.cfg)}
+		deployed = &deployedJobs{Request: a.req.RequestID, At: time.Now().UTC(), Jobs: a.h.jobsOf(a.ev.cfg), Saves: savesOf(a.ev.cfg)}
 	case (r.Action == Down || r.Action == Remove || r.Action == Teardown) && len(r.Services) == 0:
 	default:
 		return
@@ -64,10 +73,51 @@ func (h *Host) jobsOf(cfg *config.DillConfig) map[string]deployedJob {
 		if job.Timeout != nil {
 			noted.Timeout = time.Duration(*job.Timeout) * time.Second
 		}
-		if s := job.Schedule; s != nil {
-			noted.Schedule = JobSchedule{Every: s.Period(), At: s.At, Day: s.Day, Zone: s.Zone}
-		}
+		noted.Schedule = scheduleOf(job.Schedule)
 		out[name] = noted
+	}
+	return out
+}
+
+// scheduleOf is the zero one for none.
+func scheduleOf(s *config.Schedule) JobSchedule {
+	if s == nil {
+		return JobSchedule{}
+	}
+	return JobSchedule{Every: s.Period(), At: s.At, Day: s.Day, Zone: s.Zone}
+}
+
+func savesOf(cfg *config.DillConfig) map[string]deployedSave {
+	out := map[string]deployedSave{}
+	for _, name := range cfg.SnapshotServices() {
+		s := cfg.Services[name].Snapshot
+		out[name] = deployedSave{Schedule: scheduleOf(s.Schedule), WhileRunning: s.WhileRunning()}
+	}
+	return out
+}
+
+// planSaveSchedules are the schedules of cfg's saves that are not as the last up
+// noted them, in the order of their services. Nothing else of a save counts.
+func planSaveSchedules(cfg *config.DillConfig, deployed *deployedJobs) []PlanSaveSchedule {
+	var before map[string]deployedSave
+	if deployed != nil {
+		before = deployed.Saves
+	}
+	now := savesOf(cfg)
+	names := slices.AppendSeq(slices.Collect(maps.Keys(now)), maps.Keys(before))
+	slices.Sort(names)
+	var out []PlanSaveSchedule
+	for _, name := range slices.Compact(names) {
+		was, is := before[name].Schedule, now[name].Schedule
+		switch {
+		case was == is:
+		case was == JobSchedule{}:
+			out = append(out, PlanSaveSchedule{name, JobAdded})
+		case is == JobSchedule{}:
+			out = append(out, PlanSaveSchedule{name, JobRemoved})
+		default:
+			out = append(out, PlanSaveSchedule{name, JobChanged})
+		}
 	}
 	return out
 }
@@ -105,10 +155,23 @@ type JobList struct {
 	// Jobs are those of the last up, and those no longer among them that have a
 	// run which has not ended, in the order of their names.
 	Jobs []JobStatus
+	// Saves are the services of the last up that have a snapshot block, in the
+	// order of their names. An up that an earlier release recorded has none.
+	Saves []DeployedSave
+}
+
+// DeployedSave is a service with a snapshot block as it was last deployed.
+type DeployedSave struct {
+	Service string
+	// Schedule is when Brine saves its data. Dill saves nothing at its times.
+	Schedule JobSchedule
+	// WhileRunning means the service is not stopped for a save.
+	WhileRunning bool
 }
 
 // Jobs lists the jobs of a stack on this host's engine with what is kept of
-// their runs. It reads the records, evaluates no recipe and changes nothing.
+// their runs, and the saves of the last up. It reads the records, evaluates no
+// recipe and changes nothing.
 func (h *Host) Jobs(ctx context.Context, stack string) (JobList, error) {
 	engineID, err := h.engineNow(ctx)
 	if err != nil {
@@ -122,6 +185,10 @@ func (h *Host) Jobs(ctx context.Context, stack string) (JobList, error) {
 	var deployed map[string]deployedJob
 	if out.Known {
 		deployed = file.Deployed.Jobs
+		for _, name := range slices.Sorted(maps.Keys(file.Deployed.Saves)) {
+			save := file.Deployed.Saves[name]
+			out.Saves = append(out.Saves, DeployedSave{Service: name, Schedule: save.Schedule, WhileRunning: save.WhileRunning})
+		}
 	}
 	names := slices.Collect(maps.Keys(deployed))
 	for name, notes := range file.Jobs {
