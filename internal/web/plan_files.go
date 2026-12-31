@@ -1,11 +1,9 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"encoding/hex"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/umayr/brine/internal/deploys"
@@ -27,10 +25,11 @@ type planFile struct {
 }
 
 const (
-	// planOpenLines is the most changed lines of a file that are not folded.
+	// planOpenLines is the most changed lines of a changed file that are not folded.
 	planOpenLines = 20
 	whySecret     = "Not shown: it may hold a secret"
 	whyHost       = "The host's file differs"
+	whyMissing    = "Missing on the host"
 	whyNoBase     = "Lines not known"
 	whyMany       = "Too large to show"
 )
@@ -94,8 +93,13 @@ type fileCount struct {
 	deploys.LineCount
 }
 
+type lineCounts struct {
+	Ref   string // the stack's "host/name"
+	Files []fileCount
+}
+
 // stackLineCounts fills in the counts of the Compose tab's files. The page asks
-// once it is shown, so that reading what was deployed never holds it back. It is
+// once the tab is shown, so that reading what was deployed never holds it back. It is
 // for who is given the files.
 func (h *stackPages) stackLineCounts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -107,12 +111,18 @@ func (h *stackPages) stackLineCounts(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Your role does not allow reading stack files", http.StatusForbidden)
 		return
 	}
-	var counts []fileCount
-	for name, n := range h.Deploys.ChangedSinceDeploy(r.Context(), stack) {
-		counts = append(counts, fileCount{lineSlot(name), n})
+	listed, err := h.Git.StackFiles(r.Context(), h.Stacks, stack)
+	if err != nil {
+		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
+		return
 	}
-	slices.SortFunc(counts, func(a, b fileCount) int { return cmp.Compare(a.Slot, b.Slot) })
-	h.render(w, "line-counts", counts)
+	// Every file has its place filled, so that a count which no longer holds goes.
+	counts := h.Deploys.ChangedSinceDeploy(r.Context(), stack)
+	files := make([]fileCount, len(listed.Names))
+	for i, name := range listed.Names {
+		files[i] = fileCount{lineSlot(name), counts[name]}
+	}
+	h.render(w, "line-counts", lineCounts{addressed(r), files})
 }
 
 // planFileOf compares the file that the plan changes with what was last
@@ -143,10 +153,14 @@ func planFileOf(sides deploys.PlanFiles, name, verb string) *planFile {
 	}
 	// The source is as deployed, so the difference is the host's.
 	if was && is && before.Sum == after.Sum {
+		if verb == "create" {
+			return &planFile{Why: whyMissing}
+		}
 		return &planFile{Why: whyHost}
 	}
 	c := deploys.CompareFile(before, after)
-	f := &planFile{LineCount: c.LineCount, Why: c.Why, Open: c.Added+c.Removed <= planOpenLines}
+	// A new file is folded, whatever its length.
+	f := &planFile{LineCount: c.LineCount, Why: c.Why, Open: verb != "create" && c.Added+c.Removed <= planOpenLines}
 	if c.Why == "" && c.Added+c.Removed > 0 {
 		f.Lines = foldSame(sourceLinesOf(c.Lines))
 		text := strings.Builder{}

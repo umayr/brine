@@ -285,7 +285,7 @@ func main() {
 			// update's pull reaches the synthetic agent, which fetches nothing.
 			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && (strings.HasSuffix(r.URL.Path, "/host/plan") || strings.HasSuffix(r.URL.Path, "/host/update-pull"))
 			// The rollback fixture's apply answers a fixed result and runs nothing.
-			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/homepage/host/apply" || r.URL.Path == "/web/stacks/local/library/host/apply")
+			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/homepage/host/apply" || r.URL.Path == "/web/stacks/local/library/host/apply" || r.URL.Path == "/web/stacks/local/"+boundStack+"/host/apply")
 			// New stacks, from a ready-made recipe or a Compose file, go to the
 			// fixture's own temporary folder.
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || strings.HasPrefix(r.URL.Path, "/web/catalog/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || strings.HasPrefix(r.URL.Path, "/web/compose/running") || strings.HasPrefix(r.URL.Path, "/web/compose/several") || r.URL.Path == "/settings/general/brought-in" || r.URL.Path == "/web/stacks")

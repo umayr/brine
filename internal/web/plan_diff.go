@@ -2,7 +2,6 @@ package web
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -129,18 +128,10 @@ func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan
 			continue
 		}
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
-		// A restart for bound files names the first of them, not the reason.
-		files := []string(nil)
-		if c.GetResource().GetKind() == "container" && c.GetVerb() != "keep" && c.GetDetail() != "" &&
-			slices.ContainsFunc(c.GetFields(), func(f *agentapi.PlannedField) bool { return f.GetName() == "reason" }) {
-			files = strings.Split(c.GetDetail(), "\n")
-			ch.Detail = files[0]
-			if len(files) > 1 {
-				ch.Detail += fmt.Sprintf(" +%d", len(files)-1)
-			}
-		}
+		// A restart for bound files names them in place of the reason.
+		named := ch.Kind == "container" && ch.Verb != "keep" && ch.Detail != ""
 		for _, f := range c.GetFields() {
-			if f.GetName() == "reason" && len(files) > 0 {
+			if f.GetName() == "reason" && named {
 				continue
 			}
 			field := hostField{Name: fieldLabel(f.GetName()), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()}

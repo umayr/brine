@@ -51,8 +51,9 @@ func TestPlanShowsTheChangedLines(t *testing.T) {
 	write(map[string]string{
 		"prometheus.yml": "scrape: 60s\nkept: yes\n", "gone.yml": "gonemarker\n", "app.env": "TOKEN=oldsecretmarker\n",
 		"blob.bin": "a\x00b", "big.txt": numbered("oldbig", 2100), "long.txt": numbered("oldlong", 30), "same.txt": "same\n",
+		"here.txt": "here\n",
 	})
-	files := []string{"prometheus.yml", "gone.yml", "app.env", "blob.bin", "big.txt", "long.txt", "same.txt"}
+	files := []string{"prometheus.yml", "gone.yml", "app.env", "blob.bin", "big.txt", "long.txt", "same.txt", "here.txt"}
 	r.host.Answer = func(*agentapi.DeployRequest) (out []*agentapi.PlannedChange) {
 		for _, name := range files {
 			out = append(out, change("create", "file", name))
@@ -71,12 +72,12 @@ func TestPlanShowsTheChangedLines(t *testing.T) {
 	testutil.OK(t, h.Stacks.DeleteFile("web", "gone.yml"))
 	restart := change("restart", "container", "web-app")
 	restart.Fields = []*agentapi.PlannedField{{Name: "reason", After: "bound file changed"}}
-	restart.Detail = "prometheus.yml\nlong.txt"
+	restart.Detail = "prometheus.yml, long.txt"
 	r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
 		return []*agentapi.PlannedChange{
 			change("update", "file", "prometheus.yml"), change("create", "file", "new.yml"), change("remove", "file", "gone.yml"),
 			change("update", "file", "app.env"), change("update", "file", "blob.bin"), change("update", "file", "big.txt"),
-			change("update", "file", "long.txt"), change("update", "file", "same.txt"), restart,
+			change("update", "file", "long.txt"), change("update", "file", "same.txt"), change("create", "file", "here.txt"), restart,
 		}
 	}
 	w := r.post("/web/stacks/local/web/host/plan", nil)
@@ -101,21 +102,22 @@ func TestPlanShowsTheChangedLines(t *testing.T) {
 		}
 	}
 	has("prometheus.yml", "1 added, 1 removed", "scrape: 60s", "scrape: 15s", "kept: yes")
-	has("new.yml", "2 added<", "freshmarker")
+	has("new.yml", "2 added<", "freshmarker", ">Show<", " hidden>")
 	has("gone.yml", "1 removed<", "gonemarker")
 	has("app.env", "1 added, 1 removed", "Not shown: it may hold a secret")
 	has("blob.bin", "Not text")
 	has("big.txt", "Too large to compare")
 	has("long.txt", "30 added, 30 removed", ">Show<", " hidden>")
 	has("same.txt", "The host&#39;s file differs")
+	has("here.txt", "Missing on the host")
 	if strings.Contains(of(body, "prometheus.yml"), " hidden>") || strings.Contains(of(body, "same.txt"), "data-line-count") {
 		t.Error("a short change is folded, or the host's difference is counted")
 	}
 	if strings.Contains(body, "secretmarker") {
 		t.Error("lines of a file that may hold a secret are shown")
 	}
-	if !strings.Contains(body, "data-host-change-note>prometheus.yml &#43;1<") || strings.Contains(body, "bound file changed") {
-		t.Error("the restart does not name its file:", body)
+	if !strings.Contains(body, "data-host-change-note>prometheus.yml, long.txt<") || strings.Contains(body, "bound file changed") {
+		t.Error("the restart does not name its files:", body)
 	}
 
 	// Who may not read the stack's files is given the count alone.
@@ -165,8 +167,8 @@ func TestPlanShowsTheChangedLines(t *testing.T) {
 
 	// The Compose tab counts the files that differ from what is deployed.
 	page := r.do("GET", "/stacks/local/web", r.session, nil).Body.String()
-	if !strings.Contains(page, `/line-counts"`) || strings.Contains(page, "data-line-count") {
-		t.Error("the page does not ask for the counts once it is shown")
+	if !strings.Contains(page, `/line-counts" hx-trigger="intersect once"`) || strings.Contains(page, "data-line-count") {
+		t.Error("the page does not ask for the counts once the tab is shown")
 	}
 	const at = "/web/stacks/local/web/line-counts"
 	counts := r.do("GET", at, r.session, nil).Body.String()
@@ -182,6 +184,10 @@ func TestPlanShowsTheChangedLines(t *testing.T) {
 		count, _, _ = strings.Cut(count, `<span id="lines-`)
 		return count
 	}
+	// Once asked for, they are asked for again when the stack changes.
+	if !strings.Contains(counts, `hx-trigger="brine:stack-changed from:body"`) || !strings.Contains(counts, `/line-counts" hx-trigger`) {
+		t.Error("not asked for again:", counts)
+	}
 	// Denied without a session, and to who is given no files.
 	if w := r.do("GET", at, nil, nil); w.Code == http.StatusOK || strings.Contains(w.Body.String(), "data-line-count") {
 		t.Error("counts without a session:", w.Code)
@@ -192,6 +198,10 @@ func TestPlanShowsTheChangedLines(t *testing.T) {
 	if !strings.Contains(tab("prometheus.yml"), "1 added, 1 removed") || !strings.Contains(tab("new.yml"), "2 added") ||
 		strings.Contains(tab("same.txt"), "data-line-count") || strings.Contains(tab("blob.bin"), "data-line-count") {
 		t.Error("tabs:", tab("prometheus.yml"), tab("new.yml"), tab("same.txt"), tab("blob.bin"))
+	}
+	// A file as deployed has its place emptied, so that no earlier count stays.
+	if !strings.Contains(counts, `id="`+lineSlot("compose.pkl")+`" hx-swap-oob="true"></span>`) {
+		t.Error("the place of an unchanged file is not filled:", counts)
 	}
 
 	// After a deploy that left the host unknown, the plan is as it was before.

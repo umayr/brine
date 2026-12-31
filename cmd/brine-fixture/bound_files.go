@@ -83,6 +83,6 @@ func boundPlan() []*agentapi.PlannedChange {
 	}
 	return []*agentapi.PlannedChange{
 		file("update", "prometheus.yml"), file("create", "disk.yml"), file("update", "alerts.yml"), file("update", "smtp.env"),
-		restart("prometheus", "prometheus.yml\ndisk.yml"), restart("alertmanager", "smtp.env"),
+		restart("prometheus", "prometheus.yml, disk.yml"), restart("alertmanager", "smtp.env"),
 	}
 }
