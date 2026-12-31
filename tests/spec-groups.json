@@ -19,6 +19,7 @@
     "deploy-output.spec.js",
     "deploy-state.spec.js",
     "live-updates.spec.js",
+    "hidden-messages.spec.js",
     "plan-deploy.spec.js",
     "plan-manual-hook.spec.js",
     "stack-apps.spec.js",

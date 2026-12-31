@@ -105,6 +105,9 @@ type containerProblem struct {
 	Name, Status    string
 	Since           string
 	ID, ServiceName string
+	// Occurs is the container and what is wrong with it, coarsely: one that
+	// loops is crashed and restarting by turns, which is one thing.
+	Occurs string
 }
 
 // classKinds is the kind of each deploys.ContainerClass that is a problem.
@@ -123,6 +126,14 @@ func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
 	}
 	class, _ := deploys.ContainerClass(c)
 	p.Sev, p.Label, p.Kind = Warn, Capitalize(deploys.ClassWord(class)), classKinds[class]
+	family := class
+	switch {
+	case level == LevelUnknown:
+		family = "unknown"
+	case class == "failed", class == "killed", class == "restarting":
+		family = "down"
+	}
+	p.Occurs = c.ID + " " + family
 	switch {
 	case state == "err":
 		p.Sev = Err
@@ -205,7 +216,8 @@ func (j *judging) containersOn(containers []engine.ContainerInfo, known map[stri
 	}
 	one := func(kind Kind, word string, p containerProblem, about Subject) {
 		about.Host, about.HostName, about.Container = place.ID, place.Name, p.ID
-		out = append(out, Finding{Kind: kind, Severity: p.Sev, Word: word, Reason: p.Status, Ended: p.Since, Subject: about, Other: other(about.Stack)})
+		out = append(out, Finding{Kind: kind, Severity: p.Sev, Word: word, Reason: p.Status, Ended: p.Since, Subject: about, Other: other(about.Stack),
+			Occurrence: once(p.Occurs), OfContainers: true})
 	}
 	for _, c := range containers {
 		// interrupted reports these: they are neither strays nor stopped services.
@@ -261,7 +273,8 @@ func (j *judging) containersOn(containers []engine.ContainerInfo, known map[stri
 		// It is named as itself: at is not said to be a stack of Brine's.
 		about := Subject{Name: c.Name, Project: c.Stack}
 		about.Host, about.HostName, about.Container = place.ID, place.Name, p.ID
-		out = append(out, Finding{Kind: p.Kind, Severity: p.Sev, Word: p.Words, Reason: p.Status, Ended: p.Since, Subject: about, Other: other(at)})
+		out = append(out, Finding{Kind: p.Kind, Severity: p.Sev, Word: p.Words, Reason: p.Status, Ended: p.Since, Subject: about, Other: other(at),
+			Occurrence: once(p.Occurs), OfContainers: true})
 	}
 	for _, at := range stackOrder {
 		sp := byStack[at]
@@ -272,7 +285,10 @@ func (j *judging) containersOn(containers []engine.ContainerInfo, known map[stri
 			continue
 		}
 		slices.SortStableFunc(sp.problems, func(a, b containerProblem) int { return a.Sev.rank() - b.Sev.rank() })
-		var each []string
+		var each, occurs []string
+		for _, p := range sp.problems {
+			occurs = append(occurs, p.Occurs)
+		}
 		for i, p := range sp.problems {
 			if i == reasonLimit {
 				each = append(each, fmt.Sprintf("%d more", len(sp.problems)-i))
@@ -303,7 +319,8 @@ func (j *judging) containersOn(containers []engine.ContainerInfo, known map[stri
 		if len(sp.problems) == 1 {
 			about.Service, about.Container = worst.ServiceName, worst.ID
 		}
-		out = append(out, Finding{Kind: worst.Kind, Severity: sp.problems[0].Sev, Word: word, Reason: reason, Ended: ended, Subject: about})
+		out = append(out, Finding{Kind: worst.Kind, Severity: sp.problems[0].Sev, Word: word, Reason: reason, Ended: ended, Subject: about,
+			Occurrence: occurs, OfContainers: true})
 	}
 	return out
 }
@@ -355,7 +372,7 @@ func (j *judging) interrupted(latest map[string]Deploy) []Finding {
 			}
 		}
 		aside := setAside(s, containers)
-		if aside == 0 {
+		if len(aside) == 0 {
 			continue
 		}
 		reason := "Containers it replaced are still set aside. Recover the previous or the current containers."
@@ -371,16 +388,17 @@ func (j *judging) interrupted(latest map[string]Deploy) []Finding {
 		about := of(ref)
 		about.Host, about.HostName = id, host
 		out = append(out, Finding{Kind: ContainersSetAside, Severity: Err, Word: Capitalize(deploys.ClassWord("aside")), Reason: reason,
-			Subject: about, Count: aside, Since: at, SinceIs: ReadAt})
+			Subject: about, Count: len(aside), Since: at, SinceIs: ReadAt, Occurrence: aside})
 	}
 	return out
 }
 
-func setAside(s *store.Stack, containers []engine.ContainerInfo) (n int) {
+// setAside are the IDs of the stack's containers that are set aside.
+func setAside(s *store.Stack, containers []engine.ContainerInfo) (ids []string) {
 	for _, c := range containers {
 		if c.Stack == s.Name && engine.SetAside(c) {
-			n++
+			ids = append(ids, c.ID)
 		}
 	}
-	return n
+	return ids
 }

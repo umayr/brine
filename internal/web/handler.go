@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -98,6 +99,9 @@ type Deps struct {
 	// Switches say which of Webhooks, History, Backup, Metrics and Console.Local
 	// are on now, and Settings saves them. Nil is all that is given.
 	Switches *switches.Switches
+	// Hidden are the messages of Needs attention that are hidden; nil hides none
+	// and takes none.
+	Hidden *hidden.Store
 	// File is what the settings file names; nil is none. Started is what
 	// Brine's options have of the settings, for an export.
 	File    *settingsfile.File

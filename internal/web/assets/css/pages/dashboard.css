@@ -26,3 +26,17 @@
   .stacks-toolbar .home-new { order: -1; }
   .stacks-toolbar .ui-chips { flex: 1 1 auto; flex-wrap: wrap; }
 }
+
+/* Hidden messages are quiet lines, and the stacks of one row each have their own Hide. */
+.hidden-list .ui-alert { padding-inline: 0; }
+.hidden-list .ui-alert-text b { font-weight: var(--font-weight-normal); }
+.hidden-list:empty { display: none; }
+.hide-each { display: grid; gap: var(--space-1); width: 100%; padding: 0; list-style: none; }
+.hide-each li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ui-menu-pop[data-hide-keys] .ui-menu-item { white-space: nowrap; }
+.stack-buttons .ui-menu-pop[data-hide-keys] { right: auto; left: 0; }
+@media (max-width: 680px) {
+  /* The name leads where Open does, so a narrow screen keeps Hide in its place. */
+  .ui-alert-linked .ui-alert-actions > .ui-menu:nth-child(2) { display: block; }
+  .ui-alert-actions > [data-named]:has(~ .ui-menu) { display: none; }
+}

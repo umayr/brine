@@ -148,6 +148,9 @@ type alertAction struct {
 	Label, Href, Aria string
 	// Plan opens the stack and plans it.
 	Plan bool
+	// Named is set where it leads where the notice's name does, so that a
+	// narrow screen leaves it out beside a Hide.
+	Named bool
 }
 
 // partID is the ID of a part that opens in place, from the words it belongs to, so

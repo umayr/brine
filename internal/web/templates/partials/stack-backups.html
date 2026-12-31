@@ -22,8 +22,9 @@
     {{else}}<div><dt>Result</dt><dd>No run yet</dd></div>{{end}}
     {{with .Schedule}}<div data-backup-schedule><dt>Schedule</dt><dd>{{if .SavesData}}Stack data{{else}}<span class="stack-mono stack-break">{{.Job}}</span>{{end}} {{$.When}} at {{.Schedule.At}} ({{.Schedule.Zone}})</dd></div>{{end}}
   </dl>
-  {{else}}<p class="ui-none" data-backup-schedule>{{if .NotNeeded}}Backup not needed{{else}}No backup scheduled{{end}}</p>
-  {{if .CanOwn}}<div class="stack-buttons"><button type="button" class="ui-button ui-button-outline ui-button-sm" name="backup-need" data-backup-need hx-post="/web/stacks/{{.Ref}}/backups/not-needed" hx-vals='{"not_needed":"{{not .NotNeeded}}"}' hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">{{if .NotNeeded}}Needed{{else}}Not needed{{end}}</button></div>{{end}}{{end}}
+  {{else}}<p class="ui-none" data-backup-schedule>No backup{{if .Hidden}}, hidden {{if ne .Hidden.Until "hidden"}}{{.Hidden.Until}}{{end}}{{end}}</p>
+  {{with .Hidden}}{{if .CanShow}}<div class="stack-buttons"><button type="button" class="ui-button ui-button-outline ui-button-sm" id="show-backup" data-show="{{.IDs}}">Show</button></div>{{end}}{{end}}
+  {{with .Hide}}<div class="stack-buttons">{{template "ui/hide-menu" .}}</div>{{end}}{{end}}
 </section>
 {{if .CanOwn}}
 <section class="stack-part" aria-labelledby="backup-schedule-title">

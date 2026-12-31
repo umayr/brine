@@ -84,6 +84,7 @@ var auditActions = map[string]string{
 	"alert.destination.test":   "Test alert destination",
 	"alert.destination.update": "Change alert destination",
 
+	"attention.hide":  "Change hiding of",
 	"audit.export":    "Export audit log",
 	"audit.recovered": "Set aside a torn entry",
 
@@ -189,7 +190,6 @@ var auditActions = map[string]string{
 	"stack.approval.on":          "Turn on approval for",
 	"stack.auto_rollback.set":    "Change automatic rollback of",
 	"stack.backup.destination":   "Change backup destination of",
-	"stack.backup.not_needed":    "Change backup need of",
 	"stack.backup.remove":        "Remove backup schedule of",
 	"stack.backup.run":           "Back up",
 	"stack.backup.schedule":      "Schedule backups of",

@@ -21,7 +21,7 @@ func TestNoBackup(t *testing.T) {
 	stopped.State, stopped.Status = "exited", "Exited (0) 1 hour ago"
 	stacks := []*store.Stack{
 		{ID: "a", Name: "writes"}, {ID: "b", Name: "quiet"}, {ID: "c", Name: "stopped"}, {ID: "d", Name: "bare"},
-		{ID: "e", Name: "unneeded", BackupNotNeeded: true}, {ID: "f", Name: "scheduled"}, {ID: "g", Name: "far", Host: "h1"},
+		{ID: "f", Name: "scheduled"}, {ID: "g", Name: "far", Host: "h1"},
 		{ID: "i", Name: "aside"},
 	}
 	nas := []hosts.Host{{ID: "h1", Name: "nas", Connected: true}}
@@ -29,7 +29,7 @@ func TestNoBackup(t *testing.T) {
 		return Facts{StacksRead: Done, Stacks: stacks, ContainersRead: Done, StackBackupsRead: Done,
 			StackBackups: []StackBackup{{Stack: "local/scheduled", Schedule: webhooks.Trigger{Action: webhooks.ActionBackup, CreatedAt: now}}},
 			Containers: []engine.ContainerInfo{writer("writes", "writes-web"), writer("writes", "writes-db"), quiet, stopped,
-				writer("unneeded", "unneeded-web"), writer("scheduled", "scheduled-web"), writer("aside", "aside-web.dill-previous"),
+				writer("scheduled", "scheduled-web"), writer("aside", "aside-web.dill-previous"),
 				// Of another tool, and of a stack of the same name on another host.
 				writer("", "loose"), writer("other", "other-web"), writer("far", "far-web")},
 			HostsRead: Done, Hosts: nas, HostContainers: map[string]fleet.Reading{"h1": {State: fleet.Known, Containers: []engine.ContainerInfo{writer("far", "far-web")}}}}

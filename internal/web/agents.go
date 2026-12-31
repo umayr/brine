@@ -569,6 +569,7 @@ func (h *accountPages) draftAttention(now time.Time) (items []attentionItem) {
 		of := key{d.StackID, d.Stack, d.Host}
 		if i, ok := at[of]; ok {
 			items[i].Kind = "Drafts to review"
+			items[i].occurrence = append(items[i].occurrence, d.ID)
 			continue
 		}
 		at[of] = len(items)
@@ -577,11 +578,11 @@ func (h *accountPages) draftAttention(now time.Time) (items []attentionItem) {
 			about.Stack = h.atOf(d.Host, d.Stack)
 		}
 		items = append(items, attentionItem{Sev: attentionWarn, Title: h.label(&store.Stack{Name: d.Stack, Host: d.Host}), Kind: "Draft to review", Reason: "Saved by " + personName(d.Author) + ". It changes nothing until you accept it.",
-			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved", code: findings.DraftWaiting, about: about, sinceIs: findings.Happened})
+			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved", code: findings.DraftWaiting, about: about, sinceIs: findings.Happened, occurrence: []string{d.ID}})
 	}
 	for _, id := range damaged {
 		items = append(items, attentionItem{Sev: attentionUnknown, Title: "Draft", Kind: "Unreadable", Reason: "It can only be discarded.", Href: agents.ReviewPath(id), Action: "Open", At: now,
-			code: findings.DraftUnreadable, about: findings.Subject{Name: "Draft"}, sinceIs: findings.Judged})
+			code: findings.DraftUnreadable, about: findings.Subject{Name: "Draft"}, sinceIs: findings.Judged, occurrence: []string{id}})
 	}
 	return items
 }

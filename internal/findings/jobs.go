@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/deploys"
@@ -86,7 +87,7 @@ func (j *judging) runFindings() []Finding {
 				continue
 			}
 			f := Finding{Kind: JobFailed, Severity: Err, Word: "Job failed", Reason: RunWords(*r), Subject: j.jobSubject(at, job.Name),
-				Since: r.Ended, SinceIs: Ended, Run: r.ID}
+				Since: r.Ended, SinceIs: Ended, Run: r.ID, Occurrence: once(r.ID)}
 			if r.State == host.JobRunUnknown {
 				f.Kind, f.Severity, f.Word = JobUnknown, Unknown, "Job outcome unknown"
 			}
@@ -118,7 +119,8 @@ func (j *judging) overdueFindings() []Finding {
 				why = cmp.Or(of[missed.Why], why)
 			}
 			out = append(out, Finding{Kind: JobOverdue, Severity: Warn, Word: "Missed " + PastTime(missed.At, j.now),
-				Reason: what + " " + why, Subject: about, Since: missed.At, SinceIs: Happened})
+				Reason: what + " " + why, Subject: about, Since: missed.At, SinceIs: Happened,
+				Occurrence: once(missed.At.UTC().Format(time.RFC3339))})
 		}
 		overdue, unsaved := j.runs[at].Overdue, j.runs[at].Unsaved
 		for _, name := range slices.Sorted(maps.Keys(overdue)) {
@@ -166,6 +168,10 @@ func (j *judging) notStartedFindings() []Finding {
 			f := Finding{Kind: JobNotStarted, Severity: Err, Word: "Job " + name + " not started again",
 				Reason:  cmp.Or(RefusalSentences[why], Sentence(strings.ReplaceAll(why, "_", " "))+"."),
 				Subject: j.jobSubject(at, name), Since: j.now, SinceIs: Judged}
+			// The run that the deploy stopped, also while the answer is not of now.
+			if job != nil && job.Last != nil {
+				f.Occurrence = once(job.Last.ID)
+			}
 			if due {
 				f.Run = job.Last.ID
 				if !job.Last.Ended.IsZero() {

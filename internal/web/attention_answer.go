@@ -39,6 +39,7 @@ func (h *Handler) Attention(r *http.Request) findings.Answer {
 	judged := findings.Judge(in.Facts, in.Now)
 	var told, others []findings.Told
 	for _, item := range in.queue(judged.Findings) {
+		h.hides(&item, in.Now)
 		if item.Other {
 			others = append(others, h.told(item))
 		} else {
@@ -165,6 +166,7 @@ func (h *homePages) heldAttention(ctx context.Context, stacks []auth.BoundStack,
 		if heldReasons[item.code] {
 			item.Reason = heldWords
 		}
+		h.hides(&item, in.Now)
 		told = append(told, h.told(item))
 	}
 
@@ -238,6 +240,12 @@ func (h *Handler) told(item attentionItem) findings.Told {
 	out := findings.Told{Kind: item.code, Severity: findings.Severity(item.Sev), Word: item.Kind, Reason: item.Reason, Ended: item.Since,
 		About: findings.About{Name: s.Name, Host: s.Host, HostName: s.HostName, Stack: s.Stack, StackID: string(s.StackID), Project: s.Project,
 			Service: s.Service, Container: s.Container, Job: s.Job}}
+	if len(item.records) > 0 {
+		out.Hidden = true
+		if until := item.record().Until; !until.IsZero() {
+			out.HiddenUntil = &until
+		}
+	}
 	// A time of judging says nothing of since when.
 	if item.sinceIs != findings.Judged && !item.At.IsZero() {
 		at := item.At.UTC()

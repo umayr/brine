@@ -25,6 +25,8 @@ func (h *homePages) routes(r router) {
 	r.short.Get("/attention", h.attentionPage)
 	r.short.Get("/web/attention/count", h.attentionCount)
 	r.short.Get("/web/attention/hosts", h.attentionHosts)
+	r.short.Get(hiddenPath, h.stackHidden)
+	r.short.Post(hiddenPath, h.changeHidden)
 	r.short.Get("/web/palette", h.palette)
 }
 
@@ -308,6 +310,8 @@ type headlineInput struct {
 	Items   []stackItem
 	Needs   int
 	Waits   int
+	// Hidden counts what is hidden and wrong or not known.
+	Hidden int
 }
 
 // headlineText is "All fine" only when everything was read and nothing is
@@ -359,6 +363,10 @@ func headlineText(in headlineInput) string {
 	case stale > 0 && in.Needs == 0:
 		parts = append(parts, fmt.Sprintf("%d unknown", stale))
 	}
+	// Nothing reads as all fine while something that is wrong is hidden.
+	if in.Hidden > 0 && in.Needs == 0 {
+		parts = append(parts, fmt.Sprintf("%d hidden", in.Hidden))
+	}
 	switch {
 	case len(parts) > 0 && strings.HasPrefix(parts[0], "reading "):
 		return capitalize(strings.Join(parts, ", "))
@@ -408,9 +416,11 @@ type dashboardView struct {
 	// Brine's, and MoreOthers those on the Needs attention page alone.
 	OtherAlerts []attentionItem
 	MoreOthers  int
-	Hosts       hostList
-	Stacks      stacksView
-	Others      int
+	// Hidden counts the messages that are hidden.
+	Hidden int
+	Hosts  hostList
+	Stacks stacksView
+	Others int
 	// Unread is set when the stacks could not be read, which is not the same as
 	// there being none.
 	Unread bool
@@ -425,10 +435,11 @@ type dashAlert struct {
 	At                                                time.Time
 	Actions                                           []alertAction
 	Stacks                                            []attentionStack
+	Hide                                              *hideMenu
 }
 
 func alertOf(i attentionItem) dashAlert {
-	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.On(), Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions(), Stacks: i.Stacks}
+	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.On(), Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions(), Stacks: i.Stacks, Hide: i.Hide}
 }
 
 var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2}
@@ -436,9 +447,23 @@ var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2}
 // dashboardNews joins the attention queue with what only a stack's row says,
 // such as a waiting image update, so that everything the headline counts has an
 // alert. told are the names the alerts say it of: their rows do not say it
-// again.
-func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may) (alerts []dashAlert, more int, told map[string]bool, needs, waits int) {
+// again. What is hidden gets none: a row says nothing more of it here.
+func dashboardNews(items, away []attentionItem, rows []stackRow, multi bool, role may) (alerts []dashAlert, more int, told map[string]bool, needs, waits int) {
 	named, hostItem := map[string]bool{}, map[string]bool{}
+	// quiet is how bad the worst hidden message of a stack is.
+	quiet, quietHost := map[string]int{}, map[string]bool{}
+	for _, item := range away {
+		if id, ok := strings.CutPrefix(item.Href, hostsPath+"/"); ok && !strings.Contains(id, "/") {
+			quietHost[id] = true
+		}
+		key := cmp.Or(stackOf(item.Href), item.about.Stack)
+		if key == "" || item.code == findings.StackNoBackup {
+			continue
+		}
+		if rank, ok := quiet[key]; !ok || alertRank[item.Level()] < rank {
+			quiet[key] = alertRank[item.Level()]
+		}
+	}
 	needed, waiting := map[string]bool{}, map[string]bool{}
 	told = map[string]bool{}
 	on := map[string]string{}
@@ -477,7 +502,14 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 			told[row.At] = true
 			continue
 		}
+		if row.Level == levelUnknown && quietHost[row.HostID] {
+			continue
+		}
 		if named[row.At] || !slices.Contains([]string{levelWrong, levelUnknown, levelWaiting}, row.Level) {
+			continue
+		}
+		// What the row says is no worse than what was hidden of it.
+		if rank, ok := quiet[row.At]; ok && rank <= alertRank[row.Level] {
 			continue
 		}
 		action, href := "Open", stackHref(row.At)
@@ -587,11 +619,17 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	for _, name := range readingNames {
 		snap.NotRead = slices.DeleteFunc(snap.NotRead, func(n string) bool { return n == name })
 	}
-	queue := h.scopedQueue(snap, scope)
+	queue := h.scopedQueue(r, snap, scope)
+	v.Hidden = len(queue.hidden)
 	var told map[string]bool
 	input := headlineInput{StacksUnavailable: in.StacksRead == findings.Failed, ContainersUnavailable: in.ContainersRead == findings.Failed && scope.Covers(hostdeploy.LocalHost),
 		NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items}
-	v.Alerts, v.MoreAlerts, told, input.Needs, input.Waits = dashboardNews(queue.Items, rows, v.Stacks.Multi, role)
+	v.Alerts, v.MoreAlerts, told, input.Needs, input.Waits = dashboardNews(queue.Items, queue.hidden, rows, v.Stacks.Multi, role)
+	for _, item := range queue.hidden {
+		if !item.Other && item.Level() != levelWaiting {
+			input.Hidden++
+		}
+	}
 	v.Stacks.tell(told)
 	v.Stacks.Usage = true
 	for i, host := range v.Hosts.Rows {
@@ -694,7 +732,7 @@ func (h *homePages) firstStart(w http.ResponseWriter, r *http.Request, head page
 		// Said by Engine, this machine's containers too.
 		return d.Engine != nil && (i.Kind == kindUnavailable || i.Href == "/containers?host="+hostdeploy.LocalHost)
 	})
-	d.Alerts, _, _, _, _ = dashboardNews(items, nil, false, d.may)
+	d.Alerts, _, _, _, _ = dashboardNews(items, nil, nil, false, d.may)
 	h.render(w, "stacks/new.html", d)
 }
 

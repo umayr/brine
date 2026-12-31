@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/fleet"
+	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -57,9 +58,18 @@ type attentionItem struct {
 	sinceIs findings.When
 	// Stacks are those that one row stands for, each with where it leads.
 	Stacks []attentionStack
+	// identity and occurrence are what hiding it goes by, records what hides
+	// it now, and Hide the menu of one that whoever looks may hide.
+	identity   findings.Identity
+	occurrence []string
+	records    []hidden.Record
+	Hide       *hideMenu
 }
 
-type attentionStack struct{ Name, On, Href string }
+type attentionStack struct {
+	Name, On, Href string
+	Hide           *hideMenu
+}
 
 // On is Meta, or nothing where the title already ends with it: a stack that is
 // named with its host does not name it twice.
@@ -109,7 +119,8 @@ func (i attentionItem) Actions() []alertAction {
 	if i.Href == "" {
 		return nil
 	}
-	return []alertAction{{Label: i.Action, Href: i.Href, Aria: i.Action + ": " + i.Title + " " + i.Kind, Plan: i.Action == "Plan"}}
+	return []alertAction{{Label: i.Action, Href: i.Href, Aria: i.Action + ": " + i.Title + " " + i.Kind, Plan: i.Action == "Plan",
+		Named: i.Action == "Open" || i.Action == "Open move"}}
 }
 
 // highestLevel is the level the header's count shows.
@@ -146,8 +157,10 @@ type attentionInput struct {
 	PeopleLow  bool
 	PeopleFree int
 	// Newcomers are those who signed in and wait for a role; for the owner
-	// only. It is no alert.
-	Newcomers []string
+	// only. It is no alert. NewcomerIDs tell them apart.
+	Newcomers, NewcomerIDs []string
+	// HiddenUnreadable says the hidden messages cannot be read.
+	HiddenUnreadable bool
 	// PeopleUnread says they could not be read; a program is told so.
 	PeopleUnread bool
 }
@@ -186,15 +199,23 @@ func oneRowOfNoBackup(items []attentionItem) []attentionItem {
 	of := func(i attentionItem) bool { return i.code == findings.StackNoBackup }
 	first := slices.IndexFunc(items, of)
 	var stacks []attentionStack
+	var keys []string
 	for _, item := range items {
 		if of(item) {
-			stacks = append(stacks, attentionStack{Name: item.Title, On: item.On(), Href: item.Href})
+			stacks = append(stacks, attentionStack{Name: item.Title, On: item.On(), Href: item.Href, Hide: item.Hide})
+			if item.Hide != nil {
+				keys = append(keys, item.Hide.Keys)
+			}
 		}
 	}
 	if len(stacks) < 2 {
 		return items
 	}
 	row := items[first]
+	row.Hide = nil
+	if len(keys) > 0 {
+		row.Hide = hideMenuOf("hide-stacks", fmt.Sprintf("%d stacks %s", len(stacks), row.Kind), keys...)
+	}
 	row.Title, row.Meta, row.Reason, row.Href, row.Action = fmt.Sprintf("%d stacks", len(stacks)), "", "", "", ""
 	row.about, row.Stacks = findings.Subject{}, stacks
 	out := slices.DeleteFunc(slices.Clone(items), of)
@@ -204,6 +225,11 @@ func oneRowOfNoBackup(items []attentionItem) []attentionItem {
 // queue is found and what a page adds to it, in the order of the queue.
 func (in attentionInput) queue(found []findings.Finding) []attentionItem {
 	items := in.ownItems()
+	for i := range items {
+		if items[i].identity == (findings.Identity{}) {
+			items[i].identity = findings.Finding{Kind: items[i].code, Subject: items[i].about}.Identity()
+		}
+	}
 	for _, f := range found {
 		items = append(items, in.item(f))
 	}
@@ -241,7 +267,12 @@ func (in attentionInput) ownItems() []attentionItem {
 			kind = fmt.Sprintf("%d people wait for a role", n)
 		}
 		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: kind, Href: peopleHref, Action: "Open", At: in.Now,
-			code: findings.PeopleWaiting, about: findings.Subject{Name: "People"}, sinceIs: findings.Judged})
+			code: findings.PeopleWaiting, about: findings.Subject{Name: "People"}, sinceIs: findings.Judged, occurrence: in.NewcomerIDs})
+	}
+	if in.HiddenUnreadable {
+		add(attentionItem{Sev: attentionUnknown, Title: "Hidden messages", Kind: "unreadable",
+			Reason: hidden.File + " in Brine's data folder cannot be used, so nothing is hidden and nothing can be. Remove it to start over.", At: in.Now,
+			code: findings.HiddenUnreadable, about: findings.Subject{Name: "Hidden messages"}, sinceIs: findings.Judged})
 	}
 
 	if in.HooksMissing {
@@ -259,7 +290,7 @@ func (in attentionInput) ownItems() []attentionItem {
 func (in attentionInput) item(f findings.Finding) attentionItem {
 	item := attentionItem{Sev: string(f.Severity), Title: f.Subject.Name, Kind: f.Word, Reason: f.Reason, Since: f.Ended,
 		At: f.Since, AtLabel: atLabels[f.SinceIs], Meta: metaOf(f), Other: f.Other,
-		code: f.Kind, about: f.Subject, sinceIs: f.SinceIs}
+		code: f.Kind, about: f.Subject, sinceIs: f.SinceIs, identity: f.Identity(), occurrence: f.Occurrence}
 	if f.Subject.Stack != "" {
 		item.Title = in.title(f.Subject.Stack)
 	}
@@ -400,6 +431,8 @@ type attentionSnapshot struct {
 	Items      []attentionItem
 	// Others are the containers with a problem that are in no stack of Brine's.
 	Others []attentionItem
+	// Hidden are those of both that a person has hidden.
+	Hidden []attentionItem
 	// NotRead names the paired hosts whose containers Brine has no current
 	// read of; Reread is whether a page someone opens should read them.
 	NotRead []string
@@ -453,12 +486,23 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 			}
 		}
 	}
-	for _, item := range snap.Items {
+	all := snap.Items
+	snap.Items = nil
+	for _, item := range all {
+		if h.hides(&item, in.Now) {
+			snap.Hidden = append(snap.Hidden, item)
+			continue
+		}
+		if h.mayHide(r, item) {
+			key := item.message().Key()
+			item.Hide = hideMenuOf("hide-"+key, item.Title+" "+item.Kind, key)
+		}
 		if item.Other {
 			snap.Others = append(snap.Others, item)
+		} else {
+			snap.Items = append(snap.Items, item)
 		}
 	}
-	snap.Items = slices.DeleteFunc(snap.Items, func(i attentionItem) bool { return i.Other })
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
 	return snap
 }
@@ -674,6 +718,7 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 		}
 		in.JobRuns = h.Deploys.JobRunsSeen(stacks, read)
 	}
+	in.HiddenUnreadable = h.Hidden.Unreadable()
 	in.HooksMissing = see.switches && h.WebhooksFailed
 	in.SwitchesDamaged = see.switches && h.Switches.Damaged() != nil
 	if see.backups && h.backup() != nil {
@@ -683,7 +728,7 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 	}
 	if see.people {
 		in.PeopleFree, in.PeopleLow = h.Auth.ListRoom()
-		in.Newcomers, in.PeopleUnread = h.newcomers()
+		in.Newcomers, in.NewcomerIDs, in.PeopleUnread = h.newcomers()
 	}
 	if see.audit {
 		st := h.Audit.Status()
@@ -705,7 +750,7 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 				if !ok {
 					continue
 				}
-				in.Deliveries = append(in.Deliveries, findings.Delivery{Endpoint: name, Status: string(d.Status), Attempts: d.Attempts, HTTPStatus: d.HTTPStatus, ErrorCategory: d.ErrorCategory, At: d.UpdatedAt})
+				in.Deliveries = append(in.Deliveries, findings.Delivery{ID: d.ID, Endpoint: name, Status: string(d.Status), Attempts: d.Attempts, HTTPStatus: d.HTTPStatus, ErrorCategory: d.ErrorCategory, At: d.UpdatedAt})
 			}
 		}
 	}
@@ -722,18 +767,18 @@ func readOf(err error) findings.Read {
 
 // newcomers are those who wait for an owner to give them a role. Where the
 // provider's groups give the roles, nobody does.
-func (h *Handler) newcomers() (out []string, unread bool) {
+func (h *Handler) newcomers() (out, ids []string, unread bool) {
 	if !h.Auth.OIDCEnabled() || h.Auth.ProviderGroups() {
-		return nil, false
+		return nil, nil, false
 	}
 	// Unread, none is named; the People page says it cannot be read.
 	people, err := h.Auth.People()
 	for _, p := range people {
 		if p.Role == 0 && !p.Disabled {
-			out = append(out, personName(p.Handle))
+			out, ids = append(out, personName(p.Handle)), append(ids, p.Handle)
 		}
 	}
-	return out, err != nil
+	return out, ids, err != nil
 }
 
 type attentionPageData struct {
@@ -748,7 +793,7 @@ func (h *homePages) attentionPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "attention.html", &attentionPageData{
 		pageData: h.head(r, "dashboard").under("/"),
 		Crumbs:   []Crumb{{Label: "Dashboard", Href: "/"}, {Label: "Needs attention"}},
-		Queue:    queueOf(snap),
+		Queue:    h.queueOf(r, snap),
 	})
 }
 

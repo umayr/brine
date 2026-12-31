@@ -115,3 +115,29 @@ func TestAScheduledSaveIsABackup(t *testing.T) {
 		t.Error("found beside a scheduled save")
 	}
 }
+
+// A missed save is told apart from another service's and from a job of its name,
+// and another missed time is another occurrence, so that hiding one hides no other.
+func TestMissedSavesAreToldApart(t *testing.T) {
+	t.Parallel()
+	missed := func(at time.Time) []Finding {
+		facts := Facts{StacksRead: Done, Stacks: []*store.Stack{{ID: "a", Name: "app"}}, ContainersRead: Done,
+			JobRuns: map[store.StackID]deploys.StackRuns{"a": {Answered: true, Current: true,
+				Overdue: map[string]deploys.Overdue{"db": {At: at}}, Unsaved: map[string]deploys.Overdue{"db": {At: at}, "files": {At: at}}}}}
+		return slices.DeleteFunc(Judge(facts, now).Findings, func(f Finding) bool { return f.Kind != JobOverdue })
+	}
+	first, second := missed(now.Add(-2*time.Hour)), missed(now.Add(-time.Hour))
+	if len(first) != 3 || len(second) != 3 {
+		t.Fatalf("%d and %d found", len(first), len(second))
+	}
+	seen := map[Identity]bool{}
+	for i, f := range first {
+		seen[f.Identity()] = true
+		if f.Identity() != second[i].Identity() || len(f.Occurrence) != 1 || slices.Equal(f.Occurrence, second[i].Occurrence) {
+			t.Errorf("%s: %+v %v, then %+v %v", f.Reason, f.Identity(), f.Occurrence, second[i].Identity(), second[i].Occurrence)
+		}
+	}
+	if len(seen) != 3 {
+		t.Errorf("not told apart: %v", seen)
+	}
+}

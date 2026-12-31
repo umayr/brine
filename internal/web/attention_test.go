@@ -192,7 +192,7 @@ func TestDashboardNamesTheHostOnce(t *testing.T) {
 	row := stackRow{At: "pi/ddns"}
 	row.HostName = "pi"
 	for title, want := range map[string]string{"ddns on pi": "", "ddns": "on pi"} {
-		alerts, _, _, _, _ := dashboardNews([]attentionItem{{Title: title, Href: stackHref("pi/ddns")}}, []stackRow{row}, true, may{})
+		alerts, _, _, _, _ := dashboardNews([]attentionItem{{Title: title, Href: stackHref("pi/ddns")}}, nil, []stackRow{row}, true, may{})
 		if len(alerts) != 1 || alerts[0].On != want {
 			t.Errorf("%q: %+v, want it on %q", title, alerts, want)
 		}

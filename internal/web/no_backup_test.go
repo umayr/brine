@@ -2,15 +2,18 @@ package web
 
 import (
 	"bytes"
-	"context"
+	"html"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/findings"
+	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -50,17 +53,19 @@ func TestStacksWithNoBackupAreOneRow(t *testing.T) {
 func TestDashboardNewsOfNoBackup(t *testing.T) {
 	t.Parallel()
 	rows := []stackRow{{Stack: &store.Stack{Name: "media"}, At: "local/media", stackFacts: stackFacts{Level: levelWaiting, Words: wordsUpdate}}}
-	alerts, _, told, needs, waits := dashboardNews(oneRowOfNoBackup(noBackupOf("media")), rows, false, may{})
+	alerts, _, told, needs, waits := dashboardNews(oneRowOfNoBackup(noBackupOf("media")), nil, rows, false, may{})
 	if len(alerts) != 2 || needs != 0 || waits != 1 || !told["local/media"] {
 		t.Errorf("one stack with an update: %+v needs %d waits %d told %v", alerts, needs, waits, told)
 	}
-	alerts, _, told, needs, waits = dashboardNews(oneRowOfNoBackup(noBackupOf("media", "shop")), nil, false, may{})
+	alerts, _, told, needs, waits = dashboardNews(oneRowOfNoBackup(noBackupOf("media", "shop")), nil, nil, false, may{})
 	if len(alerts) != 1 || len(alerts[0].Stacks) != 2 || needs != 0 || waits != 1 || told["local/media"] {
 		t.Errorf("many: %+v needs %d waits %d told %v", alerts, needs, waits, told)
 	}
 }
 
-func TestBackupsTabSaysNotNeeded(t *testing.T) {
+// The tab says No backup with Hide, says until when once hidden, and offers
+// neither once a schedule is saved.
+func TestBackupsTabHidesNoBackup(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
@@ -69,42 +74,33 @@ func TestBackupsTabSaysNotNeeded(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = svc.Close() })
 	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
+	r.handler.Hidden = hidden.Open(filepath.Join(t.TempDir(), hidden.File))
 	backupRecipe(t, r).Jobs(t, "backup")
-	const tab, path = "/web/stacks/local/web/backups", "/web/stacks/local/web/backups/not-needed"
+	r.local.Add(engine.ContainerInfo{Name: "web-db", Stack: "web", State: "running", Status: "Up", WritesStorage: true})
+	const tab = "/web/stacks/local/web/backups"
 	get := func() string { return r.do("GET", tab, r.session, nil).Body.String() }
-	kept := func() bool {
-		t.Helper()
-		st, err := r.handler.Stacks.Get("web")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return st.BackupNotNeeded
+	body := get()
+	hasAll(t, "not hidden", body, "No backup", `id="hide-backup"`)
+	keys := regexp.MustCompile(`data-hide-keys="([^"]+)"`).FindStringSubmatch(body)
+	if keys == nil {
+		t.Fatal("no keys:", body)
 	}
-	hasAll(t, "unset", get(), "No backup scheduled", ">Not needed</button>")
-	for who, headers := range map[string]map[string]string{"signed out": nil, "token": hostsBearer()} {
-		if w := r.do("POST", path, headers, url.Values{"not_needed": {"true"}}); w.Code < 400 {
-			t.Fatalf("%s: %d", who, w.Code)
-		}
-	}
-	if w := r.post(path, url.Values{"not_needed": {"yes"}}); w.Code != http.StatusBadRequest || kept() {
-		t.Fatalf("a value that is none: %d", w.Code)
-	}
-	w := r.post(path, url.Values{"not_needed": {"true"}})
-	if w.Code != http.StatusOK || !kept() {
+	if w := r.post(hiddenPath, url.Values{"for": {"keep"}, "key": {html.UnescapeString(keys[1])}}); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	hasAll(t, "set", w.Body.String(), "Backup not needed", ">Needed</button>")
-	if w := r.post(path, url.Values{"not_needed": {"false"}}); w.Code != http.StatusOK || kept() {
-		t.Fatalf("back again: %d", w.Code)
+	body = get()
+	hasAll(t, "hidden", body, "No backup, hidden", `id="show-backup"`)
+	if strings.Contains(body, `id="hide-backup"`) {
+		t.Error("Hide beside Show:", body)
 	}
 
-	// Saving a schedule clears it, and the tab offers it no longer.
-	r.post(path, url.Values{"not_needed": {"true"}})
-	form := url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"UTC"}, "max_age_hours": {"36"}}
-	if w := r.post(tab, form); w.Code != http.StatusOK || kept() || strings.Contains(w.Body.String(), "data-backup-need") {
-		t.Fatalf("saving a schedule: %d %v %s", w.Code, kept(), w.Body)
+	// The stack's page asks for its own line.
+	if w := r.do("GET", hiddenPath+"?stack=web", r.session, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "data-hidden") {
+		t.Fatalf("the stack's hidden: %d %s", w.Code, w.Body)
 	}
-	if rows, err := svc.Triggers(context.Background()); err != nil || len(rows) != 1 {
-		t.Fatal(rows, err)
+
+	form := url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"UTC"}, "max_age_hours": {"36"}}
+	if w := r.post(tab, form); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "-backup\"") {
+		t.Fatalf("saving a schedule: %d %s", w.Code, w.Body)
 	}
 }

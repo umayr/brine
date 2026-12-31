@@ -67,9 +67,6 @@ type Stack struct {
 	// stacks and off for those made before it existed. A person's review and the
 	// API's up make their own choice.
 	AutoRollback bool `json:"auto_rollback,omitempty"`
-	// BackupNotNeeded says that the stack needs no backup, so that having none
-	// is not listed in Needs attention. Saving a backup schedule clears it.
-	BackupNotNeeded bool `json:"backup_not_needed,omitempty"`
 	// Approval is the stack's Needs a second person setting, nil when it was
 	// never set.
 	Approval *Approval `json:"approval,omitempty"`

@@ -28,6 +28,7 @@ import (
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -198,6 +199,7 @@ func (s *Server) route() error {
 		Paired: s.Hosts.Paired, Pairing: s.Pairing, PairingOff: s.PairingOff, LoopbackOnly: s.Hosts.Paired != nil && net.ParseIP(cfg.Bind).IsLoopback(),
 		Webhooks: s.webhooks, WebhooksFailed: s.webhooks == nil && authn.Enabled(), Triggers: s.webhookDispatcher, History: s.history, Versions: s.versions, Metrics: true,
 		Switches: s.switches,
+		Hidden:   hidden.Open(filepath.Join(cfg.DataDir, hidden.File)),
 		File:     s.Settings, Started: startedSettings(cfg),
 	}
 	if s.Hosts.Local != nil {
@@ -335,6 +337,7 @@ func (s *Server) work() {
 	if s.webhooks != nil {
 		s.workWebhooks()
 	}
+	s.workers.start("the alerts of what needs attention", func(ctx context.Context) { s.alertFindings(ctx, findingAlertsInterval) })
 	s.workers.start("a run", func(ctx context.Context) { s.runs.Schedule(ctx); s.runs.Wait() })
 	s.workers.start("a move", s.moves.Run)
 	s.workers.start("the waiting for jobs", s.deploys.RunWaits)

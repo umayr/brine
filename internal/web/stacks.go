@@ -523,6 +523,9 @@ type stackDetailData struct {
 	Overview stackOverview
 	// News is what the stack's records and host have to say.
 	News []stackAlert
+	// HasHidden is set where a message of the stack may be hidden, which the
+	// page then reads.
+	HasHidden bool
 	// Undeployed, SourceUnknown and NotDeployed are those of stackFacts.
 	Undeployed, SourceUnknown, NotDeployed bool
 	// LastAttempt is the newest request that did not end cleanly, or nil, and

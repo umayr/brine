@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,27 +82,31 @@ func TestHostStacksKeepAutoDeploy(t *testing.T) {
 	}
 }
 
-// That a stack needs no backup is kept with it, when it moves to another host
-// and takes another source too.
-func TestBackupNotNeededStaysWithTheStack(t *testing.T) {
+// A stack saved by a release that could say it needs no backup still loads.
+func TestAStackSavedWithBackupNotNeededLoads(t *testing.T) {
 	dir := t.TempDir()
 	st, err := testutil.NewFSStore(dir)
 	testutil.OK(t, err)
 	_, err = st.Create("web", "x\n")
 	testutil.OK(t, err)
-	testutil.OK(t, st.SetBackupNotNeeded("web", true))
 	testutil.OK(t, st.SetHost("web", "h1"))
-	testutil.OK(t, st.SetAutoRollback("web", false))
+	var at []string
+	testutil.OK(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.Name() == "meta.json" {
+			at = append(at, path)
+		}
+		return err
+	}))
+	if len(at) != 1 {
+		t.Fatal("meta.json:", at)
+	}
+	data, err := os.ReadFile(at[0])
+	testutil.OK(t, err)
+	old := bytes.Replace(data, []byte("{"), []byte(`{"backup_not_needed":true,`), 1)
+	testutil.OK(t, os.WriteFile(at[0], old, 0o600))
 	again, err := testutil.NewFSStore(dir)
 	testutil.OK(t, err)
-	if got, err := again.Get("web"); err != nil || !got.BackupNotNeeded || got.Host != "h1" {
-		t.Fatalf("after moving and reopening: %+v %v", got, err)
-	}
-	testutil.OK(t, again.SetBackupNotNeeded("web", false))
-	if got, _ := again.Get("web"); got.BackupNotNeeded {
-		t.Fatal("still not needed")
-	}
-	if err := again.SetBackupNotNeeded("missing", true); err == nil {
-		t.Fatal("a missing stack was set")
+	if got, err := again.Get("web"); err != nil || got.Host != "h1" {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

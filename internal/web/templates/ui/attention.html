@@ -1,10 +1,10 @@
 {{/* ui/attention-items: Items ([]web.attentionItem), each an alert, Label for the list and ID for their IDs. */ -}}
 {{define "ui/attention-items"}}{{$id := .ID}}<div class="ui-alerts" role="list" aria-label="{{.Label}}">
-    {{range $i, $item := .Items}}{{if $item.Stacks}}{{template "ui/alert-stacks" (dict "Level" $item.Level "Subject" $item.Title "Text" $item.Kind "Stacks" $item.Stacks "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-stacks" "" "id" (printf "%s-%d" $id $i)))}}{{else}}{{template "ui/alert" (dict "Level" $item.Level "Subject" $item.Title "Href" $item.Href "On" $item.On "Text" $item.Kind "Since" $item.Since "At" $item.At "AtLabel" $item.AtLabel "Why" $item.Reason "Role" "listitem" "Actions" $item.Actions "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-href" $item.Href "id" (printf "%s-%d" $id $i)))}}{{end}}{{end}}
+    {{range $i, $item := .Items}}{{if $item.Stacks}}{{template "ui/alert-stacks" (dict "Level" $item.Level "Subject" $item.Title "Text" $item.Kind "Stacks" $item.Stacks "Hide" $item.Hide "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-stacks" "" "id" (printf "%s-%d" $id $i)))}}{{else}}{{template "ui/alert" (dict "Level" $item.Level "Subject" $item.Title "Href" $item.Href "On" $item.On "Text" $item.Kind "Since" $item.Since "At" $item.At "AtLabel" $item.AtLabel "Why" $item.Reason "Role" "listitem" "Actions" $item.Actions "Hide" $item.Hide "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-href" $item.Href "id" (printf "%s-%d" $id $i)))}}{{end}}{{end}}
   </div>{{end}}
 {{/* ui/alert-stacks: one notice for several stacks, whose names open behind it: Level, Subject, Text, Stacks
-     ([]web.attentionStack), Attr. */ -}}
-{{define "ui/alert-stacks"}}{{$names := partID "stacks" .Text}}{{template "ui/alert-open" (dict "Level" .Level "Role" "listitem" "Attr" .Attr)}}{{template "ui/opens-start" (dict "ID" $names "Row" true)}}<span>{{template "ui/alert-words" (dict "Subject" .Subject "Href" "" "On" "" "Text" .Text)}}</span></button>{{template "ui/alert-more" $names}}<ul>{{range .Stacks}}<li><a href="{{.Href}}">{{.Name}}</a>{{with .On}} <i>{{.}}</i>{{end}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}
+     ([]web.attentionStack), Hide for all of them, Attr. */ -}}
+{{define "ui/alert-stacks"}}{{$names := partID "stacks" .Text}}{{template "ui/alert-open" (dict "Level" .Level "Role" "listitem" "Attr" .Attr)}}{{template "ui/opens-start" (dict "ID" $names "Row" true)}}<span>{{template "ui/alert-words" (dict "Subject" .Subject "Href" "" "On" "" "Text" .Text)}}</span></button>{{with .Hide}}{{template "ui/alert-buttons"}}{{template "ui/hide-menu" .}}{{end}}{{template "ui/alert-more" $names}}<ul{{if .Hide}} class="hide-each"{{end}}>{{range .Stacks}}<li><span><a href="{{.Href}}">{{.Name}}</a>{{with .On}} <i>{{.}}</i>{{end}}</span>{{with .Hide}}{{template "ui/hide-menu" .}}{{end}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}
 {{/* ui/other-containers: containers with a problem that are in no stack of Brine's: Items and More, how many the Needs
      attention page shows beyond them. They are not counted: each says what it is, and none is Brine's to mend. */ -}}
 {{define "ui/other-containers"}}{{if .Items}}<section class="other-containers" aria-labelledby="other-heading">
@@ -19,4 +19,8 @@
   {{if .Items}}{{template "ui/attention-items" (dict "Items" .Items "ID" "attention" "Label" "Needs attention")}}{{else if not .NotRead}}{{template "ui/okline" "Nothing needs you"}}{{end}}
   {{if .NotRead}}{{if .Reread}}<p class="ui-note" role="status" data-unread>Reading {{.NotRead}}…</p>{{else}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-unread" ""))}}<b>{{.NotRead}}</b> <span>containers not read</span>{{template "ui/alert-end"}}{{end}}{{end}}
   {{template "ui/other-containers" (dict "Items" .Others)}}
+  {{if .Hidden}}<section class="hidden-messages" aria-labelledby="hidden-heading">
+    <h2 id="hidden-heading" class="ui-section-title" tabindex="-1">Hidden</h2>
+    <div class="ui-alerts hidden-list" role="list" aria-label="Hidden">{{template "ui/hidden-list" .Hidden}}</div>
+  </section>{{end}}
 </div>{{end}}

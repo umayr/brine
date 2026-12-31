@@ -133,6 +133,7 @@ GET /stacks/{host}/{name}/restore	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /stacks/{host}/{name}/variables	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /variables	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /web/attention/count	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/attention/hidden	viewer	-	PUT:405 PATCH:405 DELETE:405
 GET /web/attention/hosts	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/catalog/{source}/{app}	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /web/containers	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -302,6 +303,7 @@ POST /stacks/{host}/{name}/recipe/skip	owner	csrf	GET:405 PUT:405 PATCH:405 DELE
 POST /stacks/{host}/{name}/restore	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /stacks/{host}/{name}/variables	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /variables	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /web/attention/hidden	deployer	csrf	PUT:405 PATCH:405 DELETE:405
 POST /web/catalog/{source}/{app}	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /web/compose	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/compose/running	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
@@ -346,7 +348,6 @@ POST /web/stacks/{host}/{name}/approval/on	owner	csrf	GET:405 PUT:405 PATCH:405 
 POST /web/stacks/{host}/{name}/auto-rollback	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/destination	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
-POST /web/stacks/{host}/{name}/backups/not-needed	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/backups/run	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/change/discard	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

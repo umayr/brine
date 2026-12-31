@@ -234,8 +234,10 @@
     }, true);
   }
 
-  // A notice that leaves by itself; one with a reason (why) stays until its cross is pressed.
-  function showToast(msg, type = 'info', why = '') {
+  // A notice that leaves by itself; one with a reason (why) stays until its cross is pressed. An action
+  // ({label, press, leaves}) keeps it twice as long, and for as long as the keyboard or the pointer is on it; leaves is
+  // told before it goes by itself.
+  function showToast(msg, type = 'info', why = '', action = null) {
     const { box, text } = BrineUI.alert(document, { error: 'wrong', success: 'done' }[type] || 'waiting', '', why);
     text.textContent = msg; // never interpret server output as HTML
     for (const other of document.querySelectorAll('[data-toast]')) if (other.dataset.toast === msg) other.remove();
@@ -250,6 +252,23 @@
       actions.className = 'ui-alert-actions';
       actions.append(close);
       box.append(actions);
+    } else if (action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ui-button ui-button-outline ui-button-sm';
+      button.textContent = action.label;
+      button.onclick = () => { box.remove(); action.press(); };
+      const actions = document.createElement('div');
+      actions.className = 'ui-alert-actions';
+      actions.append(button);
+      box.append(actions);
+      const leave = () => {
+        if (!box.isConnected) return;
+        if (box.matches(':hover') || box.querySelector(':focus-visible')) return void setTimeout(leave, 1000);
+        action.leaves?.();
+        box.remove();
+      };
+      setTimeout(leave, 2 * BrineUI.duration('--toast-duration', 4000));
     } else setTimeout(() => box.remove(), BrineUI.duration('--toast-duration', 4000));
     // An open dialog covers the page, so what happens in it is said in it.
     const dialog = document.querySelector('dialog[open] .ui-dialog-panel');
@@ -258,6 +277,7 @@
       box.setAttribute('role', 'alert');
       dialog.append(box);
     }
+    return box;
   }
 
   function confirmAction(title, message, onConfirm, opts = {}) {
