@@ -36,7 +36,7 @@ Press **Delete** and type the stack's name. No volume is deleted. The stack's [f
 | Brine's own host | The app is taken down first. Its data folder stays, and a new stack of that name finds it |
 | A paired host | Only Brine's record goes. Run **Teardown** first |
 
-Tick **Also delete the secret files Brine wrote there** to remove them. Other files stay.
+Tick **Also delete the secret files Brine wrote there** to remove them. Other files stay. The stack's links to a secret store go with it.
 
 ## If a down or teardown fails
 

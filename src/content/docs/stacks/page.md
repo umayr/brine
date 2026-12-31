@@ -68,7 +68,7 @@ The label takes an `http` or `https` address, or a bare host name, which opens w
 | Tab | What is there |
 |---|---|
 | **Overview** | The last deploy, what needs you, and the containers |
-| **Compose** | The stack's files, with **Validate** and [**Edit**](/stacks/editor/) |
+| **Compose** | The stack's files, with **Validate** and [**Edit**](/stacks/editor/). `+2 −2` is what changed since the last deploy. **Used by** opens the container that uses the file |
 | **Logs** | All containers together, or one of them |
 | **Jobs** | [Jobs](/stacks/jobs/#run-it-by-hand), only for a stack that has them |
 | **Variables** | [Variables](/stacks/variables/) and [secrets](/stacks/secrets/) |

@@ -66,7 +66,7 @@ Neither stops anything there, so ports or names can clash.
 |---|---|
 | **Memory limit** | 5 to 95 percent of the host's memory, per container. Off at first |
 | **Process limit** | Processes per container. Off at first |
-| **Log file size**, **Log files kept** | Rotate logs at a size in MiB. Off at first. Podman keeps one file |
+| **Log file size**, **Log files kept** | Rotate logs at a size in MiB. Off at first. Podman keeps one file. Does nothing for `journald`, and the plan says so |
 | **Free disk before a deploy** | GiB. 2 at first, 0 checks nothing. With less free, pulls and deploys are refused |
 
 A recipe's own value wins. Running containers change only at their next deploy. **Plan** marks each change *host default*.

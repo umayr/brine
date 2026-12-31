@@ -143,7 +143,7 @@ dill job migrate
 dill job migrate --retry
 ```
 
-The services it depends on must already run. `--retry` is for an [unknown outcome](/dill/failures/#rerun-a-job). Read the last run with `docker logs` on its `dill-job-…` container.
+The services it depends on must already run. A job whose last run waits for another try is refused. `--retry` is for an [unknown outcome](/dill/failures/#rerun-a-job). Read the last run with `docker logs` on its `dill-job-…` container.
 
 ## Variables and exit codes
 

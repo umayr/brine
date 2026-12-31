@@ -53,7 +53,7 @@ If Brine cannot tell what happened, the move waits for you. Press **Continue**.
 
 While it moves, you can edit the stack's files but nothing else. You can close the page.
 
-Until you delete the old data, a new stack of the same name cannot start on the old host.
+Until you delete the old data, a new stack of the same name cannot start on the old host. Containers kept from a **Take over** stay there too, stopped. Find them under **Containers**.
 
 **Cancel move** works until the target changes. It deletes the copies and leaves the app down. Press **Plan** to start it on the old host.
 

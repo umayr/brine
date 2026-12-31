@@ -13,6 +13,8 @@ See what would change on the host, then apply it.
 
 ![A plan that changes an image, with the difference open](shot:plan)
 
+For a changed file, such as `prometheus.yml`, the plan shows its lines since the last deploy, with a count such as `+2 −2`. It also names the containers that restart for it. A file such as `.env` shows the count only.
+
 A failed check turns **Apply** off. A check that could not be made only warns. For a missing shared network, press **Create network**.
 
 ## Choose options
