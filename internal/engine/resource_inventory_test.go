@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -80,6 +81,41 @@ func TestResourceInventoryProjection(t *testing.T) {
 	if got.Networks[0].UsageSignal() != "not-flagged" || got.Volumes[1].UsageSignal() != "not-flagged" ||
 		got.Networks[1].UsageSignal() != "unused-candidate" || got.Volumes[0].UsageSignal() != "unused-candidate" {
 		t.Fatal("an observed attachment was flagged as an unused candidate, or valid unrelated candidates lost")
+	}
+}
+
+// Nothing mounts the volumes Dill keeps as notes, and none is called unused.
+func TestResourceInventoryKeepsDillsMarks(t *testing.T) {
+	const volumes = `{"Volumes":[
+		{"Name":"dill-move-1","Labels":{"dill.move-mark":"app","dill.move":"m1"}},
+		{"Name":"dill-snapshot-1","Labels":{"dill.snapshot-run":"r1","dill.job-stack":"app"}},
+		{"Name":"dill-state-1","Labels":{"dill.state-marker":"1"}},
+		{"Name":"dill-state-unlabelled"},
+		{"Name":"plain","Labels":{"dill.managed":"true","dill.stack":"app"}}]}`
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/volumes"):
+			w.Write([]byte(volumes))
+		default:
+			w.Write([]byte(`[]`))
+		}
+	}))
+	defer s.Close()
+	cli, err := client.NewClientWithOpts(client.WithHost(s.URL), client.WithVersion("1.45"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	got := (&DockerEngine{cli: cli}).ReadResourceInventory(context.Background())
+	said := map[string]string{}
+	for _, v := range got.Volumes {
+		said[v.Name] = v.UsageSignal()
+	}
+	want := map[string]string{"dill-move-1": "not-flagged", "dill-snapshot-1": "not-flagged", "dill-state-1": "not-flagged",
+		"dill-state-unlabelled": "not-flagged", "plain": "unused-candidate"}
+	if !maps.Equal(said, want) {
+		t.Fatalf("volumes: %v", said)
 	}
 }
 
