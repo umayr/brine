@@ -20,7 +20,9 @@ func (s stacks) Stack(id store.StackID) (string, string, error) {
 	return s[string(id)], string(id), nil
 }
 
-func (s stacks) Find(name string) (store.StackID, error) { return store.StackID(name), nil }
+func (s stacks) Finder() func(string) (store.StackID, error) {
+	return func(name string) (store.StackID, error) { return store.StackID(name), nil }
+}
 
 func members(names ...string) []Member {
 	var out []Member

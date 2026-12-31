@@ -1,8 +1,8 @@
 package auth
 
 // Sign-in through an OpenID Connect provider: the code flow with PKCE, state and
-// nonce. The provider is set by flags only, so that a stolen session cannot add
-// one. The local owner's password always works, whatever the provider does.
+// nonce. The provider is set by flags or the settings file only, so that a
+// stolen session cannot add one. The local owner's password always works, whatever the provider does.
 
 import (
 	"container/list"

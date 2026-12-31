@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -57,5 +58,42 @@ func TestFilesAreFoundByTheNameTheyWereWrittenUnder(t *testing.T) {
 	}
 	if d, err := s.read(); err != nil || d.Targets[web.ID][LocalTarget].Name != "web" {
 		t.Fatal("the name is not recorded", err)
+	}
+}
+
+// A deleted stack's bindings go by its ID alone, whatever it is called, and what
+// it wrote stays on record.
+func TestForgetDropsOnlyThatStacksBindings(t *testing.T) {
+	dir := t.TempDir()
+	stacks, err := store.NewFSStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(dir, stacks)
+	var ids []store.StackID
+	for _, host := range []string{"", "0123456789abcdef0123456789abcdef"} {
+		st, err := stacks.CreateFiles(host, "web", "compose.pkl", map[string]string{"compose.pkl": "// web\n"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Set(st.ID, "token", 0, "me", &Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app", Key: "token"}); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, st.ID)
+	}
+	if err := s.markWritten(ids[0], "web", LocalTarget, "token"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stacks.Delete(ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Forget(ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Stacks(); err != nil || !slices.Equal(got, ids[1:]) {
+		t.Fatalf("bindings of %v: %v", got, err)
+	}
+	if got, err := s.Written(ids[0], LocalTarget); err != nil || !slices.Equal(got, []string{"token"}) {
+		t.Fatalf("written %v: %v", got, err)
 	}
 }

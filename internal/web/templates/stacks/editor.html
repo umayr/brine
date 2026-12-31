@@ -56,10 +56,10 @@
         {{if not .PlainFile}}<button type="button" data-bar id="validate-btn" class="ui-button ui-button-ghost"
           {{if .NestedFile}}aria-disabled="true" data-idle="{{$why := "Validate checks the entrypoint. Save this file, then validate that one."}}{{$why}}" data-tip="{{$why}}"{{else}}hx-post="/web/stacks/{{.Ref}}/validate" hx-sync="#editor-form:abort" hx-target="#edit-result" hx-swap="innerHTML" hx-include="[name=pkl_content],[name=active_file]"{{end}}>Validate</button>
         <button type="button" data-bar id="fmt-btn" class="ui-button ui-button-ghost"
-          {{if .NestedFile}}aria-disabled="true" data-idle="{{$why := "Files in folders cannot be formatted here."}}{{$why}}" data-tip="{{$why}}"{{else}}hx-post="/web/stacks/{{.Ref}}/fmt" hx-sync="#editor-form:abort" hx-swap="none" hx-include="[name=pkl_content],[name=active_file]"{{end}}>Format</button>{{end}}
-        {{template "ui/insert-block-button"}}
+          {{if .NestedFile}}aria-disabled="true" data-idle="{{$why := "Files in folders cannot be formatted here."}}{{$why}}" data-tip="{{$why}}"{{else}}hx-post="/web/stacks/{{.Ref}}/fmt" hx-sync="#editor-form:abort" hx-swap="none" hx-include="[name=pkl_content],[name=active_file]"{{end}}>Format</button>
+        {{template "ui/insert-block-button"}}{{end}}
       </div>
-      {{template "ui/insert-block-menu" .Snippets}}
+      {{if not .PlainFile}}{{template "ui/insert-block-menu" .Snippets}}{{end}}
     </div>
     {{template "editor-files" .}}
     <textarea id="pkl-editor" aria-label="{{if .PlainFile}}File contents{{else}}Pkl file contents{{end}}: {{.ActiveFile}}" name="pkl_content" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-edit-height);" required>{{.PklContent}}</textarea>
@@ -146,6 +146,7 @@ const view = createBrinePklEditor(ta, {
   maxHeight: 'var(--editor-edit-height)',
   snippets: {{toJSON .SnippetCompletions}},
   plain: {{.PlainFile}},
+  file: '{{.ActiveFile}}',
   answer: document.getElementById('edit-result'),
   variables: {{toJSON .VariableNames}},
   template: {{toJSON .TemplateSettings}},

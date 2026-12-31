@@ -62,7 +62,7 @@ func TestPagesAskForStaticFilesByContent(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"theme.js", "theme.css", "vendor/brine.css", "vendor/app.js", "vendor/htmx.min.js", "stack-page.js", "vendor/editor.js"} {
+	for _, name := range []string{"theme.js", "theme.css", "vendor/brine.css", "vendor/app.js", "vendor/htmx.min.js", "stack-page.js", "vendor/editor.js", "vendor/modes.js"} {
 		if !seen[staticURL(name)] {
 			t.Errorf("no page asked for %s; the pages read were %d", name, len(seen))
 		}

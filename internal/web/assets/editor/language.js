@@ -6,7 +6,7 @@ import { pklParser } from './parser.js';
 
 export const pklLanguage = StreamLanguage.define(pklParser);
 
-const colours = HighlightStyle.define([
+export const colours = HighlightStyle.define([
   { tag: tags.comment, color: 'var(--code-comment)' },
   { tag: [tags.keyword, tags.operator], color: 'var(--code-keyword)' },
   { tag: tags.string, color: 'var(--code-string)' },

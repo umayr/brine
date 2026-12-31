@@ -54,6 +54,7 @@ async function attachEditor(textarea) {
     snippets: JSON.parse(byId('pkl-source').dataset.snippets),
     schema: page.dataset.schema,
     plain: Boolean(name) && !name.endsWith('.pkl'),
+    file: name,
   });
 }
 
@@ -235,6 +236,10 @@ function showFile(index) {
   active = index;
   for (const tab of pkl.querySelectorAll('.nf-tab')) tab.setAttribute('aria-pressed', String(Number(tab.dataset.idx) === index));
   for (const panel of pkl.querySelectorAll('.nf-panel')) panel.hidden = Number(panel.dataset.idx) !== index;
+  // The blocks are Pkl.
+  const plain = !byId(`nf-panel-${index}`).querySelector('input[name="filename"]').value.endsWith('.pkl');
+  pkl.querySelector('[data-blocks-button]').hidden = plain;
+  if (plain) pkl.querySelector('[data-blocks-menu]').hidden = true;
 }
 
 function askName(open) {

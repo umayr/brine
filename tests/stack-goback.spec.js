@@ -81,13 +81,7 @@ test('going back is applied and the stack says an earlier version runs', async (
   await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
   await page.locator('#stack-host-history').getByRole('button', { name: /^Go back to / }).last().click();
   const review = page.locator('[data-host-review]'), outcome = page.locator('#stack-deploy [data-host-outcome]');
-  const again = page.getByRole('button', { name: 'Plan again' });
-  // The image updates spec writes to this stack too, which makes a plan out of date.
-  await expect(async () => {
-    if (await again.isVisible()) await again.click();
-    await review.locator('[data-host-apply-button]').click({ timeout: 2000 });
-    await expect(outcome).toBeVisible({ timeout: 3000 });
-  }).toPass({ timeout: 20000 });
+  await review.locator('[data-host-apply-button]').click();
   await expect(outcome).toHaveText('Went back to revision a1b2c3d');
   await page.reload();
   await expect(page.locator('#stack-earlier-version')).toContainText('revision a1b2c3d');

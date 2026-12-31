@@ -714,8 +714,8 @@ class SnapshotKeep {
 }
 
 /// Saves a service's data before an update changes its image, by a command run
-/// in a container of its own. Dill does not know where the data goes. It saves
-/// only: restoring is by hand.
+/// in a container of its own, and puts it back with `restore`. Dill does not
+/// know where the data goes.
 ///
 /// The command gets `DILL_SNAPSHOT_ID`, `DILL_SNAPSHOT_OPERATION`,
 /// `DILL_SNAPSHOT_STACK` and `DILL_SNAPSHOT_SERVICE` in its environment and is

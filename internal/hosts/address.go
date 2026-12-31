@@ -66,18 +66,31 @@ func StackAt(names Namer, host, name string) string {
 
 // FindStack is the stack that the two parts of an address name.
 func FindStack(stacks *store.FSStore, names Names, hostName, name string) (*store.Stack, error) {
+	return find(stacks.Find, names, hostName, name)
+}
+
+func find(stack func(host, name string) (*store.Stack, error), names Names, hostName, name string) (*store.Stack, error) {
 	host, ok := ByAddressName(names, hostName)
 	if !ok {
 		return nil, fmt.Errorf("stack %q %w", name, store.ErrStackNotFound)
 	}
-	return stacks.Find(host, name)
+	return stack(host, name)
 }
 
 // FindAt is FindStack for the "host/name" that StackAt gives.
 func FindAt(stacks *store.FSStore, names Names, at string) (*store.Stack, error) {
-	hostName, name, ok := strings.Cut(at, "/")
-	if !ok {
-		return nil, fmt.Errorf("stack %q %w", at, store.ErrStackNotFound)
+	return Finder(stacks, names)(at)
+}
+
+// Finder is FindAt for the many stacks of one list or form, as
+// [store.FSStore.Finder] is.
+func Finder(stacks *store.FSStore, names Names) func(at string) (*store.Stack, error) {
+	stack := stacks.Finder()
+	return func(at string) (*store.Stack, error) {
+		hostName, name, ok := strings.Cut(at, "/")
+		if !ok {
+			return nil, fmt.Errorf("stack %q %w", at, store.ErrStackNotFound)
+		}
+		return find(stack, names, hostName, name)
 	}
-	return FindStack(stacks, names, hostName, name)
 }
