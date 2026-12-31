@@ -232,6 +232,7 @@ A mount takes exactly one of `volume`, `bind` and `tmpfs = true`.
 | `remove` | none | Command that deletes a stored copy |
 | `keep` | required | `{ count = 5 }`, `{ age = 30.d }` or both |
 | `saveWhile` | `"stopped"` | Or `"running"` |
+| `schedule` | none | When Brine [saves by itself](/backups/data/#save-every-night): `every`, `at`, `day`, `zone` |
 | `timeout` | none | Per command. A restore and its safety copy default to 6 hours |
 | `user`, `environment`, `secrets`, `mounts`, `pullPolicy` | as a service | |
 

@@ -91,11 +91,12 @@ Starting a job answers when it has started, not when it ends. The answer is `{"r
 |---|---|
 | `POST …/job` | `{"job":"name"}` runs it from the current files; `retry_job` to retry |
 | `POST …/jobs/{job}/run` | Runs it as last deployed |
-| `GET …/jobs` | Each job with its current and last run, `schedule`, `next` and `paused` |
+| `GET …/jobs` | Each job with its current and last run, `schedule`, `next` and `paused`. `saves` lists the services that are saved on a schedule |
 | `GET …/jobs/{job}/runs` | Its runs, newest first |
 | `GET …/jobs/{job}/runs/{run}/log` | A run's log as plain text |
 | `POST …/jobs/{job}/runs/{run}/stop` | Stop a run |
 | `POST …/jobs/{job}/pause`, `…/resume` | Stop or go on starting it by its schedule |
+| `POST …/saves/{service}/pause`, `…/resume` | Stop or go on saving a service by its schedule |
 | `GET …/waiting` | What waits for a job to end |
 | `DELETE …/waiting` | Cancel what waits |
 
@@ -175,7 +176,7 @@ A viewer reads runs, groups and attention. The rest is the owner's.
 
 | Route | Does |
 |---|---|
-| `GET /api/attention` | What **Needs attention** shows: `not_judged` names what was not looked at, `off` the warnings turned off |
+| `GET /api/attention` | What **Needs attention** shows: `not_judged` names what was not looked at, `off` the warnings turned off. A message put aside has `hidden: true`, and `hidden_until` if it returns by itself |
 | `GET /api/runs`, `/{id}` | Runs |
 | `POST /api/runs`; `PUT`, `DELETE /api/runs/{id}` | Save or delete a run. One with a schedule needs a browser session |
 | `POST /api/runs/{id}/plan`, `/start` | Deployer or owner |

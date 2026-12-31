@@ -54,6 +54,10 @@ For one job, add `zone = "Europe/Berlin"` to its `schedule`.
 
 Press **Pause** on the job's line, and **Resume** to go on. Times that pass meanwhile do not run later. **Run now** still works.
 
+## Save data at set times
+
+A service's [`snapshot` block](/backups/data/) takes the same `schedule`. Its line on the **Jobs** tab is called **Save**.
+
 ## If a time was missed
 
 The line says **missed**, when and why. **Needs attention** shows it too, and an [alert](/automation/alerts/) can tell you.

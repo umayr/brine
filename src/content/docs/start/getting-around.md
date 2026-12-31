@@ -29,6 +29,17 @@ Press `?` to see every shortcut. They do not act while you type in a field.
 | `a` | On a stack's page: apply the plan you see, at once |
 | `l`, `e`, `o` | On a stack's page: logs, edit, open the app |
 
+## Put a message aside
+
+The **Dashboard** lists what needs you.
+
+1. Press **Hide** on a message.
+2. Choose when to be reminded, or **Keep hidden**.
+
+It comes back earlier if something new happens, such as another failed deploy. To bring it back yourself, open **Needs attention** and press **Show** under **Hidden**.
+
+A message is hidden for everyone who uses this Brine. [Alerts](/automation/alerts/) are still sent.
+
 ## Add Brine to your phone
 
 1. [Make Brine reachable](/start/install/#use-it-without-a-tunnel) from the phone. The install commands alone do not.

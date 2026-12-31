@@ -37,6 +37,8 @@ The destination shows **Not delivered** and why. Brine tries up to 8 times over 
 
 Under **Needs attention** on **Settings → Alerts**, switch off **No backup**, **Changed outside Brine**, **Disk full** or **Trigger expired**. A destination's disk alert is still sent.
 
+For a single message, press [**Hide**](/start/getting-around/#put-a-message-aside) on it.
+
 <details>
 <summary>Which messages you get</summary>
 
@@ -51,11 +53,11 @@ On at first:
 - a backup failed or is overdue;
 - a snapshot save failed;
 - a scheduled run was skipped;
-- a [scheduled job](/stacks/scheduled-jobs/) was missed;
+- a [scheduled job](/stacks/scheduled-jobs/) or save was missed;
 - a move of a stack waits for you;
 - an automatic deploy is waiting for you.
 
-A disk alert needs [**Metrics history**](/automation/metrics/#see-charts). A destination that you saved keeps its ticks: press **Edit** to tick **A job failed**, **A scheduled job was missed** and **A disk is 90% full**.
+A disk alert needs [**Metrics history**](/automation/metrics/#see-charts). A destination that you saved keeps its ticks: press **Edit** to tick **A job failed**, **A scheduled job or save was missed** and **A disk is 90% full**.
 
 Off at first: successful deploys, deploys waiting for approval, newer images, later versions and pinned images behind their tag.
 
