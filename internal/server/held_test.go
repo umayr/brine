@@ -57,7 +57,12 @@ type heldFixture struct {
 
 func newHeldFixture(t *testing.T) *heldFixture {
 	t.Helper()
-	f := &heldFixture{ssoServer: ssoServerOf(t, auth.OIDCConfig{}), dataDir: t.TempDir()}
+	return heldFixtureOf(t, auth.OIDCConfig{})
+}
+
+func heldFixtureOf(t *testing.T, oidc auth.OIDCConfig) *heldFixture {
+	t.Helper()
+	f := &heldFixture{ssoServer: ssoServerOf(t, oidc), dataDir: t.TempDir()}
 	f.stacks = testutil.Stacks(t, f.dataDir)
 	f.mine = testutil.Create(t, f.stacks, heldMine, "// mine\n")
 	f.other = testutil.Create(t, f.stacks, heldOther, "// theirs\n")
