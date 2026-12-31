@@ -53,7 +53,7 @@ To use a file such as `nginx.conf`, [mount it in the app](/stacks/variables/#add
 - A file that is not text can be downloaded and replaced, not edited. In a stack from Git it can only be downloaded.
 - In a stack from Git, files with names such as `.env` or `server.key` are not listed or saved.
 - **Validate** and **Format** do not work on a file in a folder.
-- The editor creates `.pkl` files at the top level only.
+- A new `.pkl` file goes at the top level. Other files can be in folders, such as `conf/nginx.conf`.
 - Brine reads the entrypoint first, `compose.pkl` unless you change it. Open a file to find **Set as entrypoint** and **Delete file**.
 
 </details>

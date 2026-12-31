@@ -5,6 +5,8 @@ description: Keep a stack's files in a Git repository, deploy new commits automa
 
 Keep your stack files in Git and deploy what you commit.
 
+No repository of your own? [Clone the stack's files from Brine](/stacks/git-access/) instead.
+
 :::caution
 Git runs as Brine's user, with access to its files and network. Add only repositories and logins that you trust.
 :::
