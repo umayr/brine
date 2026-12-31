@@ -254,3 +254,20 @@ test('switches of their own forms stand as close as the rows of one form', async
   const agents = await pitch('/settings/agents', 'input.ui-switch[name="tool"]');
   expect(await pitch('/settings/alerts', '#needs-attention input.ui-switch')).toBe(agents);
 });
+
+test('at 320 px the tabs of a stack scroll in one line, with the chosen one in view', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(root + `${stackPath('orchard')}?tab=jobs`);
+  const list = page.getByRole('tablist', { name: 'Stack sections' });
+  await expect(page.locator('#tab-Jobs')).toHaveAttribute('aria-selected', 'true');
+  const tops = await list.locator('[role="tab"]:visible').evaluateAll(all => all.map(tab => tab.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+  const inView = id => list.evaluate((box, id) => {
+    const outer = box.getBoundingClientRect(), own = document.getElementById(id).getBoundingClientRect();
+    return own.left >= outer.left - 1 && own.right <= outer.right + 1;
+  }, id);
+  await expect.poll(() => inView('tab-Jobs')).toBe(true);
+  await page.locator('#tab-Jobs').press('Home');
+  await expect.poll(() => inView('tab-Overview')).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});

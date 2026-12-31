@@ -6,6 +6,16 @@
     const tab = name => tabs.find(item => item.dataset.stackTab === name);
     const legacy = { '#history': 'history', '#variables': 'variables' };
     let active;
+    // Where the tabs scroll sideways, the chosen one is brought into view. A tab
+    // behind More is not among them.
+    function reveal() {
+      const chosen = list.querySelector('[aria-selected="true"]');
+      if (!chosen?.getClientRects().length) return;
+      const box = list.getBoundingClientRect(), own = chosen.getBoundingClientRect();
+      if (own.left < box.left) list.scrollLeft -= box.left - own.left;
+      else if (own.right > box.right) list.scrollLeft += own.right - box.right;
+    }
+    new ResizeObserver(reveal).observe(list);
 
     function select(next, focus = false) {
       // An account that is given no source has no Compose tab, and only the
@@ -22,6 +32,7 @@
       document.getElementById('stack-containers-refresh').hidden = name !== 'Overview';
       const jobs = document.getElementById('stack-jobs-refresh');
       if (jobs) jobs.hidden = name !== 'Jobs';
+      reveal();
       const url = new URL(location.href);
       if (name === list.dataset.defaultTab) url.searchParams.delete('tab');
       else url.searchParams.set('tab', name.toLowerCase());
