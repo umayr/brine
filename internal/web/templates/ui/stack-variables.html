@@ -9,7 +9,19 @@
   </div>
   <div id="variables-note" class="stack-help stack-note" hidden><p>Values may appear in plans, logs and container inspection.</p><p>In Pkl, <code>dill.variable("PORT", 8080)</code> reads one, after <code>import "dill:helpers" as dill</code>. A stack's value goes before the shared one.</p></div>
   <div id="stack-variables-ahead"></div>
-  <div id="stack-variables-content">
+  {{- /* Read when the tab is opened. The page that answers a save that failed has it, to say why. */}}
+  {{if .Variables.Read}}<div id="stack-variables-content">{{template "ui/stack-variables-content" .}}</div>
+  {{else}}<div id="stack-variables-content" hx-get="/web/stacks/{{$ref}}/variables" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":20000}' data-failed-template="variables-not-read" data-failed-first><div class="stack-loading" role="status">Loading variables…</div></div>
+  <template id="variables-not-read">{{template "inventory-not-read" (dict "What" "Variables" "URL" (printf "/web/stacks/%s/variables" $ref) "Body" "stack-variables-content")}}</template>{{end}}
+</section>
+{{if .ManagedSecrets}}
+<section class="stack-part" aria-labelledby="stack-secrets-title">
+  <div class="stack-section-head"><h2 id="stack-secrets-title" class="ui-section-title">Secrets</h2><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Providers</a></div>
+  <div id="stack-secrets-body" data-swap-refusals hx-get="/web/stacks/{{$ref}}/managed-secrets" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":30000}'><p class="ui-none" role="status">Loading secrets…</p></div>
+</section>
+{{end}}{{end}}
+
+{{define "ui/stack-variables-content"}}{{$name := .Stack.Name}}{{$ref := .Ref}}
   {{if .Variables.Unavailable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Variables not readable" "Why" "Their file could not be read, so what is set is not known." "Role" "alert")}}
   {{else}}
     {{with .Variables.Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
@@ -44,11 +56,4 @@
       <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save">Add variable</button></div>
     </form>
   {{end}}
-  </div>
-</section>
-{{if .ManagedSecrets}}
-<section class="stack-part" aria-labelledby="stack-secrets-title">
-  <div class="stack-section-head"><h2 id="stack-secrets-title" class="ui-section-title">Secrets</h2><a href="/settings/secrets" class="ui-button ui-button-ghost ui-button-sm">Providers</a></div>
-  <div id="stack-secrets-body" data-swap-refusals hx-get="/web/stacks/{{$ref}}/managed-secrets" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":30000}'><p class="ui-none" role="status">Loading secrets…</p></div>
-</section>
-{{end}}{{end}}
+{{end}}

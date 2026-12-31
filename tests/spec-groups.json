@@ -86,6 +86,7 @@
     "snippet-save-feedback.spec.js",
     "snippets-accessibility.spec.js",
     "stack-snapshots.spec.js",
+    "stack-tabs.spec.js",
     "stack-versions.spec.js",
     "templates.spec.js",
     "variables-limit.spec.js",

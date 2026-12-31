@@ -184,11 +184,13 @@
     {{if and (or .Stack.Host .LocalDeploy) (not .Owner)}}
     <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>History: signed-in owner only</span></p>
     {{else if or .Stack.Host .LocalDeploy}}
-    <div id="stack-host-history" hx-get="/web/stacks/{{$ref}}/host/history" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
+    <div id="stack-host-history" hx-get="/web/stacks/{{$ref}}/host/history" hx-trigger="load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}' data-failed-template="history-not-read" data-failed-first>
       <div class="stack-loading" role="status">Loading history…</div>
     </div>
     <div id="versions-result" role="status"></div>
-    <div id="stack-snapshots" hx-get="/web/stacks/{{$ref}}/host/snapshots" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'></div>
+    <div id="stack-snapshots" hx-get="/web/stacks/{{$ref}}/host/snapshots" hx-trigger="load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}' data-failed-template="snapshots-not-read" data-failed-first></div>
+    <template id="history-not-read">{{template "inventory-not-read" (dict "What" "History" "URL" (printf "/web/stacks/%s/host/history" $ref) "Body" "stack-host-history")}}</template>
+    <template id="snapshots-not-read">{{template "inventory-not-read" (dict "What" "Saved data" "URL" (printf "/web/stacks/%s/host/snapshots" $ref) "Body" "stack-snapshots")}}</template>
     {{end}}
   </section>
 

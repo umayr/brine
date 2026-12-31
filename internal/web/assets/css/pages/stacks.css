@@ -275,7 +275,7 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 .stack-tab-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 /* loading row and inline errors */
-.stack-loading { display: grid; grid-template-columns: 1rem minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); margin: 0; font-size: var(--font-size-sm); }
+.stack-loading { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); margin: 0; font-size: var(--font-size-sm); }
 .stack-loading .ui-spinner { width: 1rem; height: 1rem; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .stack-loading .ui-spinner { animation: none; } }
 
