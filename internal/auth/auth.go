@@ -106,9 +106,10 @@ type session struct {
 	// when it does not say); empty for the local owner.
 	person string
 	authed time.Time
-	// held is set for a person who has lines and no role. role is then viewer,
-	// and each request says what their lines give; see admitHeld.
-	held bool
+	// lined is set for a person who has lines and no role, and held for one of
+	// those without a line for all stacks. role is that line's, or viewer, and
+	// each request says what their lines give; see raise and admitHeld.
+	lined, held bool
 	// adding is a second factor begun here, and challenge what a passkey was
 	// last asked to sign here. Authenticator.mu guards both.
 	adding    *addingFactor
@@ -137,6 +138,10 @@ type requestInfo struct {
 	// address, which they were admitted for.
 	held      *access
 	heldStack *BoundStack
+	// raised is what the lines of a person with one for all stacks cover, and
+	// most the highest role the credential may have on a stack.
+	raised *access
+	most   Role
 }
 
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
@@ -222,10 +227,12 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			info := requestInfo{method: "cookie", user: sess.user, csrf: sess.csrf, role: sess.role, person: sess.person}
 			route, _ := a.route(r)
 			refused := 0
-			if sess.held {
-				info.held = a.resolve(a.linesOf(sess.person))
+			if sess.lined {
+				info = a.lined(info, a.linesOf(sess.person), RoleDeployer)
+			}
+			if info.held != nil {
 				info, refused = a.admitHeld(r, info, RoleDeployer)
-			} else if !a.permits(r, sess.role) && !(sess.person != "" && personRoutes[route]) {
+			} else if info = a.raise(r, info); !a.permits(r, info.role) && !(sess.person != "" && personRoutes[route]) {
 				refused = http.StatusForbidden
 			}
 			if refused != 0 {
@@ -316,7 +323,7 @@ func (a *Authenticator) whoseToken(secret string) (info requestInfo, expires tim
 	}
 	info = requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer, token: a.tokenID(secret)}
 	if lines != nil {
-		info.held = a.resolve(lines)
+		info = a.lined(info, lines, info.role)
 	}
 	return info, expires, revoked, true
 }
@@ -337,8 +344,10 @@ func (a *Authenticator) judgeToken(r *http.Request, info requestInfo) (requestIn
 	case info.held != nil:
 		info, status := a.admitHeld(r, info, info.role)
 		return info, status, ""
-	case !a.permits(r, info.role) && !(info.proposer != nil && a.permitsProposal(r, info.proposer)):
-		return info, http.StatusForbidden, ""
+	default:
+		if info = a.raise(r, info); !a.permits(r, info.role) && !(info.proposer != nil && a.permitsProposal(r, info.proposer)) {
+			return info, http.StatusForbidden, ""
+		}
 	}
 	return info, 0, ""
 }

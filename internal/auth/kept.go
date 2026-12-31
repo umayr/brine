@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -80,11 +81,12 @@ func keyName(hash []byte) string {
 func (a *Authenticator) Resume(ctx context.Context, g Grant, stack store.StackID, made time.Time) (context.Context, bool) {
 	info, lines, ok := a.resume(g)
 	if ok && lines != nil {
-		info.held = a.resolve(lines)
+		most := info.role
+		info = a.lined(info, lines, most)
 		info.heldStack = &BoundStack{ID: stack, Made: made}
-		role := info.held.level(stack, made).role()
+		role := cmp.Or(info.held, info.raised).level(stack, made).role()
 		if info.limit == nil {
-			info.role = min(info.role, role)
+			info.role = min(most, role)
 		} else {
 			info.limit.Right = min(info.limit.Right, mostRight(role))
 			info.role = info.limit.Right.role()

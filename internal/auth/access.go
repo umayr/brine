@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -14,9 +15,11 @@ import (
 )
 
 // A person who signed in through the provider has a role for every stack, or
-// lines: a level on chosen stacks. One with lines and no role is "held". A held
-// person reaches only heldRoutes, and on each stack's routes has the role that
-// their level for that stack gives.
+// lines: a level on chosen stacks. With a line for all stacks they have the role
+// of its level on every route, as anyone with that role, and on a stack's own
+// routes the higher of it and what their other lines give. Without one they are
+// "held": they reach only heldRoutes, and on each stack's routes have the role
+// that their level for that stack gives.
 
 // Level is what a line gives on the stacks it covers. Each may do what the ones
 // below it may. "propose" and "edit" are kept for later and refused.
@@ -90,6 +93,16 @@ func mostRole(lines []Line) (role Role) {
 	return role
 }
 
+// allRole is the role that a line for all stacks gives, or 0 without one.
+func allRole(lines []Line) (role Role) {
+	for _, l := range lines {
+		if l.All {
+			role = max(role, l.Level.role())
+		}
+	}
+	return role
+}
+
 // Group is a group of stacks as it is now.
 type Group struct {
 	Name   string
@@ -101,7 +114,7 @@ type Group struct {
 // that cannot be read is in none.
 func (a *Authenticator) SetGroups(read func() (map[string]Group, error)) { a.groups = read }
 
-// access is what a held person's lines cover as one request finds them.
+// access is what a person's lines cover as one request finds them.
 type access struct {
 	of     *Authenticator
 	all    Level
@@ -164,7 +177,7 @@ func (x *access) levelAt(host, name string) (Level, BoundStack) {
 	return x.level(id, made), BoundStack{ID: id, Name: name, Made: made}
 }
 
-// linesOf are a held person's lines now, or none for anyone else.
+// linesOf are the lines of a person who has no role, or none for anyone else.
 func (a *Authenticator) linesOf(handle string) []Line {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -185,11 +198,46 @@ func Held(ctx context.Context) bool {
 	return info.held != nil
 }
 
-// HeldDeploys reports whether ctx's held person may deploy some stack, and so
-// may make a token that does.
-func HeldDeploys(ctx context.Context) bool {
+// LinesDeploy reports whether some line of ctx's person lets them deploy, and
+// so make a token that does.
+func LinesDeploy(ctx context.Context) bool {
 	info, _ := ctx.Value(ctxKey{}).(requestInfo)
-	return info.held != nil && (info.held.all >= LevelDeploy || slices.ContainsFunc(info.held.stacks, func(s leveled) bool { return s.level >= LevelDeploy }))
+	lines := cmp.Or(info.held, info.raised)
+	return lines != nil && (lines.all >= LevelDeploy || slices.ContainsFunc(lines.stacks, func(s leveled) bool { return s.level >= LevelDeploy }))
+}
+
+// MayTakeOver reports whether ctx's request may have a deploy take over
+// containers that Dill did not make, which are of no stack. Someone whose right
+// to deploy is from lines for chosen stacks may not.
+func MayTakeOver(ctx context.Context) bool {
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	return info.held == nil && (info.raised == nil || info.raised.all >= LevelDeploy)
+}
+
+// lined is info with what the lines of its person cover, most being the highest
+// role its credential may have on any stack.
+func (a *Authenticator) lined(info requestInfo, lines []Line, most Role) requestInfo {
+	covered := a.resolve(lines)
+	if covered.all == 0 {
+		info.held = covered
+		return info
+	}
+	info.raised, info.most, info.role = covered, most, min(most, covered.all.role())
+	return info
+}
+
+// raise gives info, on a stack's own route, the role that the person's lines
+// give on that stack, where it is more than the one they have on every stack.
+func (a *Authenticator) raise(r *http.Request, info requestInfo) requestInfo {
+	if info.raised == nil {
+		return info
+	}
+	if host, name, inPath := a.routeStack(r); inPath {
+		if level, stack := info.raised.levelAt(host, name); level > 0 {
+			info.role, info.heldStack = max(info.role, min(info.most, level.role())), &stack
+		}
+	}
+	return info
 }
 
 // heldRoutes are the only routes a held person and their tokens reach. Any
@@ -383,7 +431,8 @@ var (
 )
 
 // SetAccess gives a person these lines in place of their role, or none, which
-// leaves them no access. Where the provider's groups give their role, that role
+// leaves them no access. Lines for all stacks alone are that role, and are kept
+// as it, so that saving it unchanged changes nothing. Where the provider's groups give their role, that role
 // wins and there is nothing to set. It ends what they have open.
 func (a *Authenticator) SetAccess(r *http.Request, handle string, lines []Line) error {
 	sess, ok := a.cookieSession(r)
@@ -407,6 +456,11 @@ func (a *Authenticator) SetAccess(r *http.Request, handle string, lines []Line) 
 	if len(given) == 0 {
 		given = nil
 	}
+	// What they are kept as: the lines, or the role that they amount to.
+	as, kept := "", given
+	if !a.oidc.groups() && len(given) > 0 && !slices.ContainsFunc(given, func(l Line) bool { return !l.All }) {
+		as, kept = mostRole(given).String(), nil
+	}
 	var was []Line
 	var role string
 	err := func() error {
@@ -429,8 +483,8 @@ func (a *Authenticator) SetAccess(r *http.Request, handle string, lines []Line) 
 				return ErrRoleFromProvider
 			}
 			role, was = one.Role, one.Lines
-			changed = one.Role != "" || !reflect.DeepEqual(one.Lines, given)
-			one.Role, one.Lines = "", given
+			changed = one.Role != as || !reflect.DeepEqual(one.Lines, kept)
+			one.Role, one.Lines = as, kept
 			one.Had = one.Had || given != nil
 			return nil
 		})
@@ -493,6 +547,14 @@ func (a *Authenticator) accessChanges(handle, role string, was, now []Line) []st
 	after, afterOrder, afterLine := levels(now)
 	var out []string
 	say := func(what string) { out = append(out, handle+": "+what) }
+	// A viewer's or a deployer's role is a line for all stacks.
+	if held, _ := ParseRole(role); held == RoleViewer || held == RoleDeployer {
+		level := LevelView
+		if held == RoleDeployer {
+			level = LevelDeploy
+		}
+		was, role = []Line{{All: true, Level: level}}, ""
+	}
 	if role != "" {
 		say("removed role " + role)
 	}

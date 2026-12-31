@@ -560,7 +560,7 @@ func (a *Authenticator) mintToken(r *http.Request, password, name string, role R
 	}
 	name = strings.TrimSpace(name)
 	most := sess.role
-	if sess.held {
+	if sess.lined {
 		// Their token is judged stack by stack when it is used.
 		most = mostRole(a.linesOf(sess.person))
 	}
@@ -1062,7 +1062,11 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 	}
 	sess.user, sess.person, sess.authed = handle, handle, who.authed
 	if sess.role = one.role(); sess.role == 0 {
-		sess.role, sess.held = RoleViewer, true
+		// Lines: the role of the one for all stacks, or held without it.
+		sess.lined, sess.role = true, allRole(one.Lines)
+		if sess.role == 0 {
+			sess.role, sess.held = RoleViewer, true
+		}
 	}
 	a.pruneLocked()
 	a.sessions[id] = sess

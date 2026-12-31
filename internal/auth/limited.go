@@ -151,7 +151,7 @@ func (l Limit) clone() *Limit {
 func Bounds(ctx context.Context) (stacks []BoundStack, bound bool) {
 	info, _ := ctx.Value(ctxKey{}).(requestInfo)
 	chosen := info.limit != nil && !info.limit.All
-	if info.held == nil || info.held.all > 0 {
+	if info.held == nil {
 		if !chosen {
 			return nil, false
 		}
@@ -401,7 +401,7 @@ func (a *Authenticator) limitedToken(secret string) (info requestInfo, expires t
 	// After the unlock below, as it reads the groups.
 	defer func() {
 		if ok && lines != nil {
-			info.held = a.resolve(lines)
+			info = a.lined(info, lines, info.role)
 		}
 	}()
 	a.mu.Lock()
@@ -451,6 +451,11 @@ func (a *Authenticator) permitsLimited(r *http.Request, info requestInfo) (reque
 		info.role = RoleViewer
 		listed = listed && heldRoutes[route]
 	}
+	// What the person's role on every stack leaves of the token's right.
+	if info.raised != nil {
+		right = min(right, mostRight(info.raised.all.role()))
+		info.role = right.role()
+	}
 	if !ok || !listed {
 		return info, http.StatusForbidden, "this token is limited to stacks and does not reach this"
 	}
@@ -466,6 +471,12 @@ func (a *Authenticator) permitsLimited(r *http.Request, info requestInfo) (reque
 			}
 			right = min(right, mostRight(level.role()))
 			info.role, info.heldStack = right.role(), &stack
+		}
+		if info.raised != nil {
+			if level, stack := info.raised.levelAt(host, name); level > 0 {
+				right = min(l.Right, mostRight(level.role()))
+				info.role, info.heldStack = right.role(), &stack
+			}
 		}
 	}
 	if right < need {
