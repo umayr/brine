@@ -115,6 +115,21 @@ type Reason struct {
 
 func (r *Reason) Error() string { return cmp.Or(r.Detail, r.Code) }
 
+// SinceError is why a move does not begin although its review refused nothing:
+// the review's page does not name it.
+type SinceError struct{ Why Reason }
+
+func (e *SinceError) Error() string {
+	why := e.Why.Error()
+	if e.Why.Host != "" {
+		why = "on " + e.Why.Host + ", " + why
+	}
+	if e.Why.Remedy != "" {
+		why += "; " + e.Why.Remedy
+	}
+	return "nothing was moved: " + why
+}
+
 // Item is one volume or folder and how far its copy is: "", or the state the
 // new host gave.
 type Item struct {
@@ -503,8 +518,9 @@ func (s *Service) Start(ctx context.Context, in StartInput) error {
 		return err
 	}
 	defer release()
-	if reasons, _ := s.work.Against(ctx, m); slices.ContainsFunc(reasons, func(r Reason) bool { return !r.Warning }) {
-		return ErrRefused
+	reasons, _ := s.work.Against(ctx, m)
+	if i := slices.IndexFunc(reasons, func(r Reason) bool { return !r.Warning }); i >= 0 {
+		return &SinceError{reasons[i]}
 	}
 	// The name is free on the target until the move says that it holds it.
 	return s.work.Claim(m, m.To.ID, func() error {
