@@ -124,9 +124,12 @@ func TestPushKilled(t *testing.T) {
 				t.Fatal(err)
 			}
 			if at.git != "" {
-				kill := "kill -9 $PPID; exit 1"
+				// It goes on a while: one that ends at once can be seen to have ended
+				// by a Brine that is not quite dead, which would go on to the next
+				// step.
+				kill := "kill -9 $PPID; exec sleep 1"
 				if at.when == "after" {
-					kill = `git "$@"; kill -9 $PPID; exit 0`
+					kill = `git "$@"; ` + kill
 				}
 				child.Git = filepath.Join(scratch, "git")
 				script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *%q*) %s;; esac\nexec git \"$@\"\n", strings.Replace(at.git, "NEW", command.New, 1), kill)
