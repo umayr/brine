@@ -56,6 +56,13 @@ func runLock(ctx context.Context, opts commandOptions, args []string) error {
 		}
 	}
 	path := filepath.Join(filepath.Dir(file), "dill.lock")
+	if opts.DryRun { // nothing is written, so no other writer has to wait
+		if _, err := buildLock(ctx, path, services, jobs, selectedServices, selectedJobs); err != nil {
+			return err
+		}
+		_, err := fmt.Printf("would write %s\n", path)
+		return err
+	}
 	reservation := path + ".reservation"
 	f, err := os.OpenFile(reservation, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -68,11 +75,7 @@ func runLock(ctx context.Context, opts commandOptions, args []string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	previous, err := config.ReadImageLock(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	lock, err := imagelock.Build(ctx, services, jobs, previous, selectedServices, selectedJobs, nil)
+	lock, err := buildLock(ctx, path, services, jobs, selectedServices, selectedJobs)
 	if err != nil {
 		return err
 	}
@@ -98,4 +101,14 @@ func runLock(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// buildLock pins the images, keeping what the lock at path has for those that
+// are not selected.
+func buildLock(ctx context.Context, path string, services, jobs map[string]string, selectedServices, selectedJobs map[string]bool) (*imagelock.Lock, error) {
+	previous, err := config.ReadImageLock(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return imagelock.Build(ctx, services, jobs, previous, selectedServices, selectedJobs, nil)
 }

@@ -5,6 +5,7 @@ package secretfiles
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -67,6 +68,8 @@ type Requirement struct {
 	Name     string
 	Grant    Grant
 	Conflict bool
+	// ConflictText says of a Conflict who grants what and what to do.
+	ConflictText string
 }
 
 // Requirements lists the secrets that services and jobs of a validated
@@ -77,12 +80,14 @@ func Requirements(cfg *config.DillConfig) []Requirement {
 	for _, declared := range cfg.Secrets {
 		req := Requirement{Name: declared.Name}
 		granted := false
+		var grants []string
 		for _, w := range workloads {
 			for _, g := range w.Workload.Secrets {
 				if g.Name != declared.Name {
 					continue
 				}
 				grant := Grant{UID: g.UID, GID: g.GID, Mode: g.Mode}
+				grants = append(grants, fmt.Sprintf("%s has uid %d, gid %d, mode %04o", workloadWords(w), g.UID, g.GID, g.Mode))
 				if !granted {
 					req.Grant, granted = grant, true
 				} else if grant != req.Grant {
@@ -90,12 +95,26 @@ func Requirements(cfg *config.DillConfig) []Requirement {
 				}
 			}
 		}
+		if req.Conflict {
+			req.ConflictText = "Secret " + req.Name + " is granted with different uid, gid or mode: " + strings.Join(grants, "; ") +
+				". Give every grant of it the same uid, gid and mode in the recipe."
+		}
 		if granted {
 			out = append(out, req)
 		}
 	}
 	slices.SortFunc(out, func(a, b Requirement) int { return strings.Compare(a.Name, b.Name) })
 	return out
+}
+
+func workloadWords(w config.StorageWorkload) string {
+	if service, ok := strings.CutPrefix(w.Name, config.SnapshotWorkload("")); ok {
+		return "the snapshot of " + service
+	}
+	if w.Job {
+		return "the job " + w.Name
+	}
+	return "the service " + w.Name
 }
 
 // Root is a secrets directory. It need not exist yet.

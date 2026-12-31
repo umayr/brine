@@ -46,6 +46,7 @@ func TestPlanRefusals(t *testing.T) {
 		"broken.pkl":    amends + `name = 1`,
 		"ungranted.pkl": amends + `engine = "docker"; secrets { "db" }; services { ["web"] { image = "busybox"; restart = "no" } }`,
 		"secrets.pkl":   amends + `name = "app"; engine = "docker"; secrets { "db" }; services { ["web"] { image = "busybox"; restart = "no"; secrets { ["db"] {} } } }`,
+		"conflict.pkl":  amends + `name = "app"; engine = "docker"; secrets { "db" }; services { ["web"] { image = "busybox"; restart = "no"; secrets { ["db"] {} } } ["other"] { image = "busybox"; restart = "no"; secrets { ["db"] { uid = 10 } } } }`,
 	})
 	recipe := func(file string) *host.Recipe { return &host.Recipe{Root: root, Entrypoint: file} }
 	up := func(change func(*host.Request)) host.Request {
@@ -91,5 +92,12 @@ func TestPlanRefusals(t *testing.T) {
 		if name == "missing secret" && (len(failure.Secrets) != 1 || failure.Secrets[0].Name != "db" || failure.Secrets[0].Status != host.SecretMissing) {
 			t.Error(name, failure.Secrets)
 		}
+	}
+	// No file satisfies two grants that differ: the refusal says whose they are.
+	_, err = h.Plan(ctx, up(func(r *host.Request) { r.Recipe = recipe("conflict.pkl") }))
+	const said = "Secret db is granted with different uid, gid or mode: the service other has uid 10, gid 0, mode 0400; the service web has uid 0, gid 0, mode 0400. " +
+		"Give every grant of it the same uid, gid and mode in the recipe."
+	if !errors.As(err, &refusal) || refusal.Reason != host.ReasonSecretFileUnavailable || refusal.Detail != said {
+		t.Fatalf("conflicting grants: %v %+v", err, refusal)
 	}
 }
