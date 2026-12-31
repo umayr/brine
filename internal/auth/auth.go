@@ -66,6 +66,7 @@ type Authenticator struct {
 	public      *url.URL                                                  // --public-url; nil: not told
 	routes      chi.Routes                                                // see SetRoutes
 	pages       func(http.Handler) http.Handler                           // see SetPages
+	gitOn       func() bool                                               // see SetGit
 
 	noAuth bool
 	secure bool
@@ -81,6 +82,7 @@ type Authenticator struct {
 	attemptTable
 	starts      attemptTable
 	factorTries attemptTable
+	gitTries    attemptTable
 	// pending are the sign-ins between the password and the second factor, by
 	// the hash of their cookie. mu guards it.
 	pending     map[[sha256.Size]byte]*pendingSignIn
@@ -178,6 +180,10 @@ func (a *Authenticator) Enabled() bool { return a != nil && !a.noAuth }
 // sessions, and stores the authenticated identity in the request context.
 func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if gitAddress(r) {
+			a.serveGit(w, r, next)
+			return
+		}
 		if a == nil || a.noAuth {
 			next := a.inPages(next)
 			if !localDevRequest(r) {

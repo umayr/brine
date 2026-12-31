@@ -4,5 +4,5 @@ for (const code of document.querySelectorAll('[data-agent-origin]')) {
   if (!guess || guess === location.origin) continue;
   code.textContent = code.textContent.replace(guess, location.origin);
   const copy = code.nextElementSibling;
-  copy.dataset.copy = copy.dataset.copy.replace(guess, location.origin);
+  if (copy?.dataset.copy) copy.dataset.copy = copy.dataset.copy.replace(guess, location.origin);
 }

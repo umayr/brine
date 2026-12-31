@@ -7,6 +7,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
+	"github.com/umayr/brine/internal/switches"
 )
 
 type gitSettingsData struct {
@@ -14,6 +15,10 @@ type gitSettingsData struct {
 	BrowserSession, Available bool
 	Credentials               []gitcred.Summary
 	Defaults                  gitDefaults
+	Clone                     featureSwitch
+	// Origin is where Git reaches Brine. Guessed says that Brine was not told it.
+	Origin  string
+	Guessed bool
 }
 
 func (h *settingsPages) settingsGit(w http.ResponseWriter, r *http.Request) {
@@ -21,6 +26,10 @@ func (h *settingsPages) settingsGit(w http.ResponseWriter, r *http.Request) {
 	d := &gitSettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), Defaults: h.gitDefaults()}
 	list, err := h.Git.Credentials.List()
 	d.Available, d.Credentials = err == nil, list
+	d.Clone = h.switchOf(r, switches.CloneWithGit, false)
+	if d.Origin = h.Auth.PublicURL(); d.Origin == "" {
+		d.Origin, d.Guessed = "http://"+r.Host, true
+	}
 	h.render(w, "settings/git.html", d)
 }
 

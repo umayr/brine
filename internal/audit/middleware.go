@@ -62,6 +62,24 @@ const agentPath = "/api/agent/"
 // that signs someone in, so it is recorded like a change.
 const SignInPath = "/login/oidc/callback"
 
+// gitPath starts the addresses Git asks for. What one of them is asked for
+// without a login is not recorded: every Git client does that first.
+const gitPath = "/git/"
+
+// gitStack is how a route of Git names a stack.
+const gitStack = gitPath + "{host}/{name}.git"
+
+// beginsFetch reports whether cp is where a clone or a fetch with Git begins,
+// which is a GET that gives out a stack's source.
+func beginsFetch(cp string) bool {
+	return strings.HasPrefix(cp, gitPath) && strings.HasSuffix(cp, "/info/refs")
+}
+
+// namesStack reports whether pattern names a stack by its host and name.
+func namesStack(pattern string) bool {
+	return strings.Contains(pattern, stackAddress) || strings.HasPrefix(pattern, gitStack)
+}
+
 // signsIn reports whether r is that request and Brine answers it.
 func signsIn(routes chi.Routes, r *http.Request, cp string) bool {
 	return r.Method == http.MethodGet && cp == SignInPath && routes != nil && routes.Match(chi.NewRouteContext(), r.Method, cp)
@@ -80,7 +98,7 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			cp := canonicalPath(r.URL.Path)
-			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && (cp == ExportPath || strings.HasPrefix(cp, agentPath))) || signsIn(routes, r, cp)) {
+			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && (cp == ExportPath || strings.HasPrefix(cp, agentPath) || beginsFetch(cp))) || signsIn(routes, r, cp)) {
 				serveRead(store, routes, next, w, r)
 				return
 			}
@@ -136,6 +154,9 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				if (sink.Nothing() || note.quiet()) && e.Result == ResultAccepted {
 					return
 				}
+				if method, _ := sink.Get(); method == "" && !sink.Refused() && strings.HasPrefix(cp, gitPath) {
+					return
+				}
 				if note.repeats() && e.Result == ResultAccepted {
 					store.recordRepeat(e)
 					return
@@ -188,7 +209,7 @@ func serveRead(store *Store, routes chi.Routes, next http.Handler, w http.Respon
 	rctx := chi.NewRouteContext()
 	if routes != nil && routes.Match(rctx, r.Method, canonicalPath(r.URL.Path)) {
 		t.object, t.stack = rctx.RoutePattern(), rctx.URLParam("name")
-		if strings.Contains(t.object, stackAddress) {
+		if namesStack(t.object) {
 			t.hostName = rctx.URLParam("host")
 		}
 		store.place(&t)
@@ -513,7 +534,7 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 	}
 	key := r.Method + " " + pattern
 	out := resolved{rule: rule, stack: rctx.URLParam("name")}
-	if strings.Contains(pattern, stackAddress) {
+	if namesStack(pattern) {
 		out.hostName = rctx.URLParam("host")
 	}
 	var parts []string

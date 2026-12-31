@@ -10,9 +10,9 @@ const base = testURL(292);
 const password = 'fixture-only-not-a-secret';
 test.use({ actionTimeout: 8000, navigationTimeout: 15000 });
 // The console of Brine's own host is on that host's page.
-const pages = { webhooks: '/settings/webhooks', 'metrics-history': '/settings/metrics-history', backup: '/settings/backup', metrics: '/settings/general', console: '/hosts/local' };
+const pages = { webhooks: '/settings/webhooks', 'metrics-history': '/settings/metrics-history', backup: '/settings/backup', metrics: '/settings/general', console: '/hosts/local', 'clone-with-git': '/settings/git' };
 // The change of each that asks for the password.
-const asks = { webhooks: false, backup: false, metrics: true, console: true };
+const asks = { webhooks: false, backup: false, metrics: true, console: true, 'clone-with-git': true };
 
 let dir, bin, brine;
 
@@ -137,8 +137,19 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await turn(page, 'console', true);
   await turn(page, 'console', false);
 
+  // The address is shown only while on, and a session is no login to it.
+  const clone = '/git/local/media.git/info/refs?service=git-upload-pack';
+  expect(await status(clone)).toBe(404);
+  await turn(page, 'clone-with-git', true);
+  await expect(page.locator('#git-clone-how')).toContainText(`git clone ${base}/git/HOST/STACK.git`);
+  await expect(page.locator('#git-clone-how a')).toHaveAttribute('href', '/settings/tokens');
+  expect(await status(clone)).toBe(401);
+  await turn(page, 'clone-with-git', false);
+  await expect(page.locator('#git-clone-how')).toHaveCount(0);
+  expect(await status(clone)).toBe(404);
+
   // Each away from its default, then a restart.
-  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true]]) {
+  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true], ['clone-with-git', true]]) {
     await turn(page, name, on);
   }
   // An open page asks again every few seconds, and after the restart its old
@@ -148,7 +159,7 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await stop();
   await start();
   await signIn(page);
-  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true]]) {
+  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true], ['clone-with-git', true]]) {
     await page.goto(base + pages[name]);
     await expect(box(page, name)).toBeChecked({ checked: on });
   }
@@ -158,7 +169,7 @@ test('each feature is switched off and on at once, and stays so', async ({ page 
   await page.setViewportSize({ width: 390, height: 800 });
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const name of ['general', 'webhooks', 'metrics-history', 'backup', 'alerts', 'reliability', 'hosts/local']) {
+    for (const name of ['general', 'git', 'webhooks', 'metrics-history', 'backup', 'alerts', 'reliability', 'hosts/local']) {
       await page.goto(`${base}/${name.includes('/') ? '' : 'settings/'}${name}`);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name}, ${scheme}`).toBeLessThanOrEqual(0);
       if (process.env.BRINE_SWITCH_SHOTS) await page.screenshot({ path: path.join(process.env.BRINE_SWITCH_SHOTS, `${name.replace('/', '-')}-${scheme}.png`), fullPage: true });

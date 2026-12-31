@@ -37,6 +37,10 @@ func switchStart(cfg *config.Config, f *settingsfile.File, noAuth bool) switches
 	on(switches.MetricsHistory, "metrics-history-enabled", cfg.MetricsHistoryEnabled, f.MetricsHistory.Enabled)
 	on(switches.Metrics, "metrics", cfg.Metrics, f.Metrics)
 	on(switches.Console, "console", cfg.Console, f.Console)
+	// No option names it.
+	if f.CloneWithGit != nil {
+		start.On[switches.CloneWithGit] = switches.Set[bool]{Is: *f.CloneWithGit, By: switches.ByFile}
+	}
 	// No option names a warning.
 	for name, file := range map[switches.Name]*bool{switches.WarnNoBackup: f.Warnings.NoBackup, switches.WarnChangedOutside: f.Warnings.ChangedOutside,
 		switches.WarnDiskFull: f.Warnings.DiskFull, switches.WarnTriggerExpired: f.Warnings.TriggerExpired} {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -28,6 +29,7 @@ var writeRoutes = flag.Bool("write-routes", false, "write testdata/routes.txt fr
 func TestTheRoutesStayAsTheyAre(t *testing.T) {
 	t.Parallel()
 	f := newSSOServer(t, func(c *config.Config) { c.Console, c.Metrics, c.WebhooksEnabled = true, true, true })
+	testutil.OK(t, f.s.switches.Turn(switches.CloneWithGit, true))
 	sessions := map[string]principal{}
 	order := []string{"viewer", "deployer", "owner"}
 	for i, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer, auth.RoleOwner} {
