@@ -377,7 +377,11 @@ func shownValue(s string) string {
 
 func writeChecks(w io.Writer, checks []check) {
 	for _, x := range checks {
-		text := fmt.Sprintf("check %s: %s %s: %s", x.Status, x.Kind, x.Name, x.Detail)
+		// A check of the whole plan is of nothing in particular.
+		text := "check " + x.Status + ": " + x.Detail
+		if of := strings.TrimSpace(x.Kind + " " + x.Name); of != "" {
+			text = fmt.Sprintf("check %s: %s: %s", x.Status, of, x.Detail)
+		}
 		if x.Remedy != "" {
 			text += " (" + x.Remedy + ")"
 		}
