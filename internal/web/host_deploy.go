@@ -345,6 +345,8 @@ type hostNoticeData struct {
 	Diagnostics []string
 	// Code and Detail are the host's reason and words as it gave them.
 	Code, Detail string
+	// Job is the manual job the refusal asks for.
+	Job string
 	// GoBack keeps a review offered from a refusal on the same earlier version,
 	// and Remove on the same choice about expired snapshots.
 	GoBack, Remove string
@@ -613,7 +615,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			n.Diagnostics = append(n.Diagnostics, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
 		}
 		n.Diagnostics = append(n.Diagnostics, findings.CheckLines(refused.Refusal.GetChecks())...)
-		n.Detail = refused.Refusal.GetDetail()
+		n.Detail, n.Job = refused.Refusal.GetDetail(), refused.Refusal.GetJob()
 		// Which image is gone, what holds a container's name, what the engine could
 		// not do, or what the request got wrong is in Dill's words alone, so they are
 		// not folded away.

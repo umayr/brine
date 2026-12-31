@@ -204,6 +204,9 @@ func TestJobOutcomes(t *testing.T) {
 			}
 			if err != nil {
 				name, _ := f.only(t)
+				if job := core.ManualJob(err); job != "init" {
+					t.Fatalf("the refusal is over job %q", job)
+				}
 				for _, want := range []string{tc.outcome, "dill job init", name} {
 					if !strings.Contains(err.Error(), want) {
 						t.Fatalf("refusal %q lacks %q", err, want)

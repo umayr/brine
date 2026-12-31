@@ -54,6 +54,16 @@ func TestRunJobOfARefusal(t *testing.T) {
 			t.Errorf("%s %+v: Run job %v: %s", c.reason, c.may, got, w.Body)
 		}
 	}
+	// The job the refusal names is on the button, for the form to choose.
+	rec.Reason, rec.Result = host.ReasonJobRequired, []byte(`{"job":"seed"}`)
+	for name, data := range map[string]any{"host-record": h.deploys.recordView(rec, nil),
+		"host-notice": h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "job_required", Job: "seed"}})} {
+		w := httptest.NewRecorder()
+		h.render(w, name, data)
+		if !strings.Contains(w.Body.String(), `data-job="seed"`) {
+			t.Errorf("%s does not name the job: %s", name, w.Body)
+		}
+	}
 	for code, want := range map[string]bool{"job_required": true, "engine_error": false} {
 		w := httptest.NewRecorder()
 		h.render(w, "host-notice", hostNoticeData{Tone: "warn", Title: "Not done", Code: code})

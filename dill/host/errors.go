@@ -128,6 +128,8 @@ type Error struct {
 	DataUnknown []DataUnknown
 	// MoveID is the move behind ReasonStackMoving.
 	MoveID string
+	// Job is the manual job behind ReasonJobRequired.
+	Job string
 	// Held are, of a refused [Up], the containers that could be taken over.
 	Held []Held
 }

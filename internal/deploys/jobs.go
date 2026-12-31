@@ -193,7 +193,7 @@ func Started(out hostdeploy.AutomateResult, err error) (string, error) {
 	case record.Outcome == hostdeploy.OutcomeSucceeded:
 		return record.RequestID, nil
 	}
-	refused := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: string(record.Reason), Detail: hostdeploy.ResultOf(record).GetDetail()}}
+	refused := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: string(record.Reason), Detail: hostdeploy.ResultOf(record).GetDetail(), Job: hostdeploy.ResultOf(record).GetJob()}}
 	if record.Reason == host.ReasonJobRunning {
 		return "", fmt.Errorf("%w: %w", ErrJobRunning, refused)
 	}

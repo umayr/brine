@@ -68,6 +68,7 @@ type hostRecordView struct {
 	// RunJob offers to run a job, where the host refused for one that has not
 	// succeeded.
 	RunJob                        bool
+	Job                           string // the one that RunJob is asked for
 	Acknowledged, TakeOver, Retry bool
 	// PlanAgain are the values of a new plan of a request that a job kept from
 	// being carried out, whose review cannot be sent again.
@@ -277,7 +278,7 @@ func (v *hostRecordView) readResult(rec *hostdeploy.Record) {
 	v.Checks, _, _ = hostChecks(res.GetChecks())
 	// Dill's own words for why nothing ran, such as an image that is no longer
 	// on the host.
-	v.Detail = res.GetDetail()
+	v.Detail, v.Job = res.GetDetail(), res.GetJob()
 	for _, r := range res.GetResources() {
 		row := hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()}
 		if row.Kind == "image" && row.State == "kept" {

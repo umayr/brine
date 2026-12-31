@@ -405,7 +405,7 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	// Dill does not keep why it declined: only the answer of the Apply has it,
 	// and a later Status must not lose it.
 	if before := ResultOf(r); outcome == OutcomeDeclined && len(res.GetChecks()) == 0 && res.GetDetail() == "" {
-		res.Checks, res.Detail = before.GetChecks(), before.GetDetail()
+		res.Checks, res.Detail, res.Job = before.GetChecks(), before.GetDetail(), before.GetJob()
 	}
 	// While a request runs, Dill's record holds a step that has begun as it
 	// would read if the process ended in it: unknown, interrupted. It has not.

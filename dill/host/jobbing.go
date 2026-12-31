@@ -86,7 +86,7 @@ func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrato
 	steps, err := core.PlanJob(h.recordedJobs(ctx, func() string { return engineID }, ev.stack), engine, ev.stack, ev.cfg, request.JobName, request.RetryJob)
 	switch {
 	case errors.Is(err, core.ErrManualJobRequired):
-		return nil, &Error{Reason: ReasonJobRequired, Detail: detail(err.Error(), ev.values)}
+		return nil, &Error{Reason: ReasonJobRequired, Detail: detail(err.Error(), ev.values), Job: core.ManualJob(err)}
 	case errors.Is(err, core.ErrJobBlocked):
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: detail(err.Error(), ev.values)}
 	case errors.Is(err, orchestrator.ErrOwnershipConflict):

@@ -375,7 +375,7 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 	if errors.As(err, &refusal) && refusal.Reason == reason {
 		return res, refusal
 	}
-	answer := &Error{Reason: reason, Detail: text}
+	answer := &Error{Reason: reason, Detail: text, Job: core.ManualJob(err)}
 	var lacking *orchestrator.CapabilityError
 	if !started && errors.As(err, &lacking) {
 		answer.Checks = capabilityChecks(lacking, a.valuesOrNil())

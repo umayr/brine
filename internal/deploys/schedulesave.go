@@ -298,7 +298,7 @@ func (s *Service) sendSaves(ctx context.Context, dues []due) {
 	case record.Outcome == hostdeploy.OutcomeDeclined && record.Reason == host.ReasonJobRunning:
 		end = due.running
 	case record.Outcome == hostdeploy.OutcomeDeclined:
-		refused := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: string(record.Reason), Detail: hostdeploy.ResultOf(record).GetDetail()}}
+		refused := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: string(record.Reason), Detail: hostdeploy.ResultOf(record).GetDetail(), Job: hostdeploy.ResultOf(record).GetJob()}}
 		end = func(d due) (ending, string) { return d.failed(refused, string(record.Reason)) }
 	default:
 		// The record says how it ended.
