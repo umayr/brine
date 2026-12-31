@@ -211,3 +211,36 @@ for (const [theme, width] of [['dark', 1280], ['light', 390]]) {
     expect(errors).toEqual([]);
   });
 }
+
+// The fixture's host starts nothing, so a run that waits is played: the tab is
+// given what reads it again until the run ended.
+test('a backup is followed while the tab is shown', async ({ page }) => {
+  let waiting = true, reads = 0;
+  await page.route(/\/web\/stacks\/.*\/backups$/, async route => {
+    reads++;
+    const response = await route.fetch();
+    let body = await response.text();
+    const url = new URL(route.request().url()).pathname;
+    if (waiting) {
+      body = body.replace('data-backup-last>', `data-backup-last><span class="sr-only" data-backup-following hx-get="${url}" hx-trigger="every 3s" hx-target="closest [data-backup-last]" hx-select="[data-backup-last]" hx-swap="outerHTML" data-poll-seen></span>`);
+    }
+    await route.fulfill({ response, body });
+  });
+  await page.clock.install();
+  await page.goto(root + `${stackPath('lantern')}?tab=backups`);
+  const panel = page.locator('[data-stack-backups]');
+  const following = panel.locator('[data-backup-following]');
+  await expect(following).toHaveCount(1);
+  await page.clock.runFor(3500);
+  await expect.poll(() => reads).toBe(2);
+  await page.locator('#tab-Overview').click();
+  await page.clock.runFor(10000);
+  expect(reads).toBe(2);
+  waiting = false;
+  await page.locator('#tab-Backups').click();
+  await page.clock.runFor(3500);
+  await expect(following).toHaveCount(0);
+  await expect(panel.locator('[data-backup-last]')).toHaveCount(1);
+  await expect(panel.locator('[data-backup-job-state], #backup-chosen')).toHaveCount(1);
+  expect(reads).toBe(3);
+});

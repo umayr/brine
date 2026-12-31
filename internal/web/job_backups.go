@@ -176,7 +176,7 @@ func (h *backupPages) runStackBackup(w http.ResponseWriter, r *http.Request) {
 		h.renderBackups(w, r, stack, code, "", problem)
 		return
 	}
-	h.renderBackups(w, r, stack, http.StatusOK, "Backup started. Refresh to see its result.", "")
+	h.renderBackups(w, r, stack, http.StatusOK, "Backup started.", "")
 }
 
 // ---------------------------------------------------------------- API
