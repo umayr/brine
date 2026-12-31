@@ -92,6 +92,10 @@ func (s *Service) reviewed(ctx context.Context, in ApplyInput) (*Record, error) 
 	if len(rec.TakesOver()) > 0 && !personHere(ctx) {
 		return nil, ErrReplaceByPerson
 	}
+	// A held person does not send one either, whoever reviewed it.
+	if len(rec.TakesOver()) > 0 && !auth.MayTakeOver(ctx) {
+		return nil, ErrOwnerOnly
+	}
 	if err := s.agentSource(ctx, rec, in.Seen); err != nil {
 		return nil, err
 	}

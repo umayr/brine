@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestLastAttemptUnknownOutcome(t *testing.T) {
 			if c.later {
 				r.record(t, "b", -time.Minute, "h1", "up", "succeeded", nil)
 			}
-			if got := r.handler.stacks.lastHostAttempt("web", "h1"); (got != nil) != c.named {
+			if got := r.handler.stacks.lastHostAttempt(context.Background(), "web", "h1"); (got != nil) != c.named {
 				t.Fatalf("named: %+v", got)
 			}
 		})

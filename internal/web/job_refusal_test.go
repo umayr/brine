@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -57,7 +58,7 @@ func TestRunJobOfARefusal(t *testing.T) {
 	// The job the refusal names is on the button, for the form to choose.
 	rec.Reason, rec.Result = host.ReasonJobRequired, []byte(`{"job":"seed"}`)
 	for name, data := range map[string]any{"host-record": h.deploys.recordView(rec, nil),
-		"host-notice": h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "job_required", Job: "seed"}})} {
+		"host-notice": h.hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "job_required", Job: "seed"}})} {
 		w := httptest.NewRecorder()
 		h.render(w, name, data)
 		if !strings.Contains(w.Body.String(), `data-job="seed"`) {

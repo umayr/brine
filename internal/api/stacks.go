@@ -88,7 +88,7 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 	// Which stack an unreadable one is, is not known, so a token for chosen
 	// stacks is not told of any.
 	_, bound := auth.Bounds(r.Context())
-	if bound {
+	if bound || auth.Held(r.Context()) {
 		writeJSON(w, http.StatusOK, metadata)
 		return
 	}

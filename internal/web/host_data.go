@@ -202,7 +202,7 @@ func (h *deployPages) dataReview(ctx context.Context, rec *hostdeploy.Record, pl
 	}
 	stopped := map[string]bool{}
 	if stack, err := h.Stacks.Get(rec.StackID); err == nil {
-		views := h.unknownData(stack, rec.Restores(), rec.Accepts(), rec.Skips())
+		views := h.unknownData(ctx, stack, rec.Restores(), rec.Accepts(), rec.Skips())
 		for _, v := range views {
 			stopped[v.Service] = !v.MayBeWriting
 		}
@@ -241,7 +241,7 @@ func (h *deployPages) restoreOffers(ctx context.Context, rec *hostdeploy.Record)
 	if err != nil {
 		return nil, err
 	}
-	records, err := h.Deploys.Records(rec.StackID)
+	records, err := h.Deploys.SeenRecords(ctx, rec.StackID)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +291,7 @@ func (h *deployPages) redeploys(ctx context.Context, stack *store.Stack, rec *ho
 	if stack.Git != nil {
 		v.Current = "Git"
 	}
-	if base, err := h.Deploys.Requests.Store.Load(rec.StackID, rec.Base); err == nil {
+	if base, err := h.Deploys.SeenRecord(ctx, rec.StackID, rec.Base); err == nil {
 		v.At = base.CreatedAt
 		v.Changed, v.ChangedKnown = h.Deploys.Requests.Store.ChangedVariables(base, rec)
 		for i, name := range v.Changed {
@@ -385,13 +385,13 @@ func wayOn(restores map[string]string, accepts, skips []string) string {
 // unknownData lists a stack's services with unknown data, from its records and
 // what its host last said. It asks no host. restores and accepts are what a
 // review already chose, which each way on keeps.
-func (h *deployPages) unknownData(stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
+func (h *deployPages) unknownData(ctx context.Context, stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
 	unknown := h.Deploys.DataUnknown(stack)
 	if len(unknown) == 0 {
 		return nil
 	}
 	host, _ := h.Deploys.Host(stack)
-	blocking, _ := h.Deploys.Requests.Store.UnresolvedSince(stack.ID, stack.CreatedAt)
+	blocking, _ := h.Deploys.SeenUnresolved(ctx, stack.ID, stack.CreatedAt)
 	var out []unknownView
 	for _, u := range unknown {
 		v := unknownView{Unknown: u, Stack: stack.Name, Ref: h.at(stack), HostName: h.hostName(host), Blocked: blocking != nil,
@@ -497,20 +497,20 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	list, err := h.Deploys.Requests.Snapshots(ctx, stack.ID, host)
-	used := h.usesSnapshots(stack.ID, host)
+	used := h.usesSnapshots(r.Context(), stack.ID, host)
 	switch {
 	case err != nil:
 		if !used {
 			return
 		}
-		n := h.hostMessage(err)
+		n := h.hostMessage(r.Context(), err)
 		data.Unavailable = n.Title + ". " + n.Text
 	case len(list) == 0 && !used:
 		return
 	}
 	// Unreadable records vouch for none, and a restore of this stack needs them.
-	records, ownErr := h.Deploys.Records(stack.ID)
-	all, allErr := h.Deploys.Requests.Store.List(stack.ID)
+	records, ownErr := h.Deploys.SeenRecords(r.Context(), stack.ID)
+	all, allErr := h.Deploys.SeenAll(r.Context(), stack.ID)
 	readable := ownErr == nil && allErr == nil
 	var images hostdeploy.ImagePresence
 	if len(list) > 0 {
@@ -552,9 +552,9 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 
 // usesSnapshots reports whether a plan of the stack on this host ever had a
 // snapshot step.
-func (h *deployPages) usesSnapshots(stack store.StackID, host string) bool {
+func (h *deployPages) usesSnapshots(ctx context.Context, stack store.StackID, host string) bool {
 	// Those that can be read are enough to say it did.
-	records, _ := h.Deploys.Requests.Store.List(stack)
+	records, _ := h.Deploys.SeenAll(ctx, stack)
 	return slices.ContainsFunc(records, func(rec *hostdeploy.Record) bool {
 		if rec.Host != host {
 			return false
@@ -710,7 +710,7 @@ func (h *Handler) DataUnknownNote(id store.StackID) string {
 		return ""
 	}
 	var out []string
-	for _, v := range h.deploys.unknownData(stack, nil, nil, nil) {
+	for _, v := range h.deploys.unknownData(context.Background(), stack, nil, nil, nil) {
 		words := "The data of " + v.Service + " is unknown."
 		if v.SnapshotID != "" && v.CanRestore {
 			words += " Restore snapshot " + v.SnapshotID

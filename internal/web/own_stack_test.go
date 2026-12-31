@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 func TestThePageShowsWhyTheAgentKeepsItsStack(t *testing.T) {
 	t.Parallel()
 	words := "This stack runs the Brine agent; stop or restart it on the host"
-	n := (&Handler{}).hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: string(host.ReasonInvalidRequest), Detail: words}})
+	n := (&Handler{}).hostMessage(context.Background(), &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: string(host.ReasonInvalidRequest), Detail: words}})
 	if !strings.Contains(n.Text, words) {
 		t.Fatalf("%+v", n)
 	}

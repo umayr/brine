@@ -28,7 +28,7 @@ func (rig *peopleRig) kept(t *testing.T, r *http.Request) Grant {
 }
 
 func (rig *peopleRig) mayDeploy(g Grant) bool {
-	ctx, ok := rig.a.Resume(context.Background(), g)
+	ctx, ok := rig.a.Resume(context.Background(), g, "", time.Time{})
 	if ok {
 		if role, has := ContextRole(ctx); !has || role < RoleDeployer {
 			rig.t.Fatal("resumed without the role")
@@ -106,7 +106,7 @@ func TestAKeptPersonMayDeployUntilDisabled(t *testing.T) {
 	var session, byToken Grant
 	bob.b.run(http.MethodGet, "/", func(r *http.Request) { session, _ = rig.a.Grant(r.Context()) })
 	rig.bearer(token, func(r *http.Request) { byToken, _ = rig.a.Grant(r.Context()) })
-	may := func(g Grant) bool { _, ok := rig.a.Resume(context.Background(), g); return ok }
+	may := func(g Grant) bool { _, ok := rig.a.Resume(context.Background(), g, "", time.Time{}); return ok }
 	if !may(session) || !may(byToken) {
 		t.Fatal("a deployer may not deploy", session, byToken)
 	}

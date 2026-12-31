@@ -161,6 +161,14 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 					store.recordRepeat(e)
 					return
 				}
+				if changes := sink.Changes(); len(changes) > 0 {
+					for _, change := range changes {
+						one := e
+						one.Object = noteText(change)
+						store.Record(one)
+					}
+					return
+				}
 				for _, o := range note.each {
 					one := e
 					one.Object, one.Host = o.name, o.host

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -138,9 +139,13 @@ func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, sta
 		d.LocalDataPath = filepath.Join(h.LocalData, stack.Name)
 	}
 	d.GitAutoDeploys = h.Deploys.AutoDeploys(stack)
-	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
+	d.DataUnknown = readOnly(h.unknownData(ctx, stack, nil, nil, nil), mayOfContext(ctx))
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.stacks.autoStatusOf(stack)
+	// Why it failed is in a host's or a Git server's words.
+	if d.GitAutoStatus != nil && auth.Held(ctx) {
+		d.GitAutoStatus.Reason = ""
+	}
 	if h.Deploys.TurnsOnWith(stack, d.GitRevision) {
 		d.GitAutoNext = d.GitRevision
 	}
@@ -162,7 +167,7 @@ func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, sta
 		// Of the page's own read, which was made anew: nothing of an earlier one.
 		d.SetAside = setAsideNames(on.by[stack.Name])
 	}
-	rec, err := h.Deploys.Requests.Store.UnresolvedSince(stack.ID, stack.CreatedAt)
+	rec, err := h.Deploys.SeenUnresolved(ctx, stack.ID, stack.CreatedAt)
 	// While Brine is running a request, set-aside containers are that update
 	// at work. After one that ended unknown, it is acknowledged first.
 	if rec != nil && len(d.SetAside) > 0 {

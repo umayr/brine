@@ -34,7 +34,7 @@ func (o Output) Of() string { return o.Kind + " " + o.Name }
 // now, and are never put in a record, the audit log, an event or an alert.
 func (s *Service) Output(ctx context.Context, rec *Record) []Output {
 	var out []Output
-	res := ResultOf(rec)
+	res := ResultOf(ShownRecord(ctx, rec))
 	for _, step := range res.GetSteps() {
 		if !EndedBadly(step) {
 			continue

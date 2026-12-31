@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -440,7 +441,7 @@ type attentionSnapshot struct {
 // reading names paired hosts that have not answered this request: nothing is
 // said of their containers.
 func (h *homePages) readAttention(r *http.Request, reading ...string) attentionSnapshot {
-	return h.attentionOf(r, h.inventory(), reading...)
+	return h.attentionOf(r, h.inventory(r.Context()), reading...)
 }
 
 // inventory is one reading of the stacks, for a request that uses it in more
@@ -451,8 +452,13 @@ type inventory struct {
 	err        error
 }
 
-func (h *Handler) inventory() inventory {
+// inventory is the stacks ctx's request may be shown: all of them, or a held
+// person's, among which no unreadable one is counted.
+func (h *Handler) inventory(ctx context.Context) inventory {
 	stacks, unreadable, err := h.Stacks.ListAll()
+	if auth.Held(ctx) {
+		stacks, unreadable = theirStacks(ctx, stacks), nil
+	}
 	return inventory{stacks, unreadable, err}
 }
 
@@ -464,6 +470,9 @@ func (h *homePages) attentionOf(r *http.Request, inv inventory, reading ...strin
 	snap := attentionSnapshot{Stacks: in.Stacks, Containers: containers}
 	snap.Input = in
 	snap.Items = buildAttention(in)
+	if auth.Held(r.Context()) {
+		snap.Items = h.heldItems(r.Context(), in, snap.Items)
+	}
 	if !mayOf(r).CanOwn() {
 		// The item stays; the page it would open is the owner's.
 		for i := range snap.Items {
@@ -582,6 +591,17 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 		}
 		in.ContainersRead = readOf(err)
 	}
+	// A held person is told of their own containers and hosts, and of a machine
+	// that has none of their stacks nothing at all.
+	held := auth.Held(ctx)
+	theirs := map[string]map[string]bool{}
+	if held {
+		theirs = namesByHost(inv.stacks)
+		local.Containers = theirContainers(theirs[hostdeploy.LocalHost], local.Containers)
+		if len(theirs[hostdeploy.LocalHost]) == 0 {
+			local, in.ContainersRead = fleet.Reading{}, findings.Done
+		}
+	}
 	if in.ContainersRead == findings.Failed {
 		in.Local, in.Machine = local, h.machineName(ctx)
 	}
@@ -625,6 +645,9 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 	}
 	if see.hosts {
 		in.HostsRead, in.Hosts = findings.Done, h.fleet.dir.List()
+		if held {
+			in.Hosts = slices.DeleteFunc(slices.Clone(in.Hosts), func(host hosts.Host) bool { return len(theirs[host.ID]) == 0 })
+		}
 		names := h.hostNames(ctx)
 		for i := range in.Hosts {
 			in.Hosts[i].Name = names[in.Hosts[i].ID]
@@ -635,7 +658,11 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 		in.HostContainers = map[string]fleet.Reading{}
 		for _, host := range in.Hosts {
 			if !slices.Contains(reading, host.ID) {
-				in.HostContainers[host.ID] = h.fleet.engines.Containers(host.ID)
+				on := h.fleet.engines.Containers(host.ID)
+				if held {
+					on.Containers = theirContainers(theirs[host.ID], on.Containers)
+				}
+				in.HostContainers[host.ID] = on
 			}
 		}
 	}
@@ -656,7 +683,7 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 	if see.records {
 		if in.StacksRead == findings.Done {
 			var unreadRecords, unreadNotes bool
-			in.Deploys, unreadRecords = h.readDeploys(stacks)
+			in.Deploys, unreadRecords = h.readDeploys(ctx, stacks)
 			in.Changed = h.stacks.changedStacks(stacks)
 			in.Noted, unreadNotes = h.readNoted(stacks)
 			in.DeploysRead = findings.Done
@@ -755,7 +782,7 @@ func (h *Handler) newcomers() (out, ids []string, unread bool) {
 	// Unread, none is named; the People page says it cannot be read.
 	people, err := h.Auth.People()
 	for _, p := range people {
-		if p.Role == 0 && !p.Disabled {
+		if p.Role == 0 && len(p.Lines) == 0 && !p.Disabled {
 			out, ids = append(out, personName(p.Handle)), append(ids, p.Handle)
 		}
 	}
@@ -793,7 +820,7 @@ func (h *homePages) attentionCount(w http.ResponseWriter, r *http.Request) {
 
 // readDeploys reads the sent deploy records of the host that deploys each stack.
 // One unreadable stack makes the whole set unavailable rather than partial.
-func (h *homePages) readDeploys(stacks []*store.Stack) ([]findings.Deploy, bool) {
+func (h *homePages) readDeploys(ctx context.Context, stacks []*store.Stack) ([]findings.Deploy, bool) {
 	var out []findings.Deploy
 	hostName := h.hostNamer()
 	for _, st := range stacks {
@@ -801,7 +828,7 @@ func (h *homePages) readDeploys(stacks []*store.Stack) ([]findings.Deploy, bool)
 		if !hosted {
 			continue
 		}
-		recs, err := h.Deploys.Requests.Store.ListSince(st.ID, st.CreatedAt)
+		recs, err := h.Deploys.SeenSince(ctx, st.ID, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}

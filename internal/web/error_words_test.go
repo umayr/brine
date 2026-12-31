@@ -435,11 +435,11 @@ func TestErrorWords(t *testing.T) {
 				t.Errorf("%s: %q, want %q", name, got, want.word)
 			}
 			// Some say the error itself after their word.
-			if got := r.handler.Deploys.ReasonInFull(err); strings.Replace(got, "plan: ", "", 1) != want.inFull {
+			if got := r.handler.Deploys.ReasonInFull(context.Background(), err); strings.Replace(got, "plan: ", "", 1) != want.inFull {
 				t.Errorf("%s in full: %q, want %q", name, got, want.inFull)
 			}
 		}
-		if got := r.handler.hostMessage(err); !reflect.DeepEqual(got, want.notice) {
+		if got := r.handler.hostMessage(context.Background(), err); !reflect.DeepEqual(got, want.notice) {
 			t.Errorf("%s: %#v, want %#v", name, got, want.notice)
 		}
 	}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -36,7 +37,7 @@ func chosen(choice string) hostdeploy.Choice {
 }
 
 // updateFailure is the notice for an update that stopped before its review.
-func (h *deployPages) updateFailure(stack *store.Stack, err error) hostNoticeData {
+func (h *deployPages) updateFailure(ctx context.Context, stack *store.Stack, err error) hostNoticeData {
 	var pull *deploys.PullError
 	switch {
 	case errors.As(err, &pull):
@@ -61,7 +62,7 @@ func (h *deployPages) updateFailure(stack *store.Stack, err error) hostNoticeDat
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		return hostNoticeData{Tone: "warn", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."}
 	}
-	return h.stackMessage(stack, err)
+	return h.stackMessage(ctx, stack, err)
 }
 
 func (h *deployPages) renderUpdateReview(w http.ResponseWriter, r *http.Request, stack *store.Stack, rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls, notes []string) {
@@ -80,7 +81,7 @@ func (h *deployPages) hostUpdatePlan(w http.ResponseWriter, r *http.Request, sta
 	var notes []string
 	u, err := h.Deploys.Discover(r.Context(), stack.ID, auth.Identity(r), &notes)
 	if err != nil {
-		h.hostNotice(w, r, h.updateFailure(stack, err))
+		h.hostNotice(w, r, h.updateFailure(r.Context(), stack, err))
 		return
 	}
 	rollback := updateChoices(r, u)
@@ -103,7 +104,7 @@ func (h *deployPages) hostUpdatePlan(w http.ResponseWriter, r *http.Request, sta
 		d.Images = append(d.Images, pull.Name())
 	}
 	if d.SavedLogins, d.Registries, err = h.Deploys.Registries(r.Context(), u); err != nil {
-		h.hostNotice(w, r, h.updateFailure(stack, err))
+		h.hostNotice(w, r, h.updateFailure(r.Context(), stack, err))
 		return
 	}
 	h.render(w, "host-update", d)
@@ -120,7 +121,7 @@ func updateChoices(r *http.Request, u *deploys.Update) (rollback string) {
 // updateRefused is the notice for an update with no review, offering one without
 // rollback when rollback is why.
 func (h *deployPages) updateRefused(w http.ResponseWriter, r *http.Request, stack *store.Stack, rollback string, err error) {
-	n := h.updateFailure(stack, err)
+	n := h.updateFailure(r.Context(), stack, err)
 	n.Remove = r.PostFormValue("remove")
 	if rollback != "off" {
 		offerWithoutRollback(&n, hostdeploy.ActionUpdate, err)

@@ -1,11 +1,15 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"slices"
+	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // Grant is who a request was from, kept so that work that waits is done for them
@@ -70,72 +74,88 @@ func keyName(hash []byte) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// Resume is ctx as a request of g's would be now, or false when whoever g is may
-// no longer deploy. It is read from what is kept, so it holds after a restart,
-// and a session's end changes nothing. What cannot be read allows nothing.
-func (a *Authenticator) Resume(ctx context.Context, g Grant) (context.Context, bool) {
-	info, ok := a.resume(g)
+// Resume is ctx as a request of g's about the stack made then would be now, or
+// false when whoever g is may no longer deploy it. It is read from what is kept,
+// so it holds after a restart, and a session's end changes nothing. What cannot
+// be read allows nothing.
+func (a *Authenticator) Resume(ctx context.Context, g Grant, stack store.StackID, made time.Time) (context.Context, bool) {
+	info, lines, ok := a.resume(g)
+	if ok && lines != nil {
+		most := info.role
+		info = a.lined(info, lines, most)
+		info.heldStack = &BoundStack{ID: stack, Made: made}
+		role := cmp.Or(info.held, info.raised).level(stack, made).role()
+		if info.limit == nil {
+			info.role = min(most, role)
+		} else {
+			info.limit.Right = min(info.limit.Right, mostRight(role))
+			info.role = info.limit.Right.role()
+			ok = info.limit.Right >= RightDeploy
+		}
+	}
 	if !ok || info.role < RoleDeployer {
 		return ctx, false
 	}
 	return withInfo(ctx, info), true
 }
 
-func (a *Authenticator) resume(g Grant) (requestInfo, bool) {
+// resume also gives the lines of a held person, whose role is then the most any
+// of them gives.
+func (a *Authenticator) resume(g Grant) (requestInfo, []Line, bool) {
 	info := requestInfo{method: g.Method, user: g.User, person: g.Person}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
 	case g.Method == "none":
 		info.role = RoleOwner
-		return info, a.noAuth
+		return info, nil, a.noAuth
 	case g.Method == "cookie" && g.Person == "":
 		info.role = RoleOwner // the local owner's
-		return info, true
+		return info, nil, true
 	case g.Method != "cookie" && g.Method != "bearer":
-		return info, false
+		return info, nil, false
 	}
 	if g.Method == "bearer" {
 		info.person, info.holder, info.token = "", g.Person, g.Token
 	}
 	if g.Method == "bearer" && g.Token == "" {
 		info.role = RoleOwner
-		return info, a.tokenHash != nil && g.Key == keyName(a.tokenHash)
+		return info, nil, a.tokenHash != nil && g.Key == keyName(a.tokenHash)
 	}
 	if a.people == nil || a.people.broken {
-		return info, false
+		return info, nil, false
 	}
 	if g.Token == "" { // a person's own
 		var seen storedPerson
 		if p := a.people.person(g.Person); p != nil {
 			seen = *p
 		}
-		role, _, ok := a.holderLocked(g.Person, seen.Seen.Add(seenFor))
+		role, lines, _, ok := a.holderLocked(g.Person, seen.Seen.Add(seenFor))
 		info.role = role
-		return info, ok
+		return info, lines, ok
 	}
 	if g.Limited {
 		if a.limited == nil || a.limited.broken {
-			return info, false
+			return info, nil, false
 		}
 		i := slices.IndexFunc(a.limited.Tokens, func(t limitedToken) bool { return t.ID == g.Token })
 		if i < 0 {
-			return info, false
+			return info, nil, false
 		}
 		t := a.limited.Tokens[i]
-		role, _, ok := a.holderLocked(t.Person, t.Expires)
+		role, lines, _, ok := a.holderLocked(t.Person, t.Expires)
 		info.limit = t.Limit.clone()
 		info.limit.Right = min(info.limit.Right, mostRight(role))
 		info.role = info.limit.Right.role()
-		return info, ok && info.limit.Right >= RightDeploy
+		return info, lines, ok && info.limit.Right >= RightDeploy
 	}
 	i := slices.IndexFunc(a.people.Tokens, func(t storedToken) bool { return t.ID == g.Token })
 	if i < 0 || a.people.Tokens[i].Proposal != nil {
-		return info, false
+		return info, nil, false
 	}
 	t := a.people.Tokens[i]
-	held, _, ok := a.holderLocked(t.Person, t.Expires)
+	held, lines, _, ok := a.holderLocked(t.Person, t.Expires)
 	role, _ := ParseRole(t.Role)
 	info.role = min(role, held)
-	return info, ok
+	return info, lines, ok
 }

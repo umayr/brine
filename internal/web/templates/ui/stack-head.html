@@ -4,11 +4,11 @@
     <span id="stack-state">{{template "ui/stack-head-mark" .Overview.Head}}</span>
     <h1 class="ui-head-title">{{template "ui/opens-start" (dict "ID" "stack-facts" "Attr" (attr "data-palette-action" "Details" "data-key" "i" "aria-keyshortcuts" "i" "data-tip" "Target, source, last deploy (i)"))}}<span>{{$name}}</span></button></h1>
   </span>
-  {{if .Scope.Choices}}<span class="stack-head-target" data-stack-head-target><span>Target</span> <a href="/hosts/{{or .Stack.Host "local"}}">{{or .HostName .LocalName}}</a></span>{{end}}
+  {{if .Scope.Choices}}<span class="stack-head-target" data-stack-head-target><span>Target</span> {{if .Opens "/hosts"}}<a href="/hosts/{{or .Stack.Host "local"}}">{{or .HostName .LocalName}}</a>{{else}}{{or .HostName .LocalName}}{{end}}</span>{{end}}
   {{if .Address.URL}}<a class="stack-address" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" data-palette-action="Open the app" data-key="o" aria-keyshortcuts="o" data-tip="Open the app (o)">{{.Address.Text}}{{icon "external-link"}}</a>{{else if .Address.Apps}}<div class="ui-menu ui-apps">{{template "ui/opens" (dict "ID" "stack-apps" "Text" .Address.Several "Attr" (attr "id" "stack-apps-button" "data-palette-action" "Open an app" "data-key" "o" "aria-keyshortcuts" "o" "data-tip" "Open an app (o)"))}}{{template "ui/app-menu" (dict "ID" "stack-apps" "Stack" $name "Apps" .Address.Apps)}}</div>{{else if .Address.Port}}<span class="stack-address" tabindex="0" data-tip="Port on {{or .HostName .LocalName}}" data-stack-port><span><span class="stack-mono">{{.Address.Port}}</span>{{with .Address.Only}}, {{.}}{{end}}</span></span>{{end}}
 </div>
 <dl class="stack-fact-grid" id="stack-facts" hidden>
-  <div><dt>Target</dt><dd id="stack-target"><a href="/hosts/{{or .Stack.Host "local"}}">{{or .HostName .LocalName}}</a>{{if and (not .Stack.Host) (ne .Target.Location "Local")}} {{.Target.Location}}{{end}}
+  <div><dt>Target</dt><dd id="stack-target">{{if .Opens "/hosts"}}<a href="/hosts/{{or .Stack.Host "local"}}">{{or .HostName .LocalName}}</a>{{else}}{{or .HostName .LocalName}}{{end}}{{if and (not .Stack.Host) (ne .Target.Location "Local")}} {{.Target.Location}}{{end}}
     {{if .HostChoices}}<button type="button" class="ui-button ui-button-link" data-dialog-open="stack-target-dialog" aria-label="Change target">Change</button>{{end}}</dd></div>
   <div><dt>Source</dt><dd>{{if .Stack.Git}}Git · {{.Stack.Git.Branch}}{{else}}Workspace{{end}}</dd></div>
   <div><dt>Engine</dt><dd>{{.EngineAlignment.RuntimeEngine}}</dd></div>
@@ -26,7 +26,7 @@
   {{if .Drift}}<div id="stack-drift-fact"></div>{{end}}
   <div id="stack-saved"><dt>Saved</dt><dd>{{template "ui/time" (stamp .Stack.UpdatedAt)}}</dd></div>
   <div><dt>Created</dt><dd>{{template "ui/time" (stamp .Stack.CreatedAt)}}</dd></div>
-  <div><dt>Activity</dt><dd><a href="/activity?stack={{$name | urlquery}}" id="stack-activity-link" aria-label="All activity for this stack">All</a></dd></div>
+  {{if .Opens "/activity"}}<div><dt>Activity</dt><dd><a href="/activity?stack={{$name | urlquery}}" id="stack-activity-link" aria-label="All activity for this stack">All</a></dd></div>{{end}}
 </dl>
 {{if .HostChoices}}{{template "stack-target-dialog" .}}{{end}}
 {{if .CanOwn}}{{if .UpdateRule.Stack}}{{template "stack-updates-dialog" .}}{{end}}{{with .Reliability}}{{if not .Off}}{{template "stack-reliability-dialog" .}}{{end}}{{end}}{{end}}
@@ -41,7 +41,7 @@
     <form hx-post="/web/stacks/{{$ref}}/host" hx-target="#host-target-result" hx-swap="innerHTML">
       {{template "ui/row" (dict "For" "host-target" "Label" "Deploys to")}}<select id="host-target" name="host" class="ui-select"><option value=""{{if not .Stack.Host}} selected{{end}}>{{.LocalName}}</option>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{template "ui/row-end"}}
       <div id="host-target-result" role="status"></div>
-      <div class="ui-dialog-actions">{{if .Movable}}<a class="ui-button ui-button-ghost" id="stack-move-link" href="/stacks/{{$ref}}/move">Move with its data</a><span class="ui-grow"></span>{{end}}<button type="button" class="ui-button ui-button-ghost" data-dialog-close>Cancel</button><button type="submit" class="ui-button ui-button-primary">Set target</button></div>
+      <div class="ui-dialog-actions">{{if and .Movable (.Opens (printf "/stacks/%s/move" $ref))}}<a class="ui-button ui-button-ghost" id="stack-move-link" href="/stacks/{{$ref}}/move">Move with its data</a><span class="ui-grow"></span>{{end}}<button type="button" class="ui-button ui-button-ghost" data-dialog-close>Cancel</button><button type="submit" class="ui-button ui-button-primary">Set target</button></div>
     </form>
   </div>
 </dialog>{{end}}

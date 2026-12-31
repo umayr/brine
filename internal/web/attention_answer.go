@@ -35,7 +35,7 @@ func (h *Handler) Attention(r *http.Request) findings.Answer {
 	// its page or route for an owner alone, though a page's queue may say more.
 	see := sight{records: records, triggers: records && owner, alerts: records && owner, deliveries: owner, backups: owner, hosts: h.fleetOn(r), disks: h.home.liveAllowed(r),
 		drafts: owner, people: owner, switches: owner, audit: owner}
-	in, _ := h.home.gather(r.Context(), see, h.inventory())
+	in, _ := h.home.gather(r.Context(), see, h.inventory(r.Context()))
 	judged := findings.Judge(in.Facts, in.Now)
 	var told, others []findings.Told
 	for _, item := range in.queue(judged.Findings) {
@@ -131,7 +131,7 @@ var heldReasons = map[findings.Kind]bool{
 // of them, and nothing else: no host's own findings, nothing of Brine's, and
 // nothing that names another stack.
 func (h *homePages) heldAttention(ctx context.Context, stacks []auth.BoundStack, all bool) findings.Answer {
-	inv := h.inventory()
+	inv := h.inventory(ctx)
 	// A stack of the token's that cannot be read cannot be told from one made
 	// since under its ID, so it is only said that one could not be read.
 	unread := all && len(inv.unreadable) > 0
@@ -150,20 +150,20 @@ func (h *homePages) heldAttention(ctx context.Context, stacks []auth.BoundStack,
 	judged := findings.Judge(in.Facts, in.Now)
 
 	// The stacks, by "host/name", and the hosts they are on.
-	mine, on := map[string]store.StackID{}, map[string]bool{}
+	mine, on := h.attentionStacks(in), map[string]bool{}
 	for _, s := range in.Stacks {
-		mine[h.at(s)], on[cmp.Or(s.Host, hostdeploy.LocalHost)] = s.ID, true
+		on[cmp.Or(s.Host, hostdeploy.LocalHost)] = true
 	}
 	for _, s := range in.Unreadable {
-		mine[h.atOf(s.Host, s.Name)], on[cmp.Or(s.Host, hostdeploy.LocalHost)] = "", true
+		on[cmp.Or(s.Host, hostdeploy.LocalHost)] = true
 	}
 	var told []findings.Told
 	for _, item := range in.queue(judged.Findings) {
-		id, ok := mine[item.about.Stack]
-		if !ok || id != "" && item.about.StackID != "" && item.about.StackID != id {
+		if !aboutOne(mine, item) {
 			continue
 		}
-		if heldReasons[item.code] {
+		// A person's own words of a host are left out whatever they are of.
+		if heldReasons[item.code] || auth.Held(ctx) && item.Reason != "" {
 			item.Reason = heldWords
 		}
 		h.hides(&item, in.Now)

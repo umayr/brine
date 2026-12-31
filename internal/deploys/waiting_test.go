@@ -32,7 +32,7 @@ func (s *standing) Grant(context.Context) (auth.Grant, bool) {
 	return auth.Grant{Method: "cookie", User: "admin"}, true
 }
 
-func (s *standing) Resume(ctx context.Context, _ auth.Grant) (context.Context, bool) {
+func (s *standing) Resume(ctx context.Context, _ auth.Grant, _ store.StackID, _ time.Time) (context.Context, bool) {
 	return ctx, !s.lost
 }
 
