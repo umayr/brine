@@ -5,7 +5,7 @@ description: See what runs on your hosts, read logs and open a shell in a contai
 
 See what runs on every host, read logs and open a shell.
 
-**Containers** lists them all, grouped by stack. Containers from other tools are under **Other tools**.
+**Containers** lists them all, grouped by stack, job containers included. Containers from other tools are under **Other tools**.
 
 ![The Containers page](shot:containers)
 
