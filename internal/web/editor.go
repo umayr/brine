@@ -72,6 +72,8 @@ type stackEditorData struct {
 	FileSize          int
 	DownloadURL       string
 	NestedListWarning bool
+	// MoreFiles says that the stack has more files than are listed.
+	MoreFiles bool
 	pageData
 	Stack      *store.Stack
 	ActiveFile string
@@ -126,14 +128,13 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
 		return
 	}
-	// A Git stack's tracked file that is not Pkl, such as a certificate, is read
-	// from the checkout and only shown, never saved.
-	gitFile := false
+	// A Git stack's file that is not Pkl is read from the checkout, unless the
+	// pending change holds it.
 	var content string
-	if stack.Git != nil && !store.IsPklFile(path.Base(activeFile)) {
+	if stack.Git != nil && !changed && !store.IsPklFile(path.Base(activeFile)) {
 		var raw []byte
 		raw, err = h.Stacks.ReadGitFile(id, activeFile)
-		content, gitFile = string(raw), true
+		content = string(raw)
 	} else {
 		content, err = h.editorReadFile(id, activeFile)
 	}
@@ -145,20 +146,28 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unable to read stack file", http.StatusInternalServerError)
 		return
 	}
-	files, err := h.Stacks.Files(id)
+	listed, err := h.Git.StackFiles(r.Context(), h.Stacks, stack)
 	if err != nil {
 		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
 		return
 	}
-	files = pendingList(files, change)
+	files := pendingList(listed.Names, change)
 	nested, err := h.Stacks.LocalEditorFiles(id)
 	nestedListWarning := err != nil
 	entrypoint := stack.EffectiveEntrypoint()
 	files = entrypointFirst(append(files, nested...), entrypoint)
+	// The open file has its tab, also when the list is full.
+	if !slices.Contains(files, activeFile) {
+		files = append(files, activeFile)
+	}
 	// A read-only repository is only shown, as on the stack page.
 	readOnly := h.readOnly(stack)
 	size := len(content)
 	binary := !store.IsPklFile(path.Base(activeFile)) && store.IsBinary([]byte(content))
+	// Of a Git stack's files that are not Pkl, one that is binary, in a
+	// submodule or not to be written by name, such as a certificate, is only shown.
+	gitFile := stack.Git != nil && !store.IsPklFile(path.Base(activeFile)) &&
+		(binary || store.ValidateGitFile(activeFile) != nil || h.inSubmodule(stack, activeFile))
 	fileContents := map[string]string{activeFile: content}
 	opened := store.ContentHash([]byte(content))
 	if binary {
@@ -189,7 +198,8 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		FileSize:           size,
 		DownloadURL:        "/web/stacks/" + addressed(r) + "/download?file=" + url.QueryEscape(activeFile),
 		ActiveFileURL:      url.PathEscape(activeFile),
-		NestedListWarning:  nestedListWarning,
+		NestedListWarning:  nestedListWarning || listed.Unlisted,
+		MoreFiles:          listed.More,
 		PklContent:         content,
 		OpenedHash:         opened,
 		Files:              files,
@@ -198,6 +208,19 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		EngineAlignment:    h.stacks.engineAlignmentFor(stack, fileContents),
 		VariableNames:      h.variableNames(id),
 		TemplateSettings:   h.templateSettings(r.Context(), id, activeFile),
+	})
+}
+
+// inSubmodule reports whether a Git stack's file is one of a submodule, or
+// whether that cannot be told.
+func (h *editorPages) inSubmodule(st *store.Stack, file string) bool {
+	repo, err := h.Stacks.RepoDir(st.ID)
+	if err != nil {
+		return true
+	}
+	modules, err := h.Git.Submodules(repo, st.Git.Folder)
+	return err != nil || slices.ContainsFunc(modules, func(m gitpkg.Submodule) bool {
+		return strings.HasPrefix(path.Join(st.Git.Folder, file), m.Path+"/")
 	})
 }
 
@@ -342,7 +365,7 @@ func (h *editorPages) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	if filename != "" {
-		if err := h.Stacks.WriteEditorFile(id, filename, pkl); err != nil {
+		if err := h.Git.SaveFile(r.Context(), h.Stacks, id, filename, pkl); err != nil {
 			h.renderAlert(w, "error", err.Error())
 			return
 		}
@@ -594,8 +617,12 @@ func (h *editorPages) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.repositories.pendingEdit(w, r, "/stacks/"+addressed(r)+"/edit?file="+url.QueryEscape(filename), func(st *store.Stack, by string) error {
+		// What the change holds, or the checkout does and the stack deploys.
 		if _, err := h.editorReadFile(id, filename); err == nil {
-			return fmt.Errorf("%s is already a file of the stack", filename)
+			change, _, _ := h.repositories.pending(st)
+			if _, typed := change.Files[filename]; typed || h.shippedFile(r.Context(), id, filename) {
+				return fmt.Errorf("%s is already a file of the stack", filename)
+			}
 		}
 		return h.Repos.WriteFile(r.Context(), st, filename, "", by)
 	}) {
@@ -640,7 +667,7 @@ func (h *editorPages) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.Stacks.WriteFile(id, filename, content); err != nil {
+	if err := h.Git.SaveFile(r.Context(), h.Stacks, id, filename, content); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -668,7 +695,7 @@ func (h *editorPages) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.Stacks.DeleteFile(id, filename); err != nil {
+	if err := h.Git.RemoveFile(r.Context(), h.Stacks, id, filename); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}

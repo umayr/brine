@@ -924,12 +924,16 @@ func (h *stackHandler) listFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	files, err := h.Stacks.Files(found.ID)
-	if err != nil {
+	stack, err := h.Stacks.Get(found.ID)
+	var files gitpkg.Files
+	if err == nil {
+		files, err = h.Git.StackFiles(r.Context(), h.Stacks, stack)
+	}
+	if err != nil || files.Unlisted {
 		writeError(w, http.StatusNotFound, unavailable)
 		return
 	}
-	writeJSON(w, http.StatusOK, files)
+	writeJSON(w, http.StatusOK, files.Names)
 }
 
 func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
@@ -1022,7 +1026,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.Stacks.WriteFile(id, filename, *body.Content); err != nil {
+	if err := h.Git.SaveFile(r.Context(), h.Stacks, id, filename, *body.Content); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -1045,7 +1049,7 @@ func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.Stacks.DeleteFile(id, filename); err != nil {
+	if err := h.Git.RemoveFile(r.Context(), h.Stacks, id, filename); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
