@@ -247,13 +247,24 @@ func TestChangedLinesOfAPulledGitStack(t *testing.T) {
 			if !ok || !strings.Contains(string(sides.After["prometheus.yml"].Data), "5s") {
 				t.Fatal("uncommitted", ok)
 			}
+
+			// A folder over the bound is not read, so nothing is said of it.
+			large := []byte(strings.Repeat("x\n", hostdeploy.MaxProject/2+1))
+			testutil.OK(t, os.WriteFile(filepath.Join(repo, folder, "prometheus.yml"), large, 0o600))
+			if _, ok := r.PlanFiles(t.Context(), st, plan); ok {
+				t.Fatal("compared a folder over the bound")
+			}
+			r.counts = countCache{}
+			if _, ok := r.counted(t, "g", "prometheus.yml"); ok {
+				t.Fatal("counted a folder over the bound")
+			}
 		})
 	}
 }
 
-// A move takes the stack down on the old host and changes its target. No deploy
-// is recorded on the new one, so nothing is compared there, nor on the old one.
-func TestNoCountAfterAMove(t *testing.T) {
+// What a move does to the records: a down, and another target. No deploy is
+// recorded on the new one, so nothing is compared there, nor on the old one.
+func TestNoCountAfterADownAndAChangedTarget(t *testing.T) {
 	r := newRig(t)
 	if err := r.deps.Versions.Available(t.Context()); err != nil {
 		t.Skip(err)

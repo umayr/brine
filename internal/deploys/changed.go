@@ -7,6 +7,7 @@ package deploys
 
 import (
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -99,7 +100,11 @@ func (s *Service) PlanFiles(ctx context.Context, st *store.Stack, rec *hostdeplo
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTime)
 	defer cancel()
-	now, _ := s.readSource(ctx, st, entrypointOf(rec))
+	now, err := s.readSource(ctx, st, entrypointOf(rec))
+	// One side too large to read says enough of the others, which are not tried.
+	if errors.Is(err, hostdeploy.ErrProjectTooLarge) {
+		return PlanFiles{}, false
+	}
 	before, ok := s.sourceAs(ctx, st, now, base)
 	if !ok {
 		return PlanFiles{}, false
@@ -199,7 +204,7 @@ func (s *Service) commitSource(ctx context.Context, st *store.Stack, repo, commi
 		return none, err
 	}
 	defer os.RemoveAll(dir)
-	if err := s.git.WriteCommit(ctx, repo, commit, st.Git.Folder, outside, dir); err != nil {
+	if err := s.git.WriteCommit(ctx, repo, commit, st.Git.Folder, outside, dir, hostdeploy.MaxProject); err != nil {
 		return none, err
 	}
 	root, err := os.OpenRoot(dir)

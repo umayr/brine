@@ -15,19 +15,17 @@ import (
 	"strings"
 )
 
-// Bounds on what WriteCommit writes.
-const (
-	maxCommitFiles = 10_000
-	maxCommitBytes = 64 << 20
-)
+// maxCommitFiles is the most files WriteCommit writes.
+const maxCommitFiles = 10_000
 
 var commitName = regexp.MustCompile(`^[0-9a-f]{4,64}$`)
 
 // WriteCommit writes into dest, an empty folder, what commit of the checkout at
 // repoDir holds in folder, and at the paths beside it, by their paths in the
 // repository. An empty folder is the whole repository. Nothing is fetched: a
-// commit the checkout does not have is an error. Submodules are left out.
-func (r *Runner) WriteCommit(ctx context.Context, repoDir, commit, folder string, paths []string, dest string) error {
+// commit the checkout does not have is an error. Submodules are left out. Files
+// of more than limit bytes together are an error too, found before any is read.
+func (r *Runner) WriteCommit(ctx context.Context, repoDir, commit, folder string, paths []string, dest string, limit int) error {
 	if !commitName.MatchString(commit) {
 		return errors.New("not a commit")
 	}
@@ -54,7 +52,7 @@ func (r *Runner) WriteCommit(ctx context.Context, repoDir, commit, folder string
 		if err != nil {
 			return errors.New("the commit cannot be read")
 		}
-		if total += size; total > maxCommitBytes || len(entries) >= maxCommitFiles {
+		if total += size; total > limit || len(entries) >= maxCommitFiles {
 			return errors.New("the commit holds too much to be read")
 		}
 		entries = append(entries, entry{fields[0], name})

@@ -14,6 +14,13 @@ import (
 // MaxProjectFile is the largest file whose content ReadProject keeps.
 const MaxProjectFile = 4 << 20
 
+// MaxProject is the most that the files of a source may hold together for
+// ReadProject to read it, so that what it keeps stays small in memory.
+const MaxProject = 16 << 20
+
+// ErrProjectTooLarge is ReadProject's answer to a source over MaxProject.
+var ErrProjectTooLarge = errors.New("the files are too large to read")
+
 // ProjectFile is a file a source uploads. Data is left out of one over
 // MaxProjectFile, which Large marks.
 type ProjectFile struct {
@@ -44,10 +51,17 @@ func ReadProject(src Source, entrypoint string) (Project, error) {
 	}
 	defer archive.Close()
 	out := Project{Content: map[string]ProjectFile{}}
+	var total int64
 	out.Digests, err = digests(archive, entrypoint, func(h *tar.Header, content io.Reader) error {
 		if h.Typeflag == tar.TypeXGlobalHeader {
 			out.Folder = h.PAXRecords[agentapi.ArchiveFolder]
 			return nil
+		}
+		if h.Typeflag == tar.TypeReg {
+			// From the header, before any of the file is read.
+			if total += h.Size; total > MaxProject {
+				return ErrProjectTooLarge
+			}
 		}
 		name := h.Name
 		if out.Folder != "" {
