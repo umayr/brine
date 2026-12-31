@@ -42,6 +42,9 @@
 @media (max-width: 680px) {
   .nf-tab, .nf-bar > .ui-button { min-height: 2.75rem; }
   .nf-bar > .ui-button-icon { width: 2.75rem; }
+  /* Beside Validate and Edit only the first file would be seen. */
+  #stack-source .nf-bar:has(.nf-tab + .nf-tab) { flex-wrap: wrap; }
+  #stack-source .nf-tabs:has(.nf-tab + .nf-tab) { flex: 1 0 100%; }
   /* The editor's actions are the bar at the thumb. */
   .nf-acts { display: contents; }
   /* The words before two buttons need the whole width. */
