@@ -7,13 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/types/known/timestamppb"
-
 	"github.com/umayr/brine/dill/host"
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/deploys"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
@@ -91,8 +86,6 @@ func newFixtureJobs(now time.Time) *fixtureJobs {
 		job("dump-databases", "daily 03:15", next(3, 15), host.JobWait, 48*time.Second),
 		job("weekly-report", "sunday 09:00", next(9, 0, time.Sunday), host.JobAsk, time.Minute),
 		job("refresh-posters", "", time.Time{}, host.JobAsk, 0),
-		// The host lists no run of it: only Brine's records do.
-		job(nightlyJob, "daily at 02:00 (UTC)", next(2, 0), host.JobAsk, 0),
 	}
 	for i := range 4 {
 		f.jobs[i].InRecipe, f.jobs[i].Zone = true, "UTC"
@@ -223,38 +216,4 @@ func (f *fixtureJobs) schedule(of []web.StackJob, name string, change func(*web.
 		}
 	}
 	return web.JobRefusal("It has no schedule.")
-}
-
-const nightlyJob = "copy-offsite"
-
-// seedNightlyRuns records two nights of a schedule that ran nightlyJob, as
-// Brine keeps them: the older failed, the newer succeeded.
-func seedNightlyRuns(records *hostdeploy.Store, stack store.StackID, now time.Time) error {
-	for i, night := range []struct {
-		ago     time.Duration
-		outcome hostdeploy.Outcome
-		state   host.StepState
-		exit    int32
-	}{{30 * time.Hour, hostdeploy.OutcomeFailed, host.StepFailed, 1}, {6 * time.Hour, hostdeploy.OutcomeSucceeded, host.StepDone, 0}} {
-		sent := now.Add(-night.ago)
-		request, err := protojson.Marshal(&agentapi.DeployRequest{JobName: nightlyJob})
-		if err != nil {
-			return err
-		}
-		step := &agentapi.DeployStep{Kind: string(host.StepJob), Resource: &agentapi.DeployResource{Kind: string(host.JobRun), Name: nightlyJob},
-			State: string(night.state), Start: timestamppb.New(sent), End: timestamppb.New(sent.Add(48 * time.Second)), ExitCode: &night.exit}
-		if night.state == host.StepFailed {
-			step.Cause = string(host.ReasonExited)
-		}
-		result, err := protojson.Marshal(&agentapi.DeployResult{Steps: []*agentapi.DeployStep{step}})
-		if err != nil {
-			return err
-		}
-		if err := records.Save(&hostdeploy.Record{Version: 1, RequestID: fmt.Sprintf("%032x", 0x90+i), Stack: jobsStack, StackID: stack,
-			Host: hostdeploy.LocalHost, Actor: deploys.BackupActor, Action: hostdeploy.ActionJob, CreatedAt: now, SentAt: &sent, Source: "workspace",
-			State: hostdeploy.StateRecorded, Outcome: night.outcome, Request: request, Result: result}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
