@@ -181,18 +181,37 @@ func (s *FSStore) List() ([]*Stack, error) {
 // Find is the one place that turns what a person or an address says, a stack's
 // host ("" for this machine) and name, into the stack. Everything else is by ID.
 func (s *FSStore) Find(host, name string) (*Stack, error) {
-	notFound := fmt.Errorf("stack %q %w", name, ErrStackNotFound)
-	// No stack has a name that is none, such as a network's "proxy.internal".
-	// A folder whose name is lost goes by its ID, so that it can be deleted.
-	if ValidateStackID(StackID(name)) != nil {
-		return nil, notFound
+	return s.Finder()(host, name)
+}
+
+// Finder is Find for the many stacks of one list or form: the folders, which
+// are all read for each Find, are read once, when first asked. It answers from
+// that reading, so it is not to be kept, and not for use by several at once.
+func (s *FSStore) Finder() func(host, name string) (*Stack, error) {
+	var folders []stackFolder
+	var read bool
+	return func(host, name string) (*Stack, error) {
+		// No stack has a name that is none, such as a network's "proxy.internal".
+		// A folder whose name is lost goes by its ID, so that it can be deleted.
+		if ValidateStackID(StackID(name)) != nil {
+			return nil, notFoundStack(name)
+		}
+		if !read {
+			s.mu.RLock()
+			defer s.mu.RUnlock()
+			var err error
+			if folders, err = s.scan(); err != nil {
+				return nil, err
+			}
+			read = true
+		}
+		return oneNamed(folders, host, name)
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	folders, err := s.scan()
-	if err != nil {
-		return nil, err
-	}
+}
+
+func notFoundStack(name string) error { return fmt.Errorf("stack %q %w", name, ErrStackNotFound) }
+
+func oneNamed(folders []stackFolder, host, name string) (*Stack, error) {
 	// One that says it is on this host goes before one that may be on any.
 	var unsure error
 	for _, one := range folders {
@@ -204,7 +223,7 @@ func (s *FSStore) Find(host, name string) (*Stack, error) {
 			return one.stack, one.err
 		}
 	}
-	return nil, cmp.Or(unsure, notFound)
+	return nil, cmp.Or(unsure, notFoundStack(name))
 }
 
 // FolderOf is the ID of the stack Unreadable or List calls name on host, also of

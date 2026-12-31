@@ -96,9 +96,10 @@ type Lookup interface {
 	// Stack is the identity and "host/name" of the stack with an ID now. There is
 	// none with "" and no error; an error is a stack that cannot be read.
 	Stack(id store.StackID) (identity, at string, err error)
-	// Find is the ID of the stack at a "host/name" now, "" with no error without
-	// one.
-	Find(at string) (store.StackID, error)
+	// Finder gives a function that is the ID of the stack at a "host/name",
+	// "" with no error without one. It reads the stacks once for all it is
+	// asked, so one is used for one reading of the groups.
+	Finder() func(at string) (store.StackID, error)
 }
 
 // Stacks is a Lookup over the stacks, on hosts called names.
@@ -120,15 +121,18 @@ func (l storeLookup) Stack(id store.StackID) (string, string, error) {
 	return webhooks.StackID(st.ID, st.CreatedAt), hosts.StackAt(l.names, st.Host, st.Name), nil
 }
 
-func (l storeLookup) Find(at string) (store.StackID, error) {
-	st, err := hosts.FindAt(l.stacks, l.names, at)
-	switch {
-	case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
-		return "", nil
-	case err != nil:
-		return "", err
+func (l storeLookup) Finder() func(string) (store.StackID, error) {
+	find := hosts.Finder(l.stacks, l.names)
+	return func(at string) (store.StackID, error) {
+		st, err := find(at)
+		switch {
+		case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
+			return "", nil
+		case err != nil:
+			return "", err
+		}
+		return st.ID, nil
 	}
-	return st.ID, nil
 }
 
 // Service keeps the groups in one private file.

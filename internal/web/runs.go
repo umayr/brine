@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/findings"
+	"github.com/umayr/brine/internal/hosts"
 
 	"github.com/go-chi/chi/v5"
 
@@ -116,8 +117,9 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	targets, _ := h.Triggers.(backupTargets)
+	find := hosts.Finder(h.Stacks, h)
 	for _, name := range in.Stacks {
-		st, err := h.findAt(name)
+		st, err := find(name)
 		if err != nil {
 			return run, runs.Invalid(noStackAt(name) + ".")
 		}
@@ -402,9 +404,10 @@ func picks(picked, others []string) (out []runPick) {
 
 // labelPicks names each stack of the form as pages name it.
 func (h *runPages) labelPicks(picked []runPick) {
+	find := hosts.Finder(h.Stacks, h)
 	for i := range picked {
 		picked[i].Label = picked[i].At
-		if st, err := h.findAt(picked[i].At); err == nil {
+		if st, err := find(picked[i].At); err == nil {
 			picked[i].Label = h.label(st)
 		}
 	}
