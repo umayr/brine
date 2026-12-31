@@ -35,7 +35,7 @@
   </dl>
   {{end}}
   {{if .SchedulesUnread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Schedules not readable" "Role" "status" "Attr" (attr "data-backup-unread" ""))}}
-  {{else if not (or .Schedule .Off .BackedUp)}}<p class="ui-none" data-backup-schedule>No backup{{if .Hidden}}, hidden {{if ne .Hidden.Until "hidden"}}{{.Hidden.Until}}{{end}}{{end}}</p>
+  {{else if not (or .Schedule .Off .BackedUp)}}<p class="ui-none" data-backup-schedule>No backup{{if .Hidden}}, hidden{{with .Hidden.Until}} {{.}}{{end}}{{end}}</p>
   {{with .Hidden}}{{if .CanShow}}<div class="stack-buttons"><button type="button" class="ui-button ui-button-outline ui-button-sm" id="show-backup" data-show="{{.IDs}}">Show</button></div>{{end}}{{end}}
   {{with .Hide}}<div class="stack-buttons">{{template "ui/hide-menu" .}}</div>{{end}}{{end}}
   {{if and .CanOwn .NoSchedule (not .Schedule)}}<p class="ui-none" data-backup-nothing>No scheduled job or save deployed <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/daily/#write-the-job" rel="noreferrer noopener" target="_blank">Add a job</a> <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/data/#add-it-to-a-service" rel="noreferrer noopener" target="_blank">Add a snapshot block</a></p>{{end}}
