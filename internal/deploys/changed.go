@@ -7,7 +7,6 @@ package deploys
 
 import (
 	"context"
-	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -100,9 +99,9 @@ func (s *Service) PlanFiles(ctx context.Context, st *store.Stack, rec *hostdeplo
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTime)
 	defer cancel()
-	now, err := s.readSource(ctx, st, entrypointOf(rec))
+	now, _ := s.readSource(ctx, st, entrypointOf(rec))
 	// One side too large to read says enough of the others, which are not tried.
-	if errors.Is(err, hostdeploy.ErrProjectTooLarge) {
+	if now.TooLarge {
 		return PlanFiles{}, false
 	}
 	before, ok := s.sourceAs(ctx, st, now, base)

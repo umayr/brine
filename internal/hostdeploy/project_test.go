@@ -1,7 +1,6 @@
 package hostdeploy
 
 import (
-	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -26,11 +25,11 @@ func TestReadProjectBoundsWhatItReads(t *testing.T) {
 		t.Fatal("at the bound:", len(p.Content), err)
 	}
 	// Each file is within its own bound; together they are not.
-	if _, err := read(part, part, part, part, 1); !errors.Is(err, ErrProjectTooLarge) {
-		t.Fatal("over the bound:", err)
+	if p, err := read(part, part, part, part, 1); err != nil || !p.TooLarge || p.Content != nil {
+		t.Fatal("over the bound:", p.TooLarge, err)
 	}
 	// A file that is not kept counts too.
-	if _, err := read(MaxProject + 1); !errors.Is(err, ErrProjectTooLarge) {
-		t.Fatal("one large file:", err)
+	if p, err := read(MaxProject + 1); err != nil || !p.TooLarge {
+		t.Fatal("one large file:", p.TooLarge, err)
 	}
 }
