@@ -222,6 +222,55 @@ func TestAHeldPersonReachesOnlyTheirRoutes(t *testing.T) {
 			t.Errorf("%s is not a route of the router", route)
 		}
 	}
+	f.tellsNoStackApart(t, viewer, deployer)
+}
+
+var scriptNonce = regexp.MustCompile(`nonce="[^"]*"`)
+
+// tellsNoStackApart asks every route of each person about a stack that is not
+// theirs and about one that is not there, in the address and in what a page says
+// it shows: see shownStack. The two are answered alike.
+func (f *heldFixture) tellsNoStackApart(t *testing.T, people ...principal) {
+	t.Helper()
+	for _, route := range walkRoutes(t, f.s) {
+		method, pattern, _ := strings.Cut(route, " ")
+		// Signing out ends the session; a public route asks nothing about who.
+		if route == "POST /logout" || f.admits(fixtureRequest(method, heldPath(pattern, heldMine), "")) {
+			continue
+		}
+		for _, p := range people {
+			ask := func(path, stack, by string) (int, string) {
+				said := "local/" + stack + " 0000"
+				if by == "query" {
+					path += "?" + url.Values{shownField: {said}}.Encode()
+				}
+				r := f.as(p, true, method, path)
+				if by == "header" {
+					r.Header.Set(shownHeader, said)
+				}
+				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+				defer cancel()
+				w := f.do(r.WithContext(ctx), nil)
+				return w.Code, scriptNonce.ReplaceAllString(w.Body.String(), "")
+			}
+			for _, by := range []string{"", "header", "query"} {
+				// The address of their own stack, and of the one asked about.
+				for _, own := range []bool{true, false} {
+					at := func(stack string) (int, string) {
+						if own {
+							return ask(heldPath(pattern, heldMine), stack, by)
+						}
+						return ask(heldPath(pattern, stack), stack, by)
+					}
+					code, body := at(heldOther)
+					wantCode, want := at("nosuchstack")
+					if code != wantCode || body != want {
+						t.Errorf("%s by %q, own address %v, tells them apart: %d %.80q, %d %.80q", route, by, own, code, body, wantCode, want)
+					}
+				}
+			}
+		}
+	}
 }
 
 func TestAHeldPersonIsShownOnlyTheirStacks(t *testing.T) {
