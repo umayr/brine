@@ -59,6 +59,9 @@ func (s *Service) ListJobs(ctx context.Context, in *agentapi.ListJobsRequest) (*
 	for _, job := range list.Jobs {
 		jobs.Items = append(jobs.Items, jobStatusMessage(job))
 	}
+	for _, save := range list.Saves {
+		jobs.Saves = append(jobs.Saves, deployedSaveMessage(save))
+	}
 	return fit(&agentapi.ListJobsResponse{Answer: &agentapi.ListJobsResponse_Jobs{Jobs: jobs}})
 }
 
@@ -206,15 +209,25 @@ func jobRunMessage(r host.JobRunRecord) *agentapi.JobRun {
 	return out
 }
 
+func deployedSaveMessage(s host.DeployedSave) *agentapi.DeployedSave {
+	return &agentapi.DeployedSave{Service: s.Service, Schedule: jobScheduleMessage(s.Schedule), WhileRunning: s.WhileRunning}
+}
+
+// jobScheduleMessage is nil for no schedule.
+func jobScheduleMessage(s host.JobSchedule) *agentapi.JobSchedule {
+	if s == (host.JobSchedule{}) {
+		return nil
+	}
+	return &agentapi.JobSchedule{Every: duration(s.Every), At: s.At, Day: s.Day, Zone: s.Zone}
+}
+
 func jobStatusMessage(j host.JobStatus) *agentapi.JobStatus {
 	out := &agentapi.JobStatus{
 		Name: j.Name, Manual: j.Manual, OnDeploy: jobOnDeploys[j.OnDeploy], Timeout: duration(j.Timeout),
 		Succeeded: timestamp(j.Succeeded), Usual: duration(j.Usual),
 		Skipped: uint32(max(j.Skipped, 0)), SkippedAt: timestamp(j.SkippedAt), Removed: j.Removed,
 	}
-	if s := j.Schedule; s != (host.JobSchedule{}) {
-		out.Schedule = &agentapi.JobSchedule{Every: duration(s.Every), At: s.At, Day: s.Day, Zone: s.Zone}
-	}
+	out.Schedule = jobScheduleMessage(j.Schedule)
 	if j.Current != nil {
 		out.Current = jobRunMessage(*j.Current)
 	}

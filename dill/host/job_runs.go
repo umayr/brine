@@ -131,7 +131,8 @@ func (r JobRunRecord) Length() time.Duration {
 	return r.Ended.Sub(r.Started)
 }
 
-// JobSchedule is when Brine runs a job by itself. The zero one is no schedule.
+// JobSchedule is when Brine runs a job, or saves a service's data, by itself.
+// The zero one is no schedule.
 type JobSchedule struct {
 	// Every is how often, counted from At or from midnight, and 0 for a daily or
 	// weekly run.

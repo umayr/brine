@@ -1326,6 +1326,15 @@ message DeployPlan {
   // jobs are host.Plan.Jobs: the jobs that are not as the last up left them. They
   // are no part of digest.
   repeated PlannedJob jobs = 17;
+  // save_schedules are host.Plan.SaveSchedules. They are no part of digest.
+  repeated PlannedSaveSchedule save_schedules = 18;
+}
+
+// PlannedSaveSchedule is host.PlanSaveSchedule.
+message PlannedSaveSchedule {
+  string service = 1;
+  // change is a host.JobChange: added, changed or removed.
+  string change = 2;
 }
 
 message PlanCommands {
@@ -1885,6 +1894,16 @@ message Jobs {
   // known is false when no up is recorded, which is not the same as no jobs.
   bool known = 1;
   repeated JobStatus items = 2;
+  // saves are the services of the last up that have a snapshot block.
+  repeated DeployedSave saves = 3;
+}
+
+// DeployedSave is host.DeployedSave.
+message DeployedSave {
+  string service = 1;
+  // schedule is unset for none.
+  JobSchedule schedule = 2;
+  bool while_running = 3;
 }
 
 message ListJobRunsRequest {

@@ -55,9 +55,9 @@
     </tr>{{end}}{{end}}
     </tbody>
   </table>
-  {{if and .AnyWaiting (not .Groups)}}<form method="post" action="/settings/people/remove-waiting"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="ui-button ui-button-outline ui-button-sm" data-confirm-title="Remove waiting" data-confirm="Remove everyone who has no role yet? They can sign up again.">Remove waiting</button></form>{{end}}
+  {{if and .AnyWaiting (not .Groups)}}<form method="post" action="/settings/people/remove-waiting"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="ui-button ui-button-danger ui-button-sm" data-confirm-title="Remove waiting" data-confirm="Remove everyone who has no role yet? They can sign up again.">Remove waiting</button></form>{{end}}
   {{end}}
 </div></div>
 {{end}}
-{{define "person-act"}}<form method="post" action="/settings/people/{{.Act}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="{{.Label}} {{.Short}}"{{if .Ask}} data-confirm-title="{{.Title}}" data-confirm="{{.Ask}}"{{end}}>{{.Label}}</button></form>{{end}}
+{{define "person-act"}}<form method="post" action="/settings/people/{{.Act}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button {{if eq .Act "remove"}}ui-button-danger{{else}}ui-button-outline{{end}} ui-button-sm" aria-label="{{.Label}} {{.Short}}"{{if .Ask}} data-confirm-title="{{.Title}}" data-confirm="{{.Ask}}"{{end}}>{{.Label}}</button></form>{{end}}
 {{define "person-who"}}<div class="ui-cell-sub set-who">{{if .Email}}<bdi>{{.Email}}</bdi> · {{if .Verified}}verified{{else}}not verified{{end}}{{else}}no e-mail{{end}}</div><div class="ui-cell-sub set-who">Subject <bdi>{{.Subject}}</bdi></div>{{end}}

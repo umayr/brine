@@ -804,10 +804,10 @@
       schedule();
     }
   }
-  function confirm(title, message, run, inspection = false) {
+  function confirm(title, message, run, inspection = false, tone = "primary") {
     show(
       title,
-      `<p class="ui-dialog-text">${esc(message)}</p>${inspection ? '<p class="ui-dialog-text">Look at the target first: nothing of this request may still run there. Releasing only lets the stack take requests again. It restores, repeats and approves nothing, and the reported outcome stays as it is.</p><label class="ui-label ui-dialog-check"><input type="checkbox" class="ui-checkbox" id="hooks-inspected"> I looked at the target, and it is safe to release</label>' : ""}<div class="ui-dialog-actions">${action("Cancel", "close")}<button type="button" id="hooks-confirm" class="ui-button ui-button-primary" ${inspection ? "disabled" : ""}>${esc(title)}</button></div>`,
+      `<p class="ui-dialog-text">${esc(message)}</p>${inspection ? '<p class="ui-dialog-text">Look at the target first: nothing of this request may still run there. Releasing only lets the stack take requests again. It restores, repeats and approves nothing, and the reported outcome stays as it is.</p><label class="ui-label ui-dialog-check"><input type="checkbox" class="ui-checkbox" id="hooks-inspected"> I looked at the target, and it is safe to release</label>' : ""}<div class="ui-dialog-actions">${action("Cancel", "close")}<button type="button" id="hooks-confirm" class="ui-button ui-button-${tone}" ${inspection ? "disabled" : ""}>${esc(title)}</button></div>`,
     );
     if (inspection)
       $("#hooks-inspected").onchange = (e) =>
@@ -975,6 +975,8 @@
             { version: ep.version },
             (r) => secret(r.secret, null, ep.name),
           ),
+        false,
+        "danger",
       );
     if (a === "rotate-trigger" && t)
       confirm(
@@ -987,18 +989,24 @@
             { version: t.version },
             (r) => secret(r.secret, id, t.name, t.action === "git-push"),
           ),
+        false,
+        "danger",
       );
     if (a === "delete-endpoint" && ep)
       confirm(
         "Remove endpoint",
         `Nothing more is sent to ${ep.name}, and deliveries that wait are cancelled.`,
         () => mutate("/endpoints/" + id, "DELETE", { version: ep.version }),
+        false,
+        "danger",
       );
     if (a === "delete-trigger" && t)
       confirm(
         "Remove trigger",
         `${t.name} can ask for nothing more, and requests that wait are cancelled. What has started, or may have, is not undone.`,
         () => mutate("/triggers/" + id, "DELETE", { version: t.version }),
+        false,
+        "danger",
       );
     if (a === "resolve") {
       const r = (

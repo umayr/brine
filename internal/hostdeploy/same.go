@@ -50,7 +50,7 @@ func (s *Store) saveSameSource(stack store.StackID, same SameSource) error {
 // be noted is said to be not deployed, as it was before.
 func (p *planning) noteSame(rec *Record) {
 	if !IsDeploy(p.in.Action) || len(p.in.Services) > 0 || p.upload == nil || p.earlier != nil || p.files == "" ||
-		rec.TakeOver || rec.AgentSource || len(p.plan.GetHooks()) > 0 || len(p.plan.GetJobs()) > 0 {
+		rec.TakeOver || rec.AgentSource || len(p.plan.GetHooks()) > 0 || len(p.plan.GetJobs()) > 0 || len(p.plan.GetSaveSchedules()) > 0 {
 		return
 	}
 	// The container of a service that left the recipe is kept, and the source is

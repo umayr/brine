@@ -25,7 +25,7 @@ var (
 	// ErrJobRunning refuses to start a job again while it runs or waits to.
 	ErrJobRunning = hostdeploy.Named("job_running", hostdeploy.NewNotSent("the job already runs or waits to"))
 	// ErrRunUnreadable is an answer about a run that says no state, or about a
-	// job with a schedule that Brine does not know.
+	// job or a save with a schedule that Brine does not know.
 	ErrRunUnreadable = hostdeploy.Named("run_unreadable", errors.New("the host's answer about a run cannot be read"))
 )
 

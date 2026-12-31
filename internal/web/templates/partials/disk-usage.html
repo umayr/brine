@@ -20,7 +20,7 @@
   <input type="hidden" name="review" value="{{.Review}}">
   {{if $.Ours}}<fieldset data-disk-ours><legend class="ui-section-title">Unused images</legend><ul class="ui-lines ui-lines-plain">{{range $.Ours}}{{template "disk-choice" (dict "Image" . "Checked" true)}}{{end}}</ul></fieldset>{{end}}
   {{if $.Others}}<fieldset data-disk-others><legend class="ui-section-title">Not run by a stack here</legend><ul class="ui-lines ui-lines-plain">{{range $.Others}}{{template "disk-choice" (dict "Image" . "Checked" false)}}{{end}}</ul></fieldset>{{end}}
-  <button type="submit" class="ui-button ui-button-outline ui-button-danger" data-disk-remove aria-label="Remove chosen images">Remove</button>
+  <button type="submit" class="ui-button ui-button-danger" data-disk-remove aria-label="Remove chosen images">Remove</button>
 </form>
 {{else if not .NothingRemovable}}{{if not (or $.Ours $.Others)}}<p class="disk-note">No image can be removed.</p>{{end}}{{end}}
 

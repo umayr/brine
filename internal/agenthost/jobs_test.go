@@ -402,6 +402,7 @@ func TestJobMessagesKeepEveryField(t *testing.T) {
 	keepsFields(t, func(s host.JobSchedule) proto.Message {
 		return cmp.Or(jobStatusMessage(host.JobStatus{Schedule: s}).Schedule, &agentapi.JobSchedule{})
 	})
+	keepsFields(t, func(s host.DeployedSave) proto.Message { return deployedSaveMessage(s) })
 }
 
 // keepsFields fills each field of T by itself, and holds that the message field

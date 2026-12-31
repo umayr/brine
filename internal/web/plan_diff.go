@@ -42,11 +42,14 @@ type hostContainer struct {
 	Created   time.Time
 }
 
-// jobChanges are the jobs that plan changes. They change no container.
+// jobChanges are the jobs and save schedules that plan changes. They change no container.
 func jobChanges(plan *agentapi.DeployPlan) []hostChange {
 	var out []hostChange
 	for _, j := range plan.GetJobs() {
 		out = append(out, hostChange{Verb: j.Verb(), Kind: "job", Name: j.GetJob()})
+	}
+	for _, s := range plan.GetSaveSchedules() {
+		out = append(out, hostChange{Verb: s.Verb(), Kind: "save schedule", Name: s.GetService()})
 	}
 	return out
 }
