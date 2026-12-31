@@ -7,7 +7,8 @@
 // closing the dialog gives back. Every offered interval is a multiple of the trigger's 5s.
 let stacksReadAt = 0;
 function stackPollAllowed() {
-  if (document.hidden || document.querySelector('dialog[open]')) return false;
+  // Nor while a Hide menu is open, which a read would take the focus from.
+  if (document.hidden || document.querySelector('dialog[open], [data-hide-keys]:not([hidden])')) return false;
   const { enabled, interval } = BrineUI.live.read();
   return enabled && Date.now() - stacksReadAt >= interval * 1000 - 1000;
 }
@@ -143,6 +144,11 @@ function stackPollAllowed() {
       return;
     }
     if (event.detail.xhr.status !== 200) return;
+    // A read that was under way when a Hide menu opened waits for the next one.
+    if (root.querySelector('[data-hide-keys]:not([hidden])')) {
+      event.detail.shouldSwap = false;
+      return;
+    }
     errorBox?.replaceChildren();
     root.removeAttribute('data-stale');
     // The same answer again is left alone, so nothing under the reader moves.
@@ -161,6 +167,7 @@ function stackPollAllowed() {
   root.addEventListener('htmx:sendError', event => { if (own(event)) failed(); });
   root.addEventListener('htmx:responseError', event => { if (own(event)) failed(); });
 
+  document.addEventListener('brine:hidden-changed', reread);
   document.addEventListener('click', event => {
     if (event.target.closest('[data-refresh]')) { reread(); return; }
     const head = event.target.closest('th button[data-sort]');

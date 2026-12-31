@@ -52,7 +52,7 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 	d := &backupFixtureDispatcher{}
 	r.handler.Webhooks, r.handler.Triggers = svc, d
 	backupRecipe(t, r).Jobs(t, "backup")
-	if body := get(); strings.Contains(body, unproven) || !strings.Contains(body, "No backup scheduled") || strings.Contains(body, "data-backup-now") {
+	if body := get(); strings.Contains(body, unproven) || !strings.Contains(body, ">No backup<") || strings.Contains(body, "data-backup-now") {
 		t.Fatalf("unset: %s", body)
 	}
 
@@ -109,7 +109,7 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 		}
 	}
 
-	if w := r.post("/web/stacks/local/web/backups/remove", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "No backup scheduled") {
+	if w := r.post("/web/stacks/local/web/backups/remove", nil); w.Code != 200 || !strings.Contains(w.Body.String(), ">No backup<") {
 		t.Fatalf("remove: %d %s", w.Code, w.Body.String())
 	}
 }

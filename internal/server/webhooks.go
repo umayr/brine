@@ -102,6 +102,5 @@ func (s *Server) workWebhooks() {
 			log.Print("webhook trigger worker stopped; inspect request records and targets; do not retry uncertain operations")
 		}
 	})
-	s.workers.start("the alerts of what needs attention", func(ctx context.Context) { s.alertFindings(ctx, findingAlertsInterval) })
 	s.workers.start("the update rules of groups", s.syncGroupRules)
 }

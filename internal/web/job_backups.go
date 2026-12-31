@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -36,7 +35,6 @@ func (h *backupPages) routes(r router) {
 	r.Post("/web/stacks/{host}/{name}/backups", h.saveStackBackup)
 	r.Post("/web/stacks/{host}/{name}/backups/run", h.runStackBackup)
 	r.Post("/web/stacks/{host}/{name}/backups/remove", h.removeStackBackup)
-	r.Post("/web/stacks/{host}/{name}/backups/not-needed", h.backupNotNeeded)
 	r.Post("/web/stacks/{host}/{name}/backups/destination", h.chooseDestination)
 	r.Get("/api/stacks/{host}/{name}/backup", h.backupAPI)
 	r.Post("/api/stacks/{host}/{name}/backup", h.backupAPI)
@@ -207,8 +205,10 @@ type backupPanel struct {
 	Notice   string
 	Error    string
 	Schedule *webhooks.Trigger
-	// NotNeeded says that the stack was set to need no backup.
-	NotNeeded bool
+	// Hide is the menu of the stack's No backup, and Hidden the hiding of it,
+	// where nothing is scheduled and it is one that needs a person.
+	Hide   *hideMenu
+	Hidden *hiddenEntry
 	// The form's values. Of is "data" or "job", and empty while what is backed
 	// up has to be chosen, as Job is while a job has to. Day is "" for daily.
 	Of, Job, Day, At, Zone string
@@ -365,7 +365,7 @@ func (h *backupPages) jobsOnce(r *http.Request, stack *store.Stack) func() stack
 }
 
 func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, jobs func() stackJobsData, code int, notice, problem string) {
-	p := backupPanel{may: mayOf(r), NotNeeded: stack.BackupNotNeeded, Stack: stack.Name, Ref: h.at(stack), Notice: notice, Error: problem, At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
+	p := backupPanel{may: mayOf(r), Stack: stack.Name, Ref: h.at(stack), Notice: notice, Error: problem, At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
 	if p.CanOwn() {
 		p.Destination = h.stackDestination(stack)
 	}
@@ -406,6 +406,9 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 		}
 		if p.CanOwn() {
 			p.Data = h.backupData(r.Context(), stack, p.Schedule != nil && p.Schedule.SavesData(), p.Recipe)
+		}
+		if b == nil {
+			p.Hide, p.Hidden = h.noBackupMessage(r, stack)
 		}
 	}
 	// A refused save keeps what was typed.
@@ -524,13 +527,6 @@ func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	// Cleared first: a stack with a schedule that did not clear it would go
-	// unlisted once the schedule is removed.
-	if h.Stacks.SetBackupNotNeeded(stack.ID, false) != nil {
-		refuse(http.StatusServiceUnavailable, "The stack could not be saved.")
-		return
-	}
-	stack.BackupNotNeeded = false
 	switch _, _, err := h.Webhooks.SaveTrigger(r.Context(), t); {
 	case errors.Is(err, webhooks.ErrInvalid):
 		refuse(http.StatusBadRequest, "Check the job name, the time, the IANA time zone and the limit.")
@@ -565,37 +561,22 @@ func (h *backupPages) removeStackBackup(w http.ResponseWriter, r *http.Request) 
 	h.renderBackups(w, r, stack, h.jobsOnce(r, stack), http.StatusOK, "Schedule removed. A backup already running is not stopped, and no data is deleted.", "")
 }
 
-// backupNotNeeded keeps whether a stack needs no backup. Who may set its
-// backup schedule may set this.
-func (h *backupPages) backupNotNeeded(w http.ResponseWriter, r *http.Request) {
-	stack, r, release, ok := h.backupChange(w, r)
-	if !ok {
-		return
+// noBackupMessage is the menu that hides the stack's No backup, or how it is
+// hidden. Both are nil for a stack that needs no backup by what was read.
+func (h *backupPages) noBackupMessage(r *http.Request, stack *store.Stack) (*hideMenu, *hiddenEntry) {
+	snap := h.home.readAttention(r)
+	of := func(i attentionItem) bool { return i.code == findings.StackNoBackup && i.about.StackID == stack.ID }
+	if n := slices.IndexFunc(snap.Items, of); n >= 0 {
+		menu := snap.Items[n].Hide
+		if menu != nil {
+			menu.ID, menu.Outline = "hide-backup", true
+		}
+		return menu, nil
 	}
-	defer release()
-	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
-	refuse := func(code int, why string) {
-		h.renderBackups(w, r, stack, h.jobsOnce(r, stack), code, "", why+" Nothing was saved.")
+	if n := slices.IndexFunc(snap.Hidden, of); n >= 0 {
+		return nil, &h.hiddenEntries(r, snap.Hidden[n:n+1])[0]
 	}
-	value := ""
-	if r.ParseForm() == nil {
-		value = r.PostForm.Get("not_needed")
-	}
-	if value != "true" && value != "false" {
-		refuse(http.StatusBadRequest, "The request could not be read.")
-		return
-	}
-	if h.Stacks.SetBackupNotNeeded(stack.ID, value == "true") != nil {
-		refuse(http.StatusServiceUnavailable, "The stack could not be saved.")
-		return
-	}
-	stack.BackupNotNeeded = value == "true"
-	saved := "off"
-	if stack.BackupNotNeeded {
-		saved = "on"
-	}
-	audit.NoteOption(r.Context(), saved)
-	h.renderBackups(w, r, stack, h.jobsOnce(r, stack), http.StatusOK, "Saved.", "")
+	return nil, nil
 }
 
 // backUpNow queues one run of the stack's backup and says why when it cannot.

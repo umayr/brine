@@ -27,10 +27,14 @@ type attentionQueue struct {
 	Reread  bool
 	// Host is the host filter, or "".
 	Host string
+	// Hidden are the items a person has hidden, listed under the queue.
+	Hidden []hiddenEntry
+	hidden []attentionItem
 }
 
-func queueOf(snap attentionSnapshot) attentionQueue {
-	return attentionQueue{Items: oneRowOfNoBackup(snap.Items), Others: snap.Others, NotRead: andWords(snap.NotRead), Reread: snap.Reread}
+func (h *homePages) queueOf(r *http.Request, snap attentionSnapshot) attentionQueue {
+	return attentionQueue{Items: oneRowOfNoBackup(snap.Items), Others: snap.Others, NotRead: andWords(snap.NotRead), Reread: snap.Reread,
+		Hidden: h.hiddenEntries(r, snap.Hidden), hidden: snap.Hidden}
 }
 
 // andWords is "a", "a and b" or "a, b and c".
@@ -77,14 +81,15 @@ func attentionOn(items []attentionItem, scope hostScope, stacks []*store.Stack, 
 }
 
 // scopedQueue is the queue of the hosts the filter covers.
-func (h *homePages) scopedQueue(snap attentionSnapshot, scope hostScope) attentionQueue {
+func (h *homePages) scopedQueue(r *http.Request, snap attentionSnapshot, scope hostScope) attentionQueue {
 	snap.Items = attentionOn(snap.Items, scope, snap.Stacks, h.at)
+	snap.Hidden = attentionOn(snap.Hidden, scope, snap.Stacks, h.at)
 	snap.Others = attentionOn(snap.Others, scope, snap.Stacks, h.at)
 	if scope.ID != "" {
 		snap.NotRead = slices.DeleteFunc(slices.Clone(snap.NotRead), func(name string) bool { return name != scope.Name })
 		snap.Reread = snap.Reread && scope.ID != hostdeploy.LocalHost
 	}
-	q := queueOf(snap)
+	q := h.queueOf(r, snap)
 	q.Host = scope.ID
 	return q
 }
@@ -111,7 +116,7 @@ func (h *homePages) attentionHosts(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	wg.Wait()
-	q := h.scopedQueue(h.readAttention(r), scope)
+	q := h.scopedQueue(r, h.readAttention(r), scope)
 	q.Reread = false
 	h.renderPacked(w, r, "attention-queue", q)
 }

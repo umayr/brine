@@ -202,6 +202,20 @@ type Finding struct {
 	// Other is set for a container that belongs to none of Brine's stacks. It is
 	// listed apart and not counted.
 	Other bool
+	// Occurrence says which time of the thing this is, as a set: the request,
+	// run, delivery or missed time, the containers it is about, or nothing where
+	// there is none. None of it changes while the same thing lasts.
+	Occurrence []string
+	// OfContainers is set for what containers say.
+	OfContainers bool
+}
+
+// once is the occurrence of one thing that has an ID, or none where it has none.
+func once(id string) []string {
+	if id == "" {
+		return nil
+	}
+	return []string{id}
 }
 
 // Source is something facts are read from.

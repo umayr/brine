@@ -21,7 +21,8 @@ import (
 
 // Alerts of what Needs attention lists and no event says. internal/findings
 // says what is wrong; here it is only chosen what of it is alerted of, and when
-// that can be said to be over.
+// that can be said to be over. The same watch forgets the hidden messages whose
+// thing is mended, whether alerts are sent or not.
 
 const (
 	findingAlertsInterval = time.Minute
@@ -40,6 +41,9 @@ func (s *Server) alertFindings(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		}
+		if err := s.web.ForgetHidden(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("what is mended was not taken from the hidden messages: %v", err)
 		}
 		if err := s.judgeAlerts(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("alerts: what needs attention was not recorded: %v", err)

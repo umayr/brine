@@ -69,11 +69,14 @@ func (j *judging) stackFindings() []Finding {
 			sev = Unknown
 		}
 		out = append(out, Finding{Kind: autoKinds[status.State], Severity: sev, Word: "auto-deploy " + status.State, Reason: AutoReason(status),
-			Subject: of(at), Since: status.At, SinceIs: since(status.At, Happened)})
+			Subject: of(at), Since: status.At, SinceIs: since(status.At, Happened), Occurrence: once(status.Commit)})
 	}
 	for _, m := range j.Moves {
 		if f, ok := moveFinding(m); ok {
 			f.Since, f.SinceIs = j.now, Judged
+			if m.View != nil {
+				f.Occurrence = once(m.View.ID)
+			}
 			out = append(out, f)
 		}
 	}
@@ -84,7 +87,7 @@ func (j *judging) stackFindings() []Finding {
 			continue
 		}
 		f := Finding{Kind: ApprovalWaiting, Severity: Warn, Word: "Waiting for approval", Reason: "Planned by " + w.PlannedBy + ". Another person has to approve it.",
-			Subject: of(w.Stack), Since: w.At, SinceIs: Planned}
+			Subject: of(w.Stack), Since: w.At, SinceIs: Planned, Occurrence: once(w.At.UTC().Format(time.RFC3339Nano))}
 		if w.Expired {
 			f.Kind, f.Word, f.Reason = ApprovalExpired, "Approval expired", "The automatic deploy was not approved in 7 days, so this commit is not deployed. Plan again."
 		}

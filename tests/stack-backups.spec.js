@@ -95,7 +95,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     const panel = page.locator('[data-stack-backups]');
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
     // Before a backup there is nothing to warn of.
-    await expect(panel).toContainText('No backup scheduled');
+    await expect(panel.locator('[data-backup-schedule]')).toHaveText('No backup');
     // How to get data back opens in place, with the guide.
     await panel.getByRole('button', { name: 'Restoring' }).press('Enter');
     await expect(panel.getByRole('link', { name: 'Restore guide' })).toHaveAttribute('href', /\/backups\/daily\/#get-the-data-back$/);
@@ -134,7 +134,7 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await panel.getByRole('button', { name: 'Remove' }).click();
     await page.locator('#confirm-modal').getByRole('button', { name: 'Remove schedule' }).click();
     await expect(panel).toContainText('Schedule removed.');
-    await expect(panel).toContainText('No backup scheduled');
+    await expect(panel.locator('[data-backup-schedule]')).toHaveText('No backup');
     expect(errors).toEqual([]);
   });
 }
@@ -231,7 +231,7 @@ test('stack data is scheduled weekly by keyboard, and the limit follows the day 
   await page.goto(root + `${stackPath('vault')}?tab=backups`);
   await panel.getByRole('button', { name: 'Remove' }).click();
   await page.locator('#confirm-modal').getByRole('button', { name: 'Remove schedule' }).click();
-  await expect(panel).toContainText('No backup scheduled');
+  await expect(panel.locator('[data-backup-schedule]')).toHaveText('No backup');
   expect(errors).toEqual([]);
 });
 
@@ -263,7 +263,7 @@ test('a job and the stack data are chosen by keyboard, and a job schedule stays 
   await expect(row).toContainText('Stack data daily at 03:00');
   await panel.getByRole('button', { name: 'Remove' }).click();
   await page.locator('#confirm-modal').getByRole('button', { name: 'Remove schedule' }).click();
-  await expect(panel).toContainText('No backup scheduled');
+  await expect(panel.locator('[data-backup-schedule]')).toHaveText('No backup');
 });
 
 // The answer replaces the panel, button and all.
@@ -335,16 +335,15 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
 }
 
 // media and observability write to storage and have no schedule, so Needs
-// attention has one row for both, and an ordinary row once only one is left.
+// attention has one row for both, until the warning is turned off.
 for (const [theme, width] of [['dark', 1280], ['light', 390]]) {
-  test(`stacks with no backup are one row, until not needed or turned off, by keyboard: ${theme} ${width}`, async ({ page }, testInfo) => {
+  test(`stacks with no backup are one row, until turned off, by keyboard: ${theme} ${width}`, async ({ page }, testInfo) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.emulateMedia({ colorScheme: theme });
     await page.setViewportSize({ width, height: 900 });
     const row = page.locator('#attention-queue [data-stacks]');
     const names = row.locator('li a');
-    const one = page.locator('#attention-queue [data-row]').filter({ hasText: 'No backup' });
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     const attention = async () => { await page.goto(root + '/attention'); await expect(page.locator('#attention-queue')).toBeVisible(); };
 
@@ -352,22 +351,14 @@ for (const [theme, width] of [['dark', 1280], ['light', 390]]) {
     await expect(row).toContainText('2 stacks');
     await expect(row).toContainText('No backup');
     await expect(names.first()).toBeHidden();
-    await row.locator('[aria-expanded]').press('Enter');
+    await row.locator('[aria-expanded]').first().press('Enter');
     await expect(names).toHaveText(['media', 'observability']);
     await fits();
     await page.screenshot({ path: testInfo.outputPath(`no-backup-${theme}-${width}.png`), fullPage: true });
 
     await names.first().press('Enter');
     await expect(page).toHaveURL(root + `${stackPath('media')}?tab=backups`);
-    const panel = page.locator('[data-stack-backups]');
-    const need = panel.locator('[data-backup-need]');
-    await need.press('Enter');
-    await expect(panel.locator('[data-backup-schedule]')).toHaveText('Backup not needed');
-    await expect(need).toBeFocused();
-    await fits();
-    await attention();
-    await expect(row).toHaveCount(0);
-    await expect(one).toContainText('observability');
+    await expect(page.locator('[data-stack-backups] [data-backup-schedule]')).toHaveText('No backup');
 
     const box = page.locator('#switch-warn-no-backup');
     const turn = async on => {
@@ -384,10 +375,6 @@ for (const [theme, width] of [['dark', 1280], ['light', 390]]) {
     await attention();
     await expect(page.locator('#attention-queue')).not.toContainText('No backup');
     await turn(true);
-
-    await page.goto(root + `${stackPath('media')}?tab=backups`);
-    await need.press('Enter');
-    await expect(panel.locator('[data-backup-schedule]')).toHaveText('No backup scheduled');
     await attention();
     await expect(row).toContainText('2 stacks');
     expect(errors).toEqual([]);

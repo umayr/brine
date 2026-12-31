@@ -24,7 +24,7 @@ func DeployFinding(d Deploy, now time.Time, pendingAfter time.Duration) (Finding
 	about := of(d.Stack)
 	about.HostName, about.StackID = d.HostName, r.StackID
 	about.Job, _ = r.Job()
-	out := Finding{Subject: about, Since: r.UpdatedAt, SinceIs: Happened, Request: r.RequestID, Backup: r.Actor == deploys.BackupActor}
+	out := Finding{Subject: about, Since: r.UpdatedAt, SinceIs: Happened, Request: r.RequestID, Backup: r.Actor == deploys.BackupActor, Occurrence: once(r.RequestID)}
 	switch r.Outcome {
 	case hostdeploy.OutcomeSucceeded:
 		return out, false
@@ -189,7 +189,7 @@ func (j *judging) unknownData() []Finding {
 			about := of(stack)
 			about.HostName, about.Service = hostNames[stack], u.Service
 			out = append(out, Finding{Kind: DataUnknown, Severity: Err, Word: "Data unknown: " + u.Service + " is down",
-				Reason: cause + " Open the stack to choose a way on.", Subject: about, Since: at, SinceIs: RestoreBegan})
+				Reason: cause + " Open the stack to choose a way on.", Subject: about, Since: at, SinceIs: RestoreBegan, Occurrence: once(u.RequestID)})
 		}
 	}
 	return out
@@ -207,7 +207,7 @@ func (j *judging) stuckRemovals() []Finding {
 			about.HostName, about.Service = hostNames[stack], x.Service
 			f := Finding{Kind: SnapshotNotDeleted, Severity: Warn, Word: "Expired snapshot of " + x.Service + " not deleted",
 				Reason:  "Deleting snapshot " + x.ID + " failed, and it can no longer be restored. A later deploy that deletes expired snapshots tries again.",
-				Subject: about, Since: x.At, SinceIs: DeployBegan}
+				Subject: about, Since: x.At, SinceIs: DeployBegan, Occurrence: once(x.ID)}
 			if x.State == "remove_unknown" {
 				f.Kind, f.Severity, f.Word = SnapshotRemovalUnknown, Unknown, "Snapshot removal of "+x.Service+" unknown"
 				f.Reason = "Whether snapshot " + x.ID + " was deleted is unknown, and its remove command may still be running. The next deploy that saves, restores or removes for " + x.Service + " first stops what is left of it."

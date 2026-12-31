@@ -14,6 +14,7 @@
 </div>
 {{if and .HostDeploy .Owner}}<div id="stack-kept" hx-get="/web/stacks/{{$ref}}/host/kept" hx-trigger="load, brine:stack-changed from:body" hx-swap="innerHTML" hx-sync="this:replace" hx-history="false" hx-request='{"timeout":20000}'></div>{{end}}
 {{if .Drift}}{{template "ui/stack-drift" (dict "Stack" $name "Ref" $ref "Pending" true "Source" "")}}{{end}}
+{{if .HasHidden}}<div id="stack-hidden" class="ui-alerts hidden-list" role="list" aria-label="Hidden" hx-get="/web/attention/hidden?stack={{.Stack.ID}}" hx-trigger="load, brine:stack-changed from:body, brine:hidden-changed from:body" hx-swap="innerHTML" hx-sync="this:replace" hx-history="false" hx-request='{"timeout":20000}'></div>{{end}}
 <div id="stack-host-news">{{if not .Overview.Failure}}{{with .Overview.Silent}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name "Ref" $ref)}}{{end}}{{end}}</div>
 {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "stack-container-action-result" "hidden" ""))}}<span data-notice-text></span>{{template "ui/alert-end"}}
 <div id="stack-version-result" role="status"></div>

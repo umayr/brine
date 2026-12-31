@@ -32,6 +32,10 @@ type Told struct {
 	SinceIs When       `json:"since_is,omitempty"`
 	// Ended is the engine's own "12 minutes ago" for a container that ended.
 	Ended string `json:"ended,omitempty"`
+	// Hidden is set for one that a person has hidden from the pages, until
+	// HiddenUntil where it comes back by itself. It is listed all the same.
+	Hidden      bool       `json:"hidden"`
+	HiddenUntil *time.Time `json:"hidden_until,omitempty"`
 }
 
 // About is what a finding is about, as Subject, as far as each applies.
@@ -81,4 +85,5 @@ const (
 	PeopleListNearlyFull Kind = "people_list_nearly_full"
 	SwitchesUnreadable   Kind = "switches_unreadable"
 	SchedulesNotRunning  Kind = "schedules_not_running"
+	HiddenUnreadable     Kind = "hidden_unreadable"
 )

@@ -110,6 +110,11 @@ var routeRoles = map[string]Role{
 	"GET /api/runs":                                 RoleViewer,
 	"GET /api/runs/{id}":                            RoleViewer,
 
+	// What is hidden of Needs attention. A message of Brine itself is the
+	// owner's, which the handler sees to.
+	"GET /web/attention/hidden":  RoleViewer,
+	"POST /web/attention/hidden": RoleDeployer,
+
 	// Logs.
 	"GET /activity":                              logsRole,
 	"GET /api/containers/{id}/logs":              logsRole,

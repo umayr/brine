@@ -33,6 +33,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
@@ -253,8 +254,10 @@ func main() {
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/local/homepage/backups") && r.Method == http.MethodPost) ||
 				*syntheticStackJobs && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/ledger/backups" ||
 					strings.HasPrefix(r.URL.Path, "/web/stacks/local/gallery/backups") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/vault/backups") ||
-					// A stack that needs no backup, and that warning's switch.
-					r.URL.Path == "/web/stacks/local/media/backups/not-needed" || r.URL.Path == "/settings/switches/warn-no-backup"))
+					// The switch of the warning of a stack with no backup.
+					r.URL.Path == "/settings/switches/warn-no-backup"))
+			// Hiding a message changes only the fixture's own file.
+			hiddenOnly := *withAuth && r.Method == http.MethodPost && r.URL.Path == "/web/attention/hidden"
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/local/homepage/managed-secrets" || r.URL.Path == "/stacks/local/homepage/managed-secrets/typed" ||
 				strings.HasPrefix(r.URL.Path, "/stacks/local/recipe-pg-") && strings.HasSuffix(r.URL.Path, "/managed-secrets/typed"))
@@ -295,7 +298,7 @@ func main() {
 				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + pantryStack + "/waiting", "/api/stacks/local/" + gardenStack + "/waiting"}, r.URL.Path))
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !jobsOnly && !heldOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !jobsOnly && !heldOnly && !hiddenOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -362,6 +365,7 @@ func main() {
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Auth: authn, Audit: p.Audit, Deploys: service, Secrets: manager, RegistryLogins: logins,
 		Destinations: p.Destinations, Repos: p.Repos, Catalogs: p.Catalogs, Agents: p.Agents, Groups: p.Groups, Runs: p.Runs, Moves: p.Moves, Versions: p.Versions,
 		RepositoryMoved: func(store.StackID) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: deployTimeout, Dev: *dev,
+		Hidden: hidden.Open(filepath.Join(dir, hidden.File)),
 	}
 	if *syntheticWebhooks || *syntheticRollback || *scenario == "compose" && *withAuth {
 		if pages.Webhooks, err = fixtureWebhooks(dir); err != nil {

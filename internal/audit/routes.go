@@ -83,6 +83,9 @@ var Routes = map[string]Rule{
 	"PUT /api/stacks/{host}/{name}/update-rule":      {"stack.update-rule.set", []string{"name"}},
 	"DELETE /api/stacks/{host}/{name}/update-rule":   {"stack.update-rule.off", []string{"name"}},
 
+	// A message of Needs attention hidden or shown, which the handler names.
+	"POST /web/attention/hidden": {"attention.hide", nil},
+
 	// Backup.
 	"POST /api/backup":                          {"backup.run", nil},
 	"POST /settings/backup/run":                 {"backup.run", nil},
@@ -173,7 +176,6 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{host}/{name}/backups":                    {"stack.backup.schedule", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/run":                {"stack.backup.run", []string{"name"}},
 	"POST /web/stacks/{host}/{name}/backups/remove":             {"stack.backup.remove", []string{"name"}},
-	"POST /web/stacks/{host}/{name}/backups/not-needed":         {"stack.backup.not_needed", []string{"name"}},
 	"POST /api/stacks/{host}/{name}/git/pull":                   {"stack.git.pull", []string{"name"}},
 	"POST /api/stacks/{host}/{name}/git/push":                   {"stack.git.push", []string{"name"}},
 	"PATCH /api/stacks/{host}/{name}/git":                       {"stack.git.source", []string{"name"}},

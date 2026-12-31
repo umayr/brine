@@ -196,7 +196,10 @@ It can deploy nothing.
 
 `needs_attention` lists what Brine finds wrong with your stacks, as
 [the API does](api.md#needs-attention). An empty list is not proof that all is
-well: `not_judged` says what was not looked at.
+well: `not_judged` says what was not looked at. One with `"hidden": true` was
+hidden or put off by a person, until `hidden_until` if it has a time. It is still
+wrong: do not read it as solved. `hidden_unreadable` says that Brine cannot read
+what is hidden, so it hides nothing.
 
 Send whole files, only those you change, as `{"host":"local","stack":"web","files":{"compose.pkl":"…"},"source_digest":"…"}`,
 with `source_digest` from step 1 and a `note` that says what changes and why. For

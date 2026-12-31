@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,7 +15,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/findings"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -48,47 +46,6 @@ func writingRig(t *testing.T) *proposeRig {
 		d.Agent = agent.NewLocalAgent(writingEngine{}, d.Agent.Dill())
 	})
 	return rig
-}
-
-func (rig *proposeRig) notNeeded(t *testing.T, stack string) bool {
-	t.Helper()
-	got, err := rig.stacks.Get(store.StackID(stack))
-	testutil.OK(t, err)
-	return got.BackupNotNeeded
-}
-
-func TestOnlyAnOwnersSessionSaysAStackNeedsNoBackup(t *testing.T) {
-	t.Parallel()
-	rig := writingRig(t)
-	const path = "/web/stacks/local/app/backups/not-needed"
-	form := func(r *http.Request) *http.Request {
-		body := url.Values{"not_needed": {"true"}}.Encode()
-		r.Body, r.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		return r
-	}
-	bot := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
-	for who, request := range map[string]*http.Request{
-		"signed out":                fixtureRequest(http.MethodPost, path, ""),
-		"no CSRF token":             rig.as(rig.owner, false, http.MethodPost, path),
-		"a deployer":                rig.as(rig.session(t, "sso:deployer", auth.RoleDeployer), true, http.MethodPost, path),
-		"a viewer":                  rig.as(rig.session(t, "sso:viewer", auth.RoleViewer), true, http.MethodPost, path),
-		"an owner's API token":      withToken(rig.ownerToken, http.MethodPost, path),
-		"a token for another stack": withToken(rig.limited("other-write", auth.RightDeploy, healthyStack), http.MethodPost, path),
-		"a token for the stack":     withToken(rig.limited("app-write", auth.RightDeploy, "app"), http.MethodPost, path),
-		"an agent":                  withToken(bot, http.MethodPost, path),
-		"the metrics key":           withToken(rig.metricsKey, http.MethodPost, path),
-	} {
-		if w := rig.send(form(request)); w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized && w.Code != http.StatusFound {
-			t.Errorf("%s: %d", who, w.Code)
-		}
-	}
-	if rig.notNeeded(t, "app") {
-		t.Fatal("a refused request saved")
-	}
-	if w := rig.send(form(rig.as(rig.owner, true, http.MethodPost, path))); w.Code != http.StatusOK || !rig.notNeeded(t, "app") {
-		t.Error("the owner:", w.Code, w.Body)
-	}
 }
 
 func TestNoBackupIsAnsweredAndTurnedOff(t *testing.T) {
@@ -128,23 +85,19 @@ func TestNoBackupIsAnsweredAndTurnedOff(t *testing.T) {
 		t.Error("a viewer's page:", body)
 	}
 
-	const path = "/web/stacks/local/app/backups/not-needed"
-	r := fixtureRequest(http.MethodPost, path, url.Values{"not_needed": {"true"}}.Encode())
-	r.AddCookie(rig.owner.cookie)
-	r.Header.Set("X-CSRF-Token", rig.owner.csrf)
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if w := rig.send(r); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Backup not needed") {
+	// A hidden one stays listed, and says that it is.
+	keys := rig.hideKeys(t, rig.owner, "app No backup")
+	if w := rig.hide(rig.owner, url.Values{"for": {"keep"}, "key": keys}); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if !rig.notNeeded(t, "app") {
-		t.Fatal("not saved")
+	answer := ask(rig.ownerToken, "/api/attention")
+	if !slices.Equal(missing(answer), both) || answer.AllClear {
+		t.Errorf("%v all clear %v", missing(answer), answer.AllClear)
 	}
-	rig.s.audit.Flush()
-	if log := auditFile(t, rig.s); !strings.Contains(log, "stack.backup.not_needed") {
-		t.Error("not in the audit log:", log)
-	}
-	if got := missing(ask(rig.ownerToken, "/api/attention")); !slices.Equal(got, []string{"local/" + otherMarker}) {
-		t.Error("still listed:", got)
+	for _, f := range answer.Findings {
+		if f.Kind == findings.StackNoBackup && (f.Hidden != (f.About.Stack == "local/app") || f.HiddenUntil != nil) {
+			t.Errorf("%+v", f)
+		}
 	}
 
 	// Every warning off: each answer names what is, and alerts are judged all
@@ -171,7 +124,7 @@ func TestNoBackupIsAnsweredAndTurnedOff(t *testing.T) {
 		t.Error("metrics with it off:", body)
 	}
 	testutil.OK(t, rig.s.switches.Turn(switches.WarnNoBackup, true))
-	if body := rig.send(withToken(rig.metricsKey, http.MethodGet, "/metrics")).Body.String(); !strings.Contains(body, `brine_findings{kind="stack_no_backup",severity="warn"} 1`) {
+	if body := rig.send(withToken(rig.metricsKey, http.MethodGet, "/metrics")).Body.String(); !strings.Contains(body, `brine_findings{kind="stack_no_backup",severity="warn"} 2`) {
 		t.Error("metrics with it on:", body)
 	}
 }

@@ -148,6 +148,12 @@ func StackBackupFinding(b StackBackup, now time.Time) (Finding, bool) {
 	found := func(kind Kind, sev Severity, word, why string, at time.Time) (Finding, bool) {
 		return Finding{Kind: kind, Severity: sev, Word: word, Reason: why, Subject: about, Since: at, SinceIs: since(at, Happened)}, true
 	}
+	// ran is a finding of the last run, and of no other.
+	ran := func(kind Kind, sev Severity, word, why string) (Finding, bool) {
+		f, ok := found(kind, sev, word, why, last.CreatedAt)
+		f.Occurrence = once(last.ID)
+		return f, ok
+	}
 	switch {
 	case b.Moved:
 		return found(StackBackupMoved, Warn, "Backup schedule is for another target", "The stack's target changed. Save the schedule again.", t.UpdatedAt)
@@ -181,11 +187,11 @@ func StackBackupFinding(b StackBackup, now time.Time) (Finding, bool) {
 	tone, label, detail := BackupResult(last)
 	switch tone {
 	case "err":
-		return found(StackBackupFailed, Err, "Backup "+strings.ToLower(label), detail, last.CreatedAt)
+		return ran(StackBackupFailed, Err, "Backup "+strings.ToLower(label), detail)
 	case "warn":
-		return found(StackBackupSkipped, Warn, "Backup skipped", detail, last.CreatedAt)
+		return ran(StackBackupSkipped, Warn, "Backup skipped", detail)
 	case "unknown":
-		return found(StackBackupUnknown, Unknown, "Backup outcome unknown", detail, last.CreatedAt)
+		return ran(StackBackupUnknown, Unknown, "Backup outcome unknown", detail)
 	case "ok":
 		if now.Sub(last.CreatedAt) > t.MaxAge() {
 			return overdue(last.CreatedAt)
@@ -227,7 +233,7 @@ func (j *judging) noBackupFindings() []Finding {
 	var out []Finding
 	for _, s := range j.Stacks {
 		at := j.at(s.Host, s.Name)
-		if s.BackupNotNeeded || scheduled[at] {
+		if scheduled[at] {
 			continue
 		}
 		writes := func(c engine.ContainerInfo) bool { return c.Stack == s.Name && c.WritesStorage && !engine.SetAside(c) }
@@ -285,7 +291,8 @@ func (j *judging) backupFindings() []Finding {
 			reason = "No reason was recorded."
 		}
 		out = append(out, Finding{Kind: BackupFailed, Severity: Err, Word: "Backup failed", Reason: reason,
-			Subject: Subject{Name: "Scheduled backup"}, Since: newestSched.At, SinceIs: since(newestSched.At, Happened)})
+			Subject: Subject{Name: "Scheduled backup"}, Since: newestSched.At, SinceIs: since(newestSched.At, Happened),
+			Occurrence: once(newestSched.At.UTC().Format(time.RFC3339Nano))})
 	}
 	if j.BackupInterval > 0 && newestOK != nil && j.now.Sub(newestOK.At) > 2*j.BackupInterval {
 		out = append(out, Finding{Kind: BackupOverdue, Severity: Warn, Word: "Backup overdue",
@@ -315,7 +322,7 @@ func (j *judging) triggerFindings() []Finding {
 	for _, t := range j.Triggers {
 		if t.Expired(j.now) {
 			out = append(out, Finding{Kind: TriggerExpired, Severity: Warn, Word: "Trigger expired", Reason: "It starts nothing until its end date is changed or removed.",
-				Subject: Subject{Name: t.Name}, Since: t.ExpiresAt, SinceIs: since(t.ExpiresAt, Ended)})
+				Subject: Subject{Name: t.Name}, Since: t.ExpiresAt, SinceIs: since(t.ExpiresAt, Ended), Occurrence: once(t.ID)})
 		}
 	}
 	return out

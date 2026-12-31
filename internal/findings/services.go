@@ -11,6 +11,7 @@ import (
 
 // Delivery is one webhook delivery as persisted.
 type Delivery struct {
+	ID                              string
 	Endpoint, Status, ErrorCategory string
 	Attempts, HTTPStatus            int
 	At                              time.Time
@@ -35,7 +36,7 @@ func (j *judging) deliveryFindings() []Finding {
 				reason += " · " + o.ErrorCategory
 			}
 		}
-		f := Finding{Severity: Warn, Reason: reason, Subject: Subject{Name: endpoint}, Count: o.Attempts, Since: o.At, SinceIs: since(o.At, Happened)}
+		f := Finding{Severity: Warn, Reason: reason, Subject: Subject{Name: endpoint}, Count: o.Attempts, Since: o.At, SinceIs: since(o.At, Happened), Occurrence: once(o.ID)}
 		switch {
 		case o.Status == "exhausted":
 			f.Kind, f.Word = DeliveryFailed, "Webhook delivery failed"

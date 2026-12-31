@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -281,6 +282,7 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostR
 		d.HostNoUpdate, d.HostActionsUnknown = "", false
 	}
 	d.News = h.pageNews(d, stack)
+	d.HasHidden = slices.ContainsFunc(h.Hidden.Records(), func(r hidden.Record) bool { return r.Stack == string(stack.ID) })
 	d.Overview.head(slices.Concat(d.News, h.attemptNews(d.LastAttempt), h.driftNews(r, stack)))
 	d.DefaultTab = "Overview"
 	// A stack with nothing deployed has nothing to overview: it opens where its
