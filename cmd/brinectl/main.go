@@ -20,8 +20,9 @@ var version = "dev"
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	home, _ := os.UserHomeDir()
+	self, _ := os.Executable()
 	code := cli.Run(ctx, os.Args[1:], cli.Env{
-		Getenv: os.Getenv, Home: home, Version: version, In: os.Stdin, Out: os.Stdout, Err: os.Stderr,
+		Getenv: os.Getenv, Home: home, Self: self, Version: version, In: os.Stdin, Out: os.Stdout, Err: os.Stderr,
 		Terminal: term.IsTerminal(int(os.Stdin.Fd())), Secret: secret, Browse: browser(),
 	})
 	stop()
