@@ -1,84 +1,157 @@
 ---
 title: Use the command line
-description: Plan, apply, update and read logs from a terminal or a CI job.
+description: Install brinectl, log in, and clone, check and deploy your stacks from a terminal.
 ---
 
-Plan, apply, update and read logs from a terminal or CI.
+Clone, check and deploy your stacks from a terminal with `brinectl`.
 
-## Connect to Brine
+## Install brinectl
 
-1. Get `brine` from the [releases page](https://github.com/umayr/brine/releases).
-2. Make a [limited token](/access/tokens/#limited-tokens).
-3. Put it in a file that only you can read.
-4. Set the address and the file:
+Download it for Linux or macOS. Go on only if it says `OK`.
+
+```sh
+version=v%VERSION%
+os=linux          # darwin on a Mac
+arch=amd64        # or arm64
+release=https://github.com/umayr/brine/releases/download/$version
+curl -fsSL --remote-name-all $release/brinectl-$os-$arch $release/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+```sh
+sudo install -m 0755 brinectl-$os-$arch /usr/local/bin/brinectl
+```
+
+Or copy it out of Brine's container, on the server:
+
+```sh
+sudo docker cp brine:/usr/local/bin/brinectl /usr/local/bin/brinectl
+```
+
+## Log in
+
+1. [Make a token](/access/tokens/) with the role **Owner**.
+2. Run this with your address:
 
    ```sh
-   export BRINE_URL=https://brine.example.com
-   export BRINE_TOKEN_FILE="$HOME/.brine-token"
+   brinectl login https://brine.example.com
    ```
 
-`http://` works only for this machine. `--insecure-http` allows it elsewhere, but sends the token unencrypted.
+3. Paste the token and press Enter. It is not shown.
 
-## Commands
+You see `The token acts as: owner.` With Caddy's own certificate, [trust it](/access/https/#4-trust-the-certificate) on this computer first.
 
-A stack is `host/name`, such as `nas/photos`; `local` is Brine's own machine.
+:::caution
+The token is saved in `~/.config/brine/cli.json`, readable only by your user. An owner's token can change every stack.
+:::
+
+## Deploy from a folder
+
+You need `git`, and **Git access** turned on in **Settings → Git**. Git also needs your name before it can commit:
+
+```sh
+git config --global user.name "Sam Example"
+git config --global user.email sam@example.com
+```
+
+1. Clone every stack, then open one. Its folder is its host and name.
+
+   ```sh
+   brinectl clone ~/stacks
+   cd ~/stacks/nas/media
+   ```
+
+2. Change the files, then see what a deploy would change:
+
+   ```sh
+   brinectl diff
+   ```
+
+3. Commit, push and deploy:
+
+   ```sh
+   brinectl deploy -m "Give Jellyfin more memory"
+   ```
+
+4. Read the plan and type `y`.
+
+`-m` commits every change in the folder. If you answer no, the files stay saved. Run `brinectl clone` in `~/stacks` for newer ones.
+
+## See what needs attention
+
+```sh
+brinectl attention
+```
+
+It lists what **Needs attention** shows, and ends with exit code 6 if something does.
+
+## Use the other commands
 
 | Command | Does |
 |---|---|
-| `brine stacks` | List the stacks |
-| `brine status STACK` | Containers and the last request |
-| `brine plan STACK` | What a deploy would change, and the plan's ID |
-| `brine apply STACK PLAN-ID` | Apply that plan |
-| `brine update STACK` | Pull newer images and deploy them |
-| `brine logs STACK [SERVICE]` | Logs; `--follow`, `--tail 100` |
-| `brine restart STACK`, `stop`, `start` | Restart, stop or start |
-| `brine runs`, `brine run ID` | List saved runs, or show one. Neither starts one |
+| `stacks`, `status STACK`, `history STACK` | List stacks, containers and requests |
+| `logs STACK [SERVICE]` | Print logs |
+| `plan STACK`, `apply STACK PLAN-ID` | Plan, then apply that plan |
+| `update STACK`, `updates` | Deploy newer images, or list them |
+| `goback STACK` | Deploy the earlier version again |
+| `restart STACK`, `stop`, `start` | Restart, stop or start |
+| `jobs`, `job run`, `job log` | List, run and read a stack's [jobs](/stacks/jobs/) |
+| `backup STACK`, `snapshots STACK` | Back up now, or list saved data |
+| `runs [ID]` | Show saved runs |
+| `open STACK` | Open the stack's page |
 
-`apply` takes only the latest plan, and refuses it after files or variables change. A failed `update` puts the old containers back. Use `--no-rollback` where the host cannot roll back.
-
-## Exit codes
-
-| Code | Means |
-|---|---|
-| 0 | Done, also when there was nothing to update |
-| 1 | Failed, or could not be read |
-| 2 | Wrong use |
-| 3 | Refused: nothing started |
-| 4 | Unknown: it may have been done. Run `brine status STACK` before you retry |
-| 5 | `plan`: nothing to change |
+`STACK` is `host/name`, such as `nas/media`. In a stack's folder, leave it out. See every [flag and exit code](/reference/flags/#brinectl).
 
 <details>
-<summary>You want a config file, or other output and waiting</summary>
+<summary>A push or clone is refused, or a folder is left alone</summary>
 
-`BRINE_TOKEN` can hold the token itself; do not set both token variables. Or write this file and make it readable by you only (`chmod 600`):
-
-```json title="~/.config/brine/cli.json"
-{"url": "https://brine.example.com", "token": "…"}
-```
-
-If any of the variables is set, Brine ignores the file.
-
-`apply` and `update` wait for the end, up to 30 minutes (`--timeout`). `--wait=false` returns once the request is sent. Add `--json` for scripts.
+| You see | Do |
+|---|---|
+| `Brine has a newer version of the files` | `git pull --rebase`, then deploy again |
+| `the recipe has errors` | Fix the line shown, then run `deploy -m` again |
+| `Author identity unknown` | Set your name and email in Git, as above |
+| `left alone` from `clone` | Push or discard your own changes in that folder |
 
 </details>
 
 <details>
-<summary>Run it from the image, in cron or GitHub Actions</summary>
+<summary>Use it in a script, cron or GitHub Actions</summary>
 
-The program is in Brine's image. To update a stack every night at four with cron, with the token in `/etc/brine-token`:
+Give it a [limited token](/access/tokens/#limited-tokens) in a file that only you can read:
 
-```text
-0 4 * * * docker run --rm --entrypoint brine -v /etc/brine-token:/token:ro -e BRINE_TOKEN_FILE=/token -e BRINE_URL=https://brine.example.com ghcr.io/umayr/brine:v%VERSION% update local/photos
+```sh
+export BRINE_URL=https://brine.example.com
+export BRINE_TOKEN_FILE="$HOME/.brine-token"
 ```
 
-In GitHub Actions, where the runner must be able to reach Brine:
+Add `--yes` where it would ask, and `--json` for output to read. To update a stack every night at four, with cron and Brine's image:
+
+```text
+0 4 * * * docker run --rm --entrypoint brinectl -v /etc/brine-token:/token:ro -e BRINE_TOKEN_FILE=/token -e BRINE_URL=https://brine.example.com ghcr.io/umayr/brine:v%VERSION% update nas/photos
+```
+
+In GitHub Actions, where the runner must reach Brine:
 
 ```yaml
 - name: Deploy
   env:
     BRINE_URL: https://brine.example.com
     BRINE_TOKEN: ${{ secrets.BRINE_TOKEN }}
-  run: docker run --rm --entrypoint brine -e BRINE_URL -e BRINE_TOKEN ghcr.io/umayr/brine:v%VERSION% update local/photos
+  run: docker run --rm --entrypoint brinectl -e BRINE_URL -e BRINE_TOKEN ghcr.io/umayr/brine:v%VERSION% update nas/photos
 ```
+
+</details>
+
+<details>
+<summary>Your scripts use <code>brine plan</code> or <code>brine apply</code></summary>
+
+These commands moved to `brinectl`, and `brine` now runs only the server and the agent. Change `brine` to `brinectl` in your scripts. `brine run ID` is now `brinectl runs ID`.
+
+</details>
+
+<details>
+<summary>Log out</summary>
+
+`brinectl logout` removes the saved file. The token still works until you revoke it in **Settings → API tokens**.
 
 </details>
