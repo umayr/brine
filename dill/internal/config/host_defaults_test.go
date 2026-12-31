@@ -2,6 +2,7 @@ package config
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -50,12 +51,38 @@ func TestDefaultMemoryLimit(t *testing.T) {
 	}
 }
 
-// A journald default driver writes no log files, and a recipe that reserves
-// more than the default limit gets none.
+// A journald default driver writes no log files, which is said, and a recipe
+// that reserves more than the default limit gets none.
 func TestHostDefaultsLeftOut(t *testing.T) {
 	cfg := &DillConfig{Services: map[string]*Service{"db": {Image: "busybox", MemReservation: new(int64(2 << 30))}}}
 	given := ApplyHostDefaults(cfg, HostDefaults{MemoryPercent: 10, LogMaxSize: 1 << 20}, EngineLimits{Memory: 8 << 30, LogDriver: "journald"})
-	if svc := cfg.Services["db"]; svc.MemLimit != nil || svc.Logging != nil || len(given.Left) != 1 || len(given.Services) != 0 {
+	if svc := cfg.Services["db"]; svc.MemLimit != nil || svc.Logging != nil || len(given.Left) != 2 || len(given.Services) != 0 {
 		t.Errorf("%+v %+v", cfg.Services["db"], given)
+	}
+}
+
+// The default log size is said to do nothing for what logs to journald, whether
+// the recipe says so or the engine does, and only while a size is set.
+func TestHostDefaultLogSizeWithJournald(t *testing.T) {
+	recipe := func() *DillConfig {
+		return &DillConfig{Services: map[string]*Service{
+			"files":  {Image: "busybox", Logging: &Logging{Driver: "json-file"}},
+			"named":  {Image: "busybox", Logging: &Logging{Driver: "journald"}},
+			"silent": {Image: "busybox", Logging: &Logging{Driver: "none"}},
+		}, Jobs: map[string]*Job{"seed": {Image: "busybox"}}}
+	}
+	const note = "The default log size does nothing with the journald driver: "
+	for _, c := range []struct {
+		engine string
+		size   int64
+		want   []string
+	}{
+		{"json-file", 1 << 20, []string{note + "Service named."}},
+		{"journald", 1 << 20, []string{note + "Service named, Job seed."}},
+		{"journald", 0, nil},
+	} {
+		if got := ApplyHostDefaults(recipe(), HostDefaults{LogMaxSize: c.size}, EngineLimits{LogDriver: c.engine}).Left; !slices.Equal(got, c.want) {
+			t.Errorf("%s, %d: %q", c.engine, c.size, got)
+		}
 	}
 }
