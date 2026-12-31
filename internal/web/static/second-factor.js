@@ -218,6 +218,9 @@
       find('#factor-dialog-title').textContent = title;
       find('#factor-dialog-text').textContent = message;
       submit.textContent = label;
+      const lost = next.action === 'remove' || next.action === 'recovery';
+      submit.classList.toggle('ui-button-danger', lost);
+      submit.classList.toggle('ui-button-primary', !lost);
       show(error, '');
       dialog.showModal();
       ready();

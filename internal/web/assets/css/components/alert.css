@@ -2,13 +2,19 @@
    their tint, waiting on a faint one; running and done are only a line. */
 .ui-alert {
   --alert-tone: var(--text-muted); --alert-fill: transparent;
+  --alert-btn-fg: var(--text-default); --alert-btn-bg: var(--surface-bg); --alert-btn-line: var(--line-strong); --alert-btn-hover: var(--surface-raised);
   display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2);
   min-height: 2.75rem; margin: 0 0 var(--space-4); padding: 0 var(--space-2) 0 var(--space-3);
   border-radius: var(--radius-control); background: var(--alert-fill); text-align: left; white-space: normal;
 }
 .ui-alert-wrong { --alert-tone: var(--status-err); --alert-fill: var(--alert-wrong-tint); }
-.ui-alert-unknown { --alert-fill: var(--alert-unknown-tint); }
+.ui-alert-unknown { --alert-fill: var(--alert-unknown-tint); --alert-btn-bg: transparent; }
 .ui-alert-waiting { --alert-tone: var(--status-info); --alert-fill: var(--status-info-fill); }
+/* Buttons of these two take the tone: words and line in its color, on a little more of its tint. */
+.ui-alert:is(.ui-alert-wrong, .ui-alert-waiting) {
+  --alert-btn-fg: var(--alert-tone); --alert-btn-line: color-mix(in srgb, var(--alert-tone) 55%, transparent);
+  --alert-btn-bg: color-mix(in srgb, var(--alert-tone) 7%, transparent); --alert-btn-hover: color-mix(in srgb, var(--alert-tone) 10%, transparent);
+}
 .ui-alert:is(.ui-alert-running, .ui-alert-done) { padding-inline: 0; }
 .ui-alert > .ui-mark { grid-column: 1; grid-row: 1; justify-self: center; }
 .ui-alert-text { grid-column: 2; grid-row: 1; min-width: 0; margin: 0; padding-block: var(--space-2); overflow-wrap: anywhere; }
@@ -27,8 +33,8 @@
 .ui-alert-more > * { margin: 0; max-width: 100%; }
 .ui-alert-more:empty { display: none; }
 .ui-alert-more pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-sm); }
-/* On a tint the actions are outlined on the page's own surface, so they stay plainly buttons. */
-.ui-alert .ui-button:not(.ui-button-danger, .ui-button-primary) { --btn-bg: var(--surface-bg); --btn-line: var(--line-strong); }
+/* The actions are outlined, so they stay plainly buttons on a tint. A filled one keeps its own look. */
+.ui-alert .ui-button:not(.ui-button-danger, .ui-button-primary) { --btn-fg: var(--alert-btn-fg); --btn-bg: var(--alert-btn-bg); --btn-line: var(--alert-btn-line); --btn-bg-hover: var(--alert-btn-hover); }
 .ui-alert[data-href] { cursor: pointer; }
 .ui-alert[aria-selected="true"] { outline: var(--border-width) solid var(--accent); }
 .ui-alert[tabindex="-1"]:focus-visible { outline: 0; }

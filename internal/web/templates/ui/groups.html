@@ -48,7 +48,7 @@
       {{template "ui/update-rule-fields" .RuleForm}}
       <div class="ui-actions">
         <button type="submit" class="ui-button ui-button-primary">Save rule</button>
-        {{if .Rule}}<button type="submit" name="off" value="1" class="ui-button ui-button-ghost" formnovalidate>Remove rule</button>{{end}}
+        {{if .Rule}}<button type="submit" name="off" value="1" class="ui-button ui-button-danger" formnovalidate>Remove rule</button>{{end}}
       </div>
     </form>
   </div>
