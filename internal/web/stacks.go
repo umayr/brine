@@ -148,9 +148,14 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		return
 	}
 	activeFile := stack.EffectiveEntrypoint()
+	// A viewer is given no source, and only an owner variables or Git changes.
+	role := mayOf(r)
 	// A pending change's new files are listed with what was typed; of the others
 	// the repository's text is shown, which is what deploys use.
 	change, _, changeErr := h.repositories.pending(stack)
+	if !role.CanOwn() {
+		change.Files = nil
+	}
 	files := listed.Names
 	added := map[string]string{}
 	for name, f := range change.Files {
@@ -159,8 +164,6 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		}
 	}
 
-	// A viewer is given no source, and only an owner variables or Git changes.
-	role := mayOf(r)
 	if !role.CanRun() {
 		files, activeFile = nil, ""
 	}

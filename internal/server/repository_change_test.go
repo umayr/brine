@@ -398,6 +398,24 @@ func TestPlainFilesOfARepositorysStack(t *testing.T) {
 	f.api(http.MethodPut, "/api/stacks/local/web/change/files/rules%2Fdisk.yml", `{"content":"disk: 90\n"}`, 204)
 	f.api(http.MethodPut, "/api/stacks/local/web/change/files/prometheus.yml", `{"content":"scrape: 2\n"}`, 204)
 
+	// What is typed is the owner's.
+	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer} {
+		who := f.session(t, "plain-"+string(role), role)
+		if w := f.send(f.as(who, false, http.MethodGet, "/stacks/local/web")); w.Code != 200 || strings.Contains(w.Body.String(), "disk: 90") || strings.Contains(w.Body.String(), "rules/disk.yml") {
+			t.Error(role, "is shown the pending file:", w.Code)
+		}
+		if w := f.send(f.as(who, false, http.MethodGet, "/stacks/local/web/edit?file=prometheus.yml")); w.Code != http.StatusForbidden {
+			t.Error(role, "has the editor:", w.Code)
+		}
+	}
+	for _, token := range []string{f.classFixture.token(t, "plain-read", auth.RoleViewer), f.proposeToken(t, "plain-agent", "web")} {
+		r := withToken(token, http.MethodPut, "/api/stacks/local/web/files/prometheus.yml")
+		r.Body, r.ContentLength = io.NopCloser(strings.NewReader(`{"content":"x"}`)), 15
+		if w := f.send(r); w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized {
+			t.Error("a limited token wrote a file:", w.Code)
+		}
+	}
+
 	f.git("config", "receive.denyCurrentBranch", "ignore")
 	f.goes(f.web(http.MethodPost, "/web/stacks/local/web/change/push", url.Values{"token": {f.token("web")}}), "/stacks/local/web")
 	if got := f.git("diff-tree", "-r", "--name-status", "--no-commit-id", "main"); got != "M\tweb/prometheus.yml\nA\tweb/rules/disk.yml\n" {

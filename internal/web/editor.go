@@ -152,13 +152,14 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	files := pendingList(listed.Names, change)
-	if !slices.Contains(files, activeFile) {
-		files = append(files, activeFile)
-	}
 	nested, err := h.Stacks.LocalEditorFiles(id)
 	nestedListWarning := err != nil
 	entrypoint := stack.EffectiveEntrypoint()
 	files = entrypointFirst(append(files, nested...), entrypoint)
+	// The open file has its tab, also when the list is full.
+	if !slices.Contains(files, activeFile) {
+		files = append(files, activeFile)
+	}
 	// A read-only repository is only shown, as on the stack page.
 	readOnly := h.readOnly(stack)
 	size := len(content)
