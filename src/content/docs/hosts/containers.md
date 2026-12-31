@@ -25,7 +25,7 @@ Press a container to start, stop or restart it. **Emergency stop** stops it outs
 2. Press a service to hide it, or pick one container under **Show**.
 3. Press **Save** to put the lines, or a time span, in a file.
 
-A container's logs are gone when it is replaced or removed.
+A container's logs are gone when it is replaced or removed. **Settings → Logs** sets how logs open: together or one container, the lines, times and wrapping.
 
 ## Open a console
 
