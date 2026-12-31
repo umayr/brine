@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 
@@ -28,12 +29,25 @@ type peopleSettingsData struct {
 
 type personRow struct {
 	// Short is the handle as it is said elsewhere, without "sso:".
-	Short              string
-	Handle, Name, Role string
-	Subject, Email     string
-	Verified           bool
-	Disabled, Waiting  bool
-	SeenISO, Seen      string
+	Short        string
+	Handle, Name string
+	// Access is what they reach, in a few words, and Href their own page.
+	Access, Href      string
+	Subject, Email    string
+	Verified          bool
+	Disabled, Waiting bool
+	SeenISO, Seen     string
+}
+
+// Called is the name a person goes by, or the handle where they gave none.
+func (p personRow) Called() string { return cmp.Or(p.Name, p.Short) }
+
+func (h *accountPages) personRow(p auth.Person, targets accessTargets) personRow {
+	return personRow{
+		Handle: p.Handle, Short: personName(p.Handle), Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Disabled: p.Disabled,
+		Access: targets.words(p), Href: personHref(p.Handle), Waiting: p.Role == 0 && len(p.Lines) == 0 && !p.Disabled,
+		SeenISO: p.Seen.UTC().Format("2006-01-02T15:04:05Z07:00"), Seen: p.Seen.UTC().Format("2006-01-02 15:04:05 UTC"),
+	}
 }
 
 func (h *accountPages) peoplePage(w http.ResponseWriter, r *http.Request, status int, data *peopleSettingsData) {
@@ -48,11 +62,12 @@ func (h *accountPages) peoplePage(w http.ResponseWriter, r *http.Request, status
 			people, err = h.Auth.People()
 			data.Unreadable = err != nil
 		}
+		targets, err := h.accessTargets(r.Context())
+		if err != nil {
+			data.Error = cmp.Or(data.Error, "The stacks cannot be read, so who reaches how many is not known.")
+		}
 		for _, p := range people {
-			row := personRow{
-				Handle: p.Handle, Short: personName(p.Handle), Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Role: p.Role.String(), Disabled: p.Disabled, Waiting: p.Role == 0 && !p.Disabled,
-				SeenISO: p.Seen.UTC().Format("2006-01-02T15:04:05Z07:00"), Seen: p.Seen.UTC().Format("2006-01-02 15:04:05 UTC"),
-			}
+			row := h.personRow(p, targets)
 			if row.Handle == data.Confirm && row.Subject == r.PostFormValue("subject") {
 				data.ConfirmWho = row
 			}

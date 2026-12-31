@@ -152,6 +152,7 @@ var auditActions = map[string]string{
 	"person.remove":         "Remove person",
 	"person.remove_waiting": "Remove waiting person",
 	"person.role":           "Change role",
+	"person.access":         "Change access",
 
 	"registry.login.delete": "Delete registry login",
 	"registry.login.save":   "Save registry login",

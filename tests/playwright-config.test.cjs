@@ -7,7 +7,7 @@ test('managed fixture servers receive bounded graceful shutdown', () => {
   delete process.env.BRINE_VISUAL_PASSWORD;
   process.env.BRINE_CREDENTIAL_FIXTURE_DIR = '/synthetic-browser-test-dir';
   const config = require('../playwright.config.js');
-  assert.equal(config.servers.length, 41);
+  assert.equal(config.servers.length, 42);
   assert.equal(config.servers.filter(server => server.command.includes('--synthetic-big-stack')).length, 2);
   assert.equal(config.servers.filter(server => server.command.includes('--scenario unavailable')).length, 1);
   assert.equal(config.servers.filter(server => server.command.includes('--synthetic-webhooks')).length, 3);
@@ -36,7 +36,7 @@ const portsOf = ({ servers, env }) => [
 
 test('test ports keep their defaults and all follow BRINE_TEST_PORT_BASE', () => {
   const defaults = loadConfig({});
-  const expected = [82, 83, 85, 86, 87, 88, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 102, 103, 116, 118, 130, 131, 133, 134, 135, 136, 141, 150, 152, 161, 170, 172, 260, 263, 270, 273, 276, 279, 282, 285].map(o => 18000 + o);
+  const expected = [82, 83, 85, 86, 87, 88, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 102, 103, 116, 118, 130, 131, 133, 134, 135, 136, 137, 141, 150, 152, 161, 170, 172, 260, 263, 270, 273, 276, 279, 282, 285].map(o => 18000 + o);
   assert.deepEqual([...new Set(portsOf(defaults))].sort(), expected.sort());
   const urls = defaults.servers.map(s => new URL(s.url).port);
   assert.deepEqual(urls.filter((p, i) => urls.indexOf(p) !== i), [], 'two servers share a port');

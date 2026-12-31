@@ -49,6 +49,7 @@
 @import "./components/actions.css" layer(components);
 @import "./components/diff.css" layer(components);
 @import "./components/form.css" layer(components);
+@import "./components/access.css" layer(components);
 @import "./components/diag.css" layer(components);
 @import "./components/flow.css" layer(components);
 

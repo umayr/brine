@@ -22,6 +22,8 @@
     {{if .Stack.Approval}}{{template "ui/opens" (dict "ID" "stack-approval-more" "Text" (or (and $needs "On") "Off"))}}{{else}}Off{{end}}
     {{if .AutoRollbackSetting}}<button type="button" class="ui-button ui-button-link" data-dialog-open="stack-approval-dialog" aria-label="Change approval">Change</button>{{end}}
     {{with .Stack.Approval}}<div class="stack-fact-more" id="stack-approval-more" hidden><p>{{if .Required}}{{template "stack-approval-text" $}}{{else}}Turned off{{end}}</p><p>Set by {{.By}} {{template "ui/time" (stamp .At)}}</p></div>{{end}}</dd></div>{{end}}
+  {{if .Reach}}<div><dt>Access</dt><dd id="stack-access">{{template "ui/opens" (dict "ID" "stack-access-more" "Text" (printf "%d people" (len .Reach)))}}
+    <div class="stack-fact-more" id="stack-access-more" hidden><table class="ui-mini-table"><caption class="sr-only">Who reaches this stack</caption><tbody>{{range .Reach}}<tr><td>{{if .Href}}<a href="{{.Href}}"><bdi>{{.Name}}</bdi></a>{{else}}{{.Name}}{{end}}</td><td>{{.Access}}</td><td class="ui-cell-muted">{{.From}}</td></tr>{{end}}</tbody></table></div></dd></div>{{end}}
   {{if .Stack.Entrypoint}}{{if ne .Stack.Entrypoint "compose.pkl"}}<div><dt>Entrypoint</dt><dd class="stack-mono">{{.Stack.Entrypoint}}</dd></div>{{end}}{{end}}
   {{if .Drift}}<div id="stack-drift-fact"></div>{{end}}
   <div id="stack-saved"><dt>Saved</dt><dd>{{template "ui/time" (stamp .Stack.UpdatedAt)}}</dd></div>

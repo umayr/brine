@@ -261,6 +261,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	detail.Drafts = h.accounts.waitingDrafts(r, id)
 	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.Auth.Person(r) == "" || !h.Auth.FreshSignIn(r))
 	detail.OnePerson = !h.Auth.OIDCEnabled()
+	detail.Reach = h.reachOf(r, stack)
 	// Drift is a plan on the stack's host, which needs a signed-in account.
 	detail.Drift = detail.HostDeploy && auth.IsAccount(r) && auth.CookieAuthenticated(r)
 	if !role.CanRun() {
@@ -653,6 +654,8 @@ type stackDetailData struct {
 	Drafts           []drafts.Ref // what agents proposed for it, for the owner
 	ApprovalPassword bool
 	OnePerson        bool
+	// Reach is who has access, for an owner where others can sign in.
+	Reach []stackReach
 }
 
 type targetChoice struct {

@@ -30,6 +30,8 @@ func (h *accountPages) routes(r router) {
 		return
 	}
 	// One route each, so that the audit log names what was done.
+	r.short.Get(personPath, h.settingsPerson)
+	r.short.Post(personPath, h.changeAccess)
 	r.short.Post("/settings/people/role", h.changePerson(auth.GiveRole))
 	r.short.Post("/settings/people/disable", h.changePerson(auth.DisablePerson))
 	r.short.Post("/settings/people/enable", h.changePerson(auth.EnablePerson))
