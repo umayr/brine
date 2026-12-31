@@ -43,6 +43,7 @@ var BackupReasons = map[string]string{
 	"nothing_running":                "Start the stack: no service to save is running.",
 	"agent_source_not_planned":       "Skipped: an agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan on the stack's page.",
 	"source_restored":                "Skipped: an earlier version of the stack's files was restored, and nobody has applied a plan of it yet. Press Plan on the stack's page.",
+	"source_proposed":                "Skipped: a proposed change to the stack's files was accepted, and nobody has applied a plan of it yet. Press Plan on the stack's page.",
 	"repository_moved":               "Skipped: the stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan on the stack's page.",
 	"agent_source_unknown":           "Skipped: whether an agent wrote the stack's source could not be read.",
 	"deploy_state_unreadable":        "What was last deployed could not be read.",

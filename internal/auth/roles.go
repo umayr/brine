@@ -156,6 +156,12 @@ var routeRoles = map[string]Role{
 	// Who uses each file the Compose tab shows.
 	"GET /web/stacks/{host}/{name}/used-by":         RoleDeployer,
 	"POST /web/stacks/{host}/{name}/validate/saved": RoleDeployer,
+	// A person's proposed change. The text sent is evaluated only as an agent's
+	// is: with stand-ins for variables, reaching nothing. The handlers admit a
+	// person whose line lets them propose, and no role or token.
+	"POST /web/stacks/{host}/{name}/propose":          RoleDeployer,
+	"POST /web/stacks/{host}/{name}/propose/check":    RoleDeployer,
+	"POST /web/stacks/{host}/{name}/propose/withdraw": RoleDeployer,
 	// A clone of the files and their versions, which only a token makes: see
 	// serveGit. A push is the owner's, and so is not here: see judgePush.
 	"GET /git/{host}/{name}.git/info/refs":        RoleDeployer,

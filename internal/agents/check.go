@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -29,13 +30,13 @@ type checked struct {
 	standIns bool
 }
 
-// variables are what a draft may read: those the saved source already reads by
-// a plain name, with their values. A new stack has none.
-func (s *Service) variables(p proposal) (given map[string]string, notGiven, notSet []string, err error) {
+// variables are what a draft may read: those that the files of source already
+// read by a plain name, with their values. A new stack has none.
+func (s *Service) variables(p proposal, source map[string]string) (given map[string]string, notGiven, notSet []string, err error) {
 	given = map[string]string{}
 	var may []string
 	if p.stack != nil {
-		may = drafts.Reads(p.source)
+		may = drafts.Reads(source)
 		values, err := s.Variables(p.stack.ID)
 		if err != nil {
 			return nil, nil, nil, errUnavailable
@@ -70,7 +71,14 @@ func shortNames(names []string) []string {
 // check evaluates a draft: with the variables' values, or with stand-ins for
 // whoever may not know them.
 func (s *Service) check(ctx context.Context, p proposal, values bool) (checked, error) {
-	given, notGiven, notSet, err := s.variables(p)
+	source := p.source
+	if _, person := p.Person(); person && !values {
+		// As with Edit, only the stack's own Pkl files say which variables a
+		// person's typed text is checked with. Stand-ins take their values below.
+		source = maps.Clone(source)
+		maps.DeleteFunc(source, func(name, _ string) bool { return !store.IsPklFile(path.Base(name)) })
+	}
+	given, notGiven, notSet, err := s.variables(p, source)
 	if err != nil {
 		return checked{}, err
 	}

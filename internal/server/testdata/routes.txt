@@ -391,6 +391,9 @@ POST /web/stacks/{host}/{name}/move/return	owner	csrf	GET:405 PUT:405 PATCH:405 
 POST /web/stacks/{host}/{name}/move/review	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/move/start	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/move/unmark	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/propose	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/propose/check	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{host}/{name}/propose/withdraw	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/reliability	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/save-tab/{service}/pause	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/save-tab/{service}/resume	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

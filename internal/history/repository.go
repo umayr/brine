@@ -217,6 +217,8 @@ func message(v Version, name string) []byte {
 		summary = "Version " + strconv.Itoa(v.From) + " restored"
 	case Outside:
 		summary = "Changed outside Brine"
+	case Proposed: // name is the author's
+		summary = "Accepted a proposal"
 	case Pushed: // only when the history is cleared
 		summary = "Pushed"
 	}

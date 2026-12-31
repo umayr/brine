@@ -22,18 +22,19 @@ import (
 // that their level for that stack gives.
 
 // Level is what a line gives on the stacks it covers. Each may do what the ones
-// below it may, but for taking over containers: see MayTakeOver. "propose" is
-// kept for later and refused.
+// below it may, but for taking over containers: see MayTakeOver.
 type Level int
 
 const (
 	LevelView   Level = iota + 1 // what a viewer does
 	LevelDeploy                  // what a deployer does
-	_                            // "propose"
-	LevelEdit                    // saves the files and variables: see editRoutes
+	// LevelPropose also suggests changes to the files, which an owner accepts.
+	// On every route it is a deployer's: see [ProposingPerson].
+	LevelPropose
+	LevelEdit // saves the files and variables: see editRoutes
 )
 
-var levelNames = map[Level]string{LevelView: "view", LevelDeploy: "deploy", LevelEdit: "edit"}
+var levelNames = map[Level]string{LevelView: "view", LevelDeploy: "deploy", LevelPropose: "propose", LevelEdit: "edit"}
 
 func (l Level) String() string { return levelNames[l] }
 
@@ -55,7 +56,7 @@ func (l Level) role() Role {
 	switch l {
 	case LevelView:
 		return RoleViewer
-	case LevelDeploy, LevelEdit:
+	case LevelDeploy, LevelPropose, LevelEdit:
 		return RoleDeployer
 	}
 	return 0
@@ -123,6 +124,9 @@ type access struct {
 	of     *Authenticator
 	all    Level
 	stacks []leveled
+	// unread is the most that lines for groups would give, where the groups
+	// could not be read and so those lines cover nothing.
+	unread Level
 }
 
 type leveled struct {
@@ -136,7 +140,7 @@ func (a *Authenticator) resolve(lines []Line) *access {
 	out := &access{of: a}
 	given := map[string][]BoundStack{}
 	var groups map[string]Group
-	read := false
+	read, unread := false, false
 	for _, l := range lines {
 		switch {
 		case l.All:
@@ -148,9 +152,14 @@ func (a *Authenticator) resolve(lines []Line) *access {
 				found, err := a.groups()
 				if err == nil {
 					groups = found
+				} else {
+					unread = true
 				}
 			}
 			read = true
+			if unread {
+				out.unread = max(out.unread, l.Level)
+			}
 			for _, s := range groups[l.Group].Stacks {
 				out.stacks = append(out.stacks, leveled{s, l.Level})
 				given[l.Group] = append(given[l.Group], s)
@@ -213,6 +222,67 @@ func LinesDeploy(ctx context.Context) bool {
 	info, _ := ctx.Value(ctxKey{}).(requestInfo)
 	lines := cmp.Or(info.held, info.raised)
 	return lines != nil && (lines.all >= LevelDeploy || slices.ContainsFunc(lines.stacks, func(s leveled) bool { return s.level >= LevelDeploy }))
+}
+
+// ProposingPerson is the person signed in with ctx's browser session whose
+// level on this very stack is propose or above, and that level. At propose they
+// are offered Propose. Above it they save the files instead, and have only a
+// proposal from before, to take back. A token is never one.
+func ProposingPerson(ctx context.Context, id store.StackID, made time.Time) (handle string, level Level) {
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	lines := cmp.Or(info.held, info.raised)
+	if info.method != "cookie" || info.person == "" || lines == nil {
+		return "", 0
+	}
+	if level = lines.level(id, made); level < LevelPropose {
+		return "", 0
+	}
+	return info.person, level
+}
+
+// ErrAccessUnread: what a person may do cannot be told right now. It permits
+// nothing, and does not say that they have lost anything.
+var ErrAccessUnread = errors.New("access cannot be read right now")
+
+// ProposeUnread reports a signed-in person whom [ProposingPerson] turns down
+// where a group that could not be read may give them the level.
+func ProposeUnread(ctx context.Context) bool {
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	lines := cmp.Or(info.held, info.raised)
+	return info.method == "cookie" && info.person != "" && lines != nil && lines.unread >= LevelPropose
+}
+
+// MayPropose reports whether the person of handle may, as things are now,
+// propose changes to this very stack, or is an owner. Their open drafts can be
+// changed and accepted only while it is true. It is ErrAccessUnread while that
+// cannot be told: with sign-in off, or the people or a group that could say so
+// unreadable. a.mu and no lock of a stack's groups may be held.
+func (a *Authenticator) MayPropose(handle string, id store.StackID, made time.Time) (bool, error) {
+	a.mu.Lock()
+	if a.oidc == nil || a.people == nil || a.people.broken {
+		a.mu.Unlock()
+		return false, ErrAccessUnread
+	}
+	var role Role
+	var lines []Line
+	if one := a.people.person(handle); one != nil && !one.Disabled && one.Issuer == a.oidc.issuer {
+		role, lines = one.role(), slices.Clone(one.Lines)
+	}
+	a.mu.Unlock()
+	if role != 0 {
+		return role == RoleOwner, nil
+	}
+	if len(lines) == 0 {
+		return false, nil
+	}
+	found := a.resolve(lines)
+	if found.level(id, made) >= LevelPropose {
+		return true, nil
+	}
+	if found.unread >= LevelPropose {
+		return false, ErrAccessUnread
+	}
+	return false, nil
 }
 
 // MayTakeOver reports whether ctx's request may have a deploy take over
@@ -349,6 +419,12 @@ var heldRoutes = map[string]bool{
 	"POST /web/stacks/{host}/{name}/host/cancel":                 true,
 	"POST /web/stacks/{host}/{name}/host/discard":                true,
 
+	// Their own proposed change, which the handler gives to the level propose
+	// alone.
+	"POST /web/stacks/{host}/{name}/propose":          true,
+	"POST /web/stacks/{host}/{name}/propose/check":    true,
+	"POST /web/stacks/{host}/{name}/propose/withdraw": true,
+
 	// Their stacks, and counts over those.
 	"GET /":                    true,
 	"GET /web/dashboard":       true,
@@ -450,7 +526,7 @@ func Opens(ctx context.Context, address string) bool {
 }
 
 var (
-	ErrLines     = errors.New("choose up to 50 stacks or groups, each to view, deploy or edit")
+	ErrLines     = errors.New("choose up to 50 stacks or groups, each to view, deploy, propose or edit")
 	ErrOwnAccess = errors.New("you cannot change your own access")
 )
 

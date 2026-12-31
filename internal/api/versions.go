@@ -19,12 +19,14 @@ import (
 // one and clearing the old ones take a person at the stack's page.
 
 type apiVersion struct {
-	Number     int         `json:"number"`
-	How        history.How `json:"how"`
-	From       int         `json:"from,omitempty"`
-	By         string      `json:"by,omitempty"`
-	At         time.Time   `json:"at"`
-	Entrypoint string      `json:"entrypoint"`
+	Number int         `json:"number"`
+	How    history.How `json:"how"`
+	From   int         `json:"from,omitempty"`
+	By     string      `json:"by,omitempty"`
+	// AcceptedBy is who accepted a proposal, whose author By is.
+	AcceptedBy string    `json:"accepted_by,omitempty"`
+	At         time.Time `json:"at"`
+	Entrypoint string    `json:"entrypoint"`
 	// ChangedFiles is only in the list.
 	ChangedFiles *int             `json:"changed_files,omitempty"`
 	Files        []apiVersionFile `json:"files,omitempty"`
@@ -38,7 +40,7 @@ type apiVersionFile struct {
 }
 
 func versionOf(v history.Version) apiVersion {
-	return apiVersion{Number: v.Number, How: v.How, From: v.From, By: v.By, At: v.At, Entrypoint: v.Entrypoint}
+	return apiVersion{Number: v.Number, How: v.How, From: v.From, By: v.By, AcceptedBy: v.AcceptedBy, At: v.At, Entrypoint: v.Entrypoint}
 }
 
 // versioned holds the workspace stack that r names, to read its versions.

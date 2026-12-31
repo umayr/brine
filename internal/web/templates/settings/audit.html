@@ -34,6 +34,7 @@
           {{with .Stack}}<div><dt>Stack</dt><dd><bdi>{{.}}</bdi></dd></div>{{end}}
           {{with .Revision}}<div><dt>Revision</dt><dd class="ui-mono">{{.}}</dd></div>{{end}}
           {{with .Object}}<div><dt>Object</dt><dd><bdi>{{.}}</bdi></dd></div>{{end}}
+          {{with .Author}}<div><dt>Author</dt><dd><bdi>{{.}}</bdi></dd></div>{{end}}
           {{if gt .Count 1}}<div><dt>Repeated</dt><dd>{{.Count}} times in an hour</dd></div>{{end}}
           {{if .Volumes}}<div><dt>Volumes</dt><dd>{{range $n, $v := .Volumes}}{{if $n}}, {{end}}<bdi>{{$v}}</bdi>{{end}}</dd></div>{{end}}
           <div><dt>From</dt><dd class="ui-mono">{{or .Remote "not reported"}}</dd></div>

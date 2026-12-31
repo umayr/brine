@@ -166,6 +166,9 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 	}
 	return s.Drafts.Accept(id, digest, func(d drafts.Draft) error {
 		d = s.Named(d)
+		if err := s.stillMay(d); err != nil {
+			return err
+		}
 		var err error
 		if d.New {
 			err = s.create(ctx, &d, by)
@@ -181,9 +184,11 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 
 var errNotSaved = &Problem{500, "the draft could not be saved, so nothing changed"}
 
-// recordAuthors names whoever accepts a draft and whoever made the token that
-// wrote it as authors of the change, so that neither is the second person who
-// approves deploying it.
+// recordAuthors names whoever accepts a draft and its maker, who is the person
+// who proposed it or made the token that wrote it, as authors of the change.
+// Neither is the second person who approves an automatic plan of it, or a
+// token's. A plan that a person made is another's to apply, an author's too:
+// what is refused of it is applying their own plan.
 func (s *Service) recordAuthors(d drafts.Draft, by string) error {
 	return errors.Join(s.Stacks.RecordChange(d.StackID, by), s.Stacks.RecordChange(d.StackID, d.Maker))
 }
@@ -222,13 +227,20 @@ func (s *Service) replace(ctx context.Context, d drafts.Draft, by string) error 
 	if err != nil {
 		return errNotSaved
 	}
+	// A person's proposal is held from automation as an agent's draft is, and is
+	// theirs in History, accepted by whoever that was.
+	mark, version := s.Stacks.MarkAgentSource, history.Version{By: by, How: history.Agent}
+	if author, person := d.Person(); person {
+		mark, version = s.Stacks.MarkProposed, history.Version{By: author, How: history.Proposed, AcceptedBy: by}
+	}
 	record := func() error {
-		return errors.Join(s.Stacks.MarkAgentSource(d.StackID, before), s.recordAuthors(d, by))
+		return errors.Join(mark(d.StackID, before), s.recordAuthors(d, by))
 	}
 	if record() != nil {
 		return errNotSaved
 	}
-	defer s.Versions.Saving(ctx, d.StackID, by, history.Agent)()
+	s.Versions.Saved(ctx, d.StackID, "", history.Outside)
+	defer func() { s.Versions.SavedAs(ctx, d.StackID, version) }()
 	maps.Copy(source, d.Files)
 	switch err := s.Stacks.ReplaceFiles(d.StackID, entrypoint, source); {
 	case errors.Is(err, store.ErrPartlyReplaced):

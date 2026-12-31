@@ -192,6 +192,7 @@ func TestNoRefusalReadsAsAnUnknownOutcome(t *testing.T) {
 		"ErrRemovalRequest":        hostdeploy.ErrRemovalRequest,
 		"ErrRemoveServicesRequest": hostdeploy.ErrRemoveServicesRequest,
 		"ErrReplaceByPerson":       hostdeploy.ErrReplaceByPerson,
+		"ErrProposedSource":        hostdeploy.ErrProposedSource,
 		"ErrReplaceRequest":        hostdeploy.ErrReplaceRequest,
 		"ErrRestoreBase":           hostdeploy.ErrRestoreBase,
 		"ErrRestoredSource":        hostdeploy.ErrRestoredSource,

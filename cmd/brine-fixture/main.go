@@ -328,8 +328,10 @@ func main() {
 				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + pantryStack + "/waiting", "/api/stacks/local/" + gardenStack + "/waiting"}, r.URL.Path))
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			// Who may reach what, and a stack's files that a person with Edit saves.
-			peopleOnly := *syntheticPeople && (r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/settings/people/") ||
+			// Who may reach what, a stack's files that a person with Edit saves, and a
+			// person's proposals and their review, of the fixture's own stacks.
+			peopleOnly := *syntheticPeople && (r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/people/") || strings.HasPrefix(r.URL.Path, "/drafts/") ||
+				strings.HasPrefix(r.URL.Path, "/web/stacks/local/") && (strings.HasSuffix(r.URL.Path, "/propose") || strings.HasSuffix(r.URL.Path, "/propose/check") || strings.HasSuffix(r.URL.Path, "/propose/withdraw"))) ||
 				r.Method == http.MethodPut && r.URL.Path == "/web/stacks/local/wiki" ||
 				r.Method == http.MethodPost && r.URL.Path == "/stacks/local/wiki/variables")
 			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
@@ -433,6 +435,12 @@ func main() {
 	}
 	if *withAuth {
 		if pages.Audit, err = seedFixtureAudit(dir, *auditState); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if *syntheticPeople {
+		p.Agents.Service.MayPropose = authn.MayPropose
+		if p.Agents.Service.Dill, err = fixtureChecker(dir); err != nil {
 			log.Fatal(err)
 		}
 	}

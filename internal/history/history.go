@@ -75,6 +75,7 @@ const (
 	Restore    How = "restore"
 	Outside    How = "outside" // changed in the folder, not through Brine
 	Pushed     How = "push"
+	Proposed   How = "proposal" // a person's, which an owner accepted
 )
 
 // File is one source file.
@@ -86,12 +87,14 @@ type File struct {
 // Version describes a kept version. Numbers go up by one and are never used
 // again: clearing leaves the newest version its number.
 type Version struct {
-	Number     int       `json:"number"`
-	Digest     string    `json:"digest"` // of the files and the entrypoint
-	Entrypoint string    `json:"entrypoint"`
-	By         string    `json:"by,omitempty"`
-	How        How       `json:"how"`
-	From       int       `json:"from,omitempty"` // the version a restore brought back
+	Number     int    `json:"number"`
+	Digest     string `json:"digest"` // of the files and the entrypoint
+	Entrypoint string `json:"entrypoint"`
+	By         string `json:"by,omitempty"`
+	How        How    `json:"how"`
+	From       int    `json:"from,omitempty"` // the version a restore brought back
+	// AcceptedBy is who accepted a proposal, whose author By is.
+	AcceptedBy string    `json:"accepted_by,omitempty"`
 	At         time.Time `json:"at"`
 	// Subject is that of the last commit of a push, in its writer's words.
 	Subject string `json:"subject,omitempty"`
@@ -169,7 +172,7 @@ func (h *History) Available(ctx context.Context) error {
 }
 
 // Keep adds files, all there are, as the stack's newest version and returns it.
-// Of v it takes Entrypoint, By, How and From. Where the newest version has the
+// Of v it takes Entrypoint, By, How, From and AcceptedBy. Where the newest version has the
 // same files and entrypoint, that one is returned and nothing is added. After an
 // error it can be repeated.
 func (h *History) Keep(ctx context.Context, stack *store.Stack, v Version, files map[string]File) (Version, error) {

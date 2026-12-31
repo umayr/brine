@@ -11,7 +11,7 @@ import (
 )
 
 // accountPages are the people, tokens and agents that may use Brine, and what
-// agents proposed.
+// agents and people proposed.
 type accountPages struct{ *Handler }
 
 func (h *accountPages) routes(r router) {
@@ -25,6 +25,9 @@ func (h *accountPages) routes(r router) {
 	r.Post("/drafts/{id}/review", h.draftFindings)
 	r.Post("/drafts/{id}/accept", h.draftAccept)
 	r.Post("/drafts/{id}/discard", h.draftDiscard)
+	r.short.Post("/web/stacks/{host}/{name}/propose", h.propose)
+	r.Post("/web/stacks/{host}/{name}/propose/check", h.proposeCheck)
+	r.short.Post("/web/stacks/{host}/{name}/propose/withdraw", h.proposeWithdraw)
 	r.short.Get("/settings/people", h.settingsPeople)
 	if !h.Auth.OIDCEnabled() {
 		return

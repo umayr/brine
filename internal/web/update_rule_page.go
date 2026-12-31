@@ -471,6 +471,7 @@ var ruleReasons = map[string]string{
 	"last_deploy_failed":        "The last deploy failed. Deploy the stack once.",
 	"agent_source_not_planned":  "An agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan.",
 	"source_restored":           "An earlier version of the stack's files was restored, and nobody has applied a plan of it yet. Press Plan.",
+	"source_proposed":           "A proposed change to the stack's files was accepted, and nobody has applied a plan of it yet. Press Plan.",
 	"repository_moved":          "The stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan.",
 	"agent_source_unknown":      "Whether an agent wrote the stack's source cannot be read.",
 	"went_back":                 "The stack was taken back to an earlier deploy. Deploy it once for updates to go on.",

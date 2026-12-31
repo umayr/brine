@@ -1,0 +1,39 @@
+{{/* ui/propose: the Compose tab of a person who may propose, as web.proposeView: the editor, with Propose where an owner has Save. */ -}}
+{{define "ui/propose"}}<div id="propose" class="nf-editor" data-editor="{{static "vendor/editor.js"}}" data-schema="{{dillSchema}}">
+{{- if .Problem}}{{template "ui/alert" (dict "Level" "unknown" "Text" .Problem)}}{{else}}
+  {{template "ui/proposed" .}}
+  {{if .Outdated}}<div id="propose-since">
+    <p class="set-note">The stack's files changed since you proposed.</p>
+    {{template "ui/file-diffs" .Since}}
+  </div>{{end}}
+  <form id="propose-form" class="nf-editor" autocomplete="off" hx-post="/web/stacks/{{.Ref}}/propose" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:drop">
+    <input type="hidden" name="base" value="{{.Base}}">
+    <div class="nf-actions">
+      <input class="ui-input nf-note" type="text" name="note" maxlength="1000" autocomplete="off" aria-label="Note" placeholder="Note (optional)" value="{{.Note}}">
+      <button type="button" id="propose-validate" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{.Ref}}/propose/check" hx-include="#propose-form" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this">Validate</button>
+      <button type="submit" id="propose-save" class="ui-button ui-button-primary ui-button-sm">Propose</button>
+    </div>
+    <div class="nf-bar">
+      <div class="nf-tabs" role="group" aria-label="Stack files">{{range $i, $f := .Files}}<button type="button" class="nf-tab" data-propose-tab="{{$f.Name}}" aria-pressed="{{eq $i 0}}">{{$f.Name}}{{if and $f.Entrypoint (gt (len $.Files) 1)}} <small>entrypoint</small>{{end}}</button>{{end}}</div>
+      <button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" data-propose-add title="Add file" aria-label="Add file" aria-expanded="false">{{icon "plus"}}</button>
+    </div>
+    <div class="nf-add-row" data-propose-new hidden>
+      <input class="ui-input ui-mono" type="text" maxlength="255" autocomplete="off" spellcheck="false" aria-label="File name" placeholder="conf/nginx.conf">
+      <button type="button" class="ui-button ui-button-outline ui-button-sm">Add</button>
+    </div>
+    {{range $i, $f := .Files}}<div data-propose-file="{{$f.Name}}"{{if $i}} hidden{{end}}>
+      {{- if $f.Binary}}<p class="ui-note">Not text</p>
+      {{- else}}<textarea class="ui-textarea ui-mono nf-textarea" aria-label="File contents: {{$f.Name}}" data-file="{{$f.Name}}"{{if $f.Fixed}} readonly{{else}} name="file:{{$f.Name}}"{{if $f.Drafted}} data-drafted{{end}}{{end}}>
+{{$f.Text}}</textarea>{{end}}</div>{{end}}
+  </form>
+{{- end}}
+</div>
+<script src="{{static "propose.js"}}" defer></script>{{end}}
+
+{{/* ui/proposed: the state of their own proposal, and taking it back. */ -}}
+{{define "ui/proposed"}}{{with .Mine}}<div id="propose-state" class="nf-actions">
+    <span class="ui-word ui-word-{{.Level}}" data-propose-word>{{.Word}}</span>
+    <span class="ui-cell-sub">{{template "stack-time" .Saved}}</span>
+    <span class="ui-grow"></span>
+    <button type="button" id="propose-withdraw" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{$.Ref}}/propose/withdraw" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:drop" data-ask="Take back" hx-confirm="Take back your proposal? Its text is lost.">Take back</button>
+  </div>{{end}}{{end}}

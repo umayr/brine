@@ -62,6 +62,11 @@ func (h *History) KeepNow(ctx context.Context, stack *store.Stack, v Version) (V
 // or not that works; the next one keeps what this one could not. The caller keeps
 // others from changing the stack, here and in Saving. A nil History keeps nothing.
 func (h *History) Saved(ctx context.Context, id store.StackID, by string, how How) {
+	h.SavedAs(ctx, id, Version{By: by, How: how})
+}
+
+// SavedAs is Saved for a version with more to say than who and how.
+func (h *History) SavedAs(ctx context.Context, id store.StackID, v Version) {
 	if h == nil {
 		return
 	}
@@ -69,7 +74,7 @@ func (h *History) Saved(ctx context.Context, id store.StackID, by string, how Ho
 	defer cancel()
 	stack, err := h.stacks.Get(id)
 	if err == nil && stack.Git == nil {
-		_, err = h.KeepNow(ctx, stack, Version{By: by, How: how})
+		_, err = h.KeepNow(ctx, stack, v)
 	}
 	if err != nil && !errors.Is(err, ErrOff) {
 		name := string(id) // of one that cannot be read

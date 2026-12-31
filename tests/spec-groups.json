@@ -118,6 +118,7 @@
     "settings-alerts.spec.js",
     "settings-audit.spec.js",
     "settings-people.spec.js",
+    "propose.spec.js",
     "settings-people-edit.spec.js",
     "settings-backup.spec.js",
     "settings-file.spec.js",

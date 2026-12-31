@@ -261,6 +261,7 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	detail.JobTab = auth.IsAccount(r) && h.jobs.hasTab(stack)
 	detail.Waiting = h.deploys.waitingOf(id)
 	detail.Drafts = h.accounts.waitingDrafts(r, id)
+	detail.Propose = h.accounts.proposeView(r, stack)
 	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.Auth.Person(r) == "" || !h.Auth.FreshSignIn(r))
 	detail.OnePerson = !h.Auth.OIDCEnabled()
 	detail.Reach = h.reachOf(r, stack)
@@ -652,8 +653,10 @@ type stackDetailData struct {
 	// Waiting is set while a plan waits for a second person. ApprovalPassword
 	// asks for one before that setting is turned off, and OnePerson says that
 	// only the local owner can sign in.
-	Waiting          *waitingView
-	Drafts           []drafts.Ref // what agents proposed for it, for the owner
+	Waiting *waitingView
+	Drafts  []drafts.Ref // what agents and people proposed for it, for the owner
+	// Propose is the Compose tab's editor, for a person who may propose.
+	Propose          *proposeView
 	ApprovalPassword bool
 	OnePerson        bool
 	// Reach is who has access, for an owner where others can sign in.

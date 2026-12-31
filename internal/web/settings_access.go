@@ -27,7 +27,7 @@ func personHref(handle string) string { return personPath + "?handle=" + url.Que
 var levelWords = []struct {
 	Level       auth.Level
 	Value, Name string
-}{{auth.LevelView, "view", "View"}, {auth.LevelDeploy, "deploy", "Deploy"}, {auth.LevelEdit, "edit", "Edit"}}
+}{{auth.LevelView, "view", "View"}, {auth.LevelDeploy, "deploy", "Deploy"}, {auth.LevelPropose, "propose", "Propose"}, {auth.LevelEdit, "edit", "Edit"}}
 
 // editWarns is what the page says beside a line that gives Edit. folders is
 // whose it says a recipe can mount: a line for one stack names the host. brine

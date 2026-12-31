@@ -1,5 +1,5 @@
-// Package drafts keeps what an agent proposes for a stack until a person
-// accepts or discards it. A draft is no stack's source: it lives in a folder of
+// Package drafts keeps what an agent or a person proposes for a stack until an
+// owner accepts or discards it. A draft is no stack's source: it lives in a folder of
 // its own beside the stacks, which nothing that deploys, backs up or keeps
 // history reads.
 package drafts
@@ -40,7 +40,7 @@ const (
 	MaxFiles     = 32
 	MaxBytes     = 512 << 10 // of all files of a draft
 	MaxNoteBytes = 1000
-	MaxDrafts    = 100
+	MaxDrafts    = 100 // of people, and as many of tokens
 	MaxPerStack  = 10
 	MaxPerAuthor = 20
 
@@ -86,6 +86,7 @@ type Draft struct {
 	// Note is what the author says of it: text to show, never to act on.
 	Note string `json:"note,omitempty"`
 	// Author is the token's name as the audit log has it, and AuthorID the token.
+	// For a person's own draft both are their handle, and so is Maker.
 	Author   string `json:"author"`
 	AuthorID string `json:"author_id"`
 	// Maker is the person who made the token. The draft is theirs too, where a
@@ -94,6 +95,18 @@ type Draft struct {
 	Created time.Time `json:"created"`
 	Saved   time.Time `json:"saved"`
 	Expires time.Time `json:"expires"`
+}
+
+// personPrefix starts the handle of a person who signs in through a provider.
+// No token's ID has a colon, and a token's name in Author starts otherwise.
+const personPrefix = "sso:"
+
+// Person is whose the draft is when no token wrote it but a person.
+func (d Draft) Person() (handle string, ok bool) {
+	if !strings.HasPrefix(d.AuthorID, personPrefix) || d.Author != d.AuthorID || d.Maker != d.AuthorID {
+		return "", false
+	}
+	return d.AuthorID, true
 }
 
 // sameStack reports whether two drafts are for one stack: by the ID, whatever
@@ -231,6 +244,8 @@ type Ref struct {
 	New               bool
 	Saved, Expires    time.Time
 	Host              string
+	// Person says that a person proposed it, and no token.
+	Person bool
 }
 
 // Waiting is List without the files, the newest first. Pages ask for it every
@@ -248,7 +263,8 @@ func (s *Store) Waiting() (live []Ref, damaged []string, err error) {
 		}
 		s.waiting = &waiting{damaged: damaged}
 		for _, d := range all {
-			s.waiting.drafts = append(s.waiting.drafts, Ref{d.ID, d.Stack, d.Author, d.StackID, d.New, d.Saved, d.Expires, d.Host})
+			_, person := d.Person()
+			s.waiting.drafts = append(s.waiting.drafts, Ref{d.ID, d.Stack, d.Author, d.StackID, d.New, d.Saved, d.Expires, d.Host, person})
 		}
 	}
 	for _, d := range s.waiting.drafts {
@@ -447,6 +463,68 @@ func (s *Store) Save(d Draft) (Draft, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.save(d)
+}
+
+// Propose keeps d, a person's, as their one open draft for its stack: it
+// replaces the one there is, under its ID. may is asked while nothing else can
+// change or accept a draft.
+func (s *Store) Propose(d Draft, may func() error) (Draft, error) {
+	if s == nil {
+		return Draft{}, ErrUnavailable
+	}
+	if _, person := d.Person(); !person || d.New || d.StackID == "" || d.Made == "" || d.Base == "" || d.ID != "" {
+		return Draft{}, ErrUnavailable
+	}
+	if err := d.Check(); err != nil {
+		return Draft{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := may(); err != nil {
+		return Draft{}, err
+	}
+	live, _, err := s.all()
+	if err != nil {
+		return Draft{}, err
+	}
+	if i := slices.IndexFunc(live, func(x Draft) bool { return x.AuthorID == d.AuthorID && x.sameStack(d) }); i >= 0 {
+		d.ID = live[i].ID
+	}
+	return s.save(d)
+}
+
+// Withdraw removes a person's own drafts for a stack. may is as in Propose. It
+// is ErrNotFound when there is none, such as one accepted just before.
+func (s *Store) Withdraw(handle string, stack store.StackID, may func() error) error {
+	if s == nil {
+		return ErrNotFound
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := may(); err != nil {
+		return err
+	}
+	live, _, err := s.all()
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, d := range live {
+		if who, person := d.Person(); person && who == handle && d.StackID == stack {
+			found = true
+			if err := s.remove(d.ID); err != nil {
+				return err
+			}
+		}
+	}
+	if !found {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) save(d Draft) (Draft, error) {
 	if exists, err := s.folder(); err != nil {
 		return Draft{}, err
 	} else if !exists {
@@ -465,14 +543,26 @@ func (s *Store) Save(d Draft) (Draft, error) {
 			return Draft{}, ErrNotFound
 		}
 		d.Created, d.Expires = old.Created, old.Expires
+		// A person who proposes again proposes anew. What a token saves again
+		// ends when it was first going to, so that no draft waits for ever.
+		if _, person := d.Person(); person {
+			d.Expires = now.Add(Life)
+		}
 		return d, s.write(d)
 	}
 	live, damaged, err := s.all()
 	if err != nil {
 		return Draft{}, err
 	}
-	ofStack, ofAuthor := 0, 0
+	// What people propose and what tokens save are counted apart, so that
+	// neither leaves the other no room. A draft that cannot be read is of both.
+	_, person := d.Person()
+	ofKind, ofStack, ofAuthor := len(damaged), 0, 0
 	for _, x := range live {
+		if _, other := x.Person(); other != person {
+			continue
+		}
+		ofKind++
 		if x.sameStack(d) {
 			ofStack++
 		}
@@ -480,7 +570,7 @@ func (s *Store) Save(d Draft) (Draft, error) {
 			ofAuthor++
 		}
 	}
-	if len(live)+len(damaged) >= MaxDrafts || ofStack >= MaxPerStack || ofAuthor >= MaxPerAuthor {
+	if ofKind >= MaxDrafts || ofStack >= MaxPerStack || ofAuthor >= MaxPerAuthor {
 		return Draft{}, ErrFull
 	}
 	if d.ID, err = NewID(); err != nil {

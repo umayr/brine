@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { asOwner, asPerson } = require('./people');
 
 // A person with Edit on one stack saves its files. Its own person, so what
 // settings-people.spec.js counts stays as it is.
@@ -7,29 +8,6 @@ const stack = '/stacks/local/wiki';
 const access = '/settings/people/access?handle=sso%3Aeli';
 // The stack is on Brine's own machine.
 const warning = 'Edit reaches the whole host, and Brine itself. A recipe can mount any folder of ';
-
-async function asOwner(browser) {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto(`${people}/login?next=${encodeURIComponent(access)}`);
-  // Where a provider is on, the password stands behind it.
-  const more = page.locator('.login-more:not([open]) > summary');
-  if (await more.count()) await more.click();
-  await page.locator('#user').fill('admin');
-  await page.locator('#password').fill('fixture-only-not-a-secret');
-  await page.locator('#password').press('Enter');
-  await page.waitForURL(url => url.pathname !== '/login');
-  return page;
-}
-
-// The fixture's provider signs in whom the cookie names.
-async function asEli(browser) {
-  const context = await browser.newContext();
-  await context.addCookies([{ name: 'fixture-person', value: 'eli', url: people }]);
-  const page = await context.newPage();
-  await page.goto(`${people}/login/oidc`);
-  await page.waitForURL(url => url.origin === people && !url.pathname.startsWith('/login'));
-  return page;
-}
 
 async function give(owner, level) {
   await owner.goto(people + access);
@@ -78,7 +56,7 @@ async function asSeen(page, name) {
 
 test('A person given Edit saves a file, and History names them', async ({ browser }) => {
   test.setTimeout(120_000);
-  const owner = await asOwner(browser);
+  const owner = await asOwner(browser, people, access);
   let line = await give(owner, 'deploy');
   const warns = line.locator('[data-access-warns]');
   await expect(warns).toBeHidden();
@@ -99,7 +77,7 @@ test('A person given Edit saves a file, and History names them', async ({ browse
   await owner.locator('[aria-controls="stack-access-more"]').click();
   await expect(owner.locator('#stack-access-more tr').filter({ has: owner.locator('a[href$="sso%3Aeli"]') })).toContainText('Edit');
 
-  const eli = await asEli(browser);
+  const eli = await asPerson(browser, people, 'eli');
   await eli.goto(people + stack);
   await expect(eli.locator('#panel-Variables')).toBeAttached();
   await shots(eli, 'stack', () => expect(eli.locator('#panel-Variables')).toBeAttached());
@@ -137,7 +115,7 @@ test('A person given Edit saves a file, and History names them', async ({ browse
   // The same on the Variables tab, whose forms are not htmx's.
   await give(owner, 'edit');
   await saveAccess(owner);
-  const again = await asEli(browser);
+  const again = await asPerson(browser, people, 'eli');
   await again.goto(`${people}${stack}?tab=variables`);
   const added = again.locator('#variables .variables-add');
   await added.locator('[name="name"]').fill('GREETING');
@@ -155,11 +133,13 @@ test('A person given Edit saves a file, and History names them', async ({ browse
 // tab is open, and nothing goes on waiting. For an owner as for anyone.
 test('A lost session is said on every tab, and Plan stops planning', async ({ browser }) => {
   test.setTimeout(120_000);
-  const owner = await asOwner(browser);
+  const owner = await asOwner(browser, people, access);
   await give(owner, 'edit');
   await saveAccess(owner);
-  for (const signIn of [asOwner, asEli]) {
-    const page = await signIn(browser);
+  const owns = () => asOwner(browser, people, access);
+  const eli = () => asPerson(browser, people, 'eli');
+  for (const signIn of [owns, eli]) {
+    const page = await signIn();
     await page.goto(`${people}${stack}?tab=variables`);
     const value = page.locator('#variables .variables-add [name="value"]');
     await value.fill('typed and not saved');
@@ -171,14 +151,14 @@ test('A lost session is said on every tab, and Plan stops planning', async ({ br
     await expect(page.locator('[data-host-plan-failed]')).toContainText('Nothing was sent.');
     await expect(page.locator('#plan-result .stack-loading')).toHaveCount(0);
     await expect(value).toHaveValue('typed and not saved');
-    if (signIn === asEli) await asSeen(page, 'signed-out');
+    if (signIn === eli) await asSeen(page, 'signed-out');
     await page.context().close();
   }
 });
 
 // The page can hold an alert of its own before the tab's refusal.
 test('A refused variable says what the Variables tab answered', async ({ browser }) => {
-  const page = await asOwner(browser);
+  const page = await asOwner(browser, people, access);
   await page.goto(`${people}${stack}?tab=variables`);
   await page.route('**/variables', route => route.request().method() !== 'POST' ? route.continue() : route.fulfill({
     status: 400,
