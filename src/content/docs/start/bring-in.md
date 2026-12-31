@@ -21,7 +21,7 @@ Environment values become [variables](/stacks/variables/), stored unencrypted an
 
 ![The review of an app to bring in, with its services and stack file](shot:bring-in)
 
-Nothing on the host changes yet. Volumes and folders keep their names and paths.
+Nothing on the host changes yet. Volumes and folders keep their names and paths. An app that has its stack is not offered again.
 
 ## Take over
 
