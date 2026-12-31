@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
-        feature: [deploys, data]
+        feature: [deploys, jobs, data]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         mode: [rootful, rootless]
-        feature: [deploys, data]
+        feature: [deploys, jobs, data]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
