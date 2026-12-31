@@ -117,6 +117,13 @@ export const pictures = {
     return {};
   },
 
+  // Before plan, whose edits would show here as more versions.
+  history: async ({ page }) => {
+    await page.go('/stacks/nas/monitoring?tab=history');
+    await record(page, 'Deploy failed').waitFor();
+    return {};
+  },
+
   plan: async ({ page, lab }) => {
     // Prometheus reads itself more often: its file and nothing else.
     const restore = await edited(page, lab, 'local/monitoring', 'scrape_interval: 30s', 'scrape_interval: 15s\n  evaluation_interval: 15s', 'prometheus.yml');
@@ -216,12 +223,6 @@ export const pictures = {
 
   'deploy-rolled-back': async ({ page }) => {
     await opened(page, '/stacks/nas/monitoring?tab=history', 'Deploy failed, rolled back', 'Put grafana back');
-    return {};
-  },
-
-  history: async ({ page }) => {
-    await page.go('/stacks/nas/monitoring?tab=history');
-    await record(page, 'Deploy failed').waitFor();
     return {};
   },
 
@@ -402,7 +403,7 @@ export const pictures = {
     if (/brine1\./.test(await dialog.innerText())) throw new Error('the join code is still on the page');
     // The dialog's element is as large as the window: cut around what is in it.
     const words = [dialog.getByRole('heading').first(), dialog.getByText(/BRINE_JOIN=/).first(), dialog.getByRole('button', { name: 'Copy command' })];
-    return { parts: words, margin: 64 };
+    return { parts: words, margin: 52 };
   },
 
   'compose-convert': async ({ page }) => {
@@ -422,6 +423,15 @@ export const pictures = {
   'git-repository': async ({ page }) => {
     await page.go('/repositories/homelab');
     return { height: await downTo(page, button(page, 'Add ticked')) };
+  },
+
+  'git-access': async ({ page }) => {
+    await page.go('/settings/git');
+    // The forms for other hosts' keys go on for long, and are cut off here.
+    await page.locator('section[aria-labelledby="git-ssh"]').evaluate((from) => {
+      for (let each = from; each; each = each.nextElementSibling) each.style.visibility = 'hidden';
+    });
+    return setting(page, page.url(), page.locator('#git-clone-how'), { loaded: true });
   },
 
   'git-push': async ({ page }) => {
@@ -532,6 +542,8 @@ export const pictures = {
   },
 
   people: async ({ page }) => setting(page, '/settings/people'),
+
+  person: async ({ page }) => setting(page, '/settings/people/access?handle=sso:sam'),
 
   approval: async ({ page }) => {
     await page.go('/stacks/nas/files');

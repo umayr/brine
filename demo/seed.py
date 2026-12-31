@@ -274,12 +274,26 @@ answer("POST", "/api/stacks/local/rss/updates")
 
 say("people, tokens and an agent token")
 people = {name: b.person(name) for name in ("maya", "jonas", "sam")}
-page = b.get("/settings/people")
-for name, role in (("maya", "deployer"), ("jonas", "viewer"), ("sam", "viewer")):
-    row = re.search(r'name="handle" value="(sso:%s)"[\s\S]*?name="subject" value="([^"]*)"' % name, page) \
-        or re.search(r'name="subject" value="([^"]*)"[\s\S]{0,200}?name="handle" value="(sso:%s)"' % name, page)
-    handle, subject = (row.group(1), row.group(2)) if row.group(1).startswith("sso:") else (row.group(2), row.group(1))
-    b.post("/settings/people/role", {"handle": handle, "subject": subject, "role": role, "password": b.password})
+
+
+def access(name, *lines):
+    """the lines of a person's page: (all, group or stack, its name, level)"""
+    page = b.get("/settings/people/access?handle=sso:" + name)
+    # A first line is for the account at the provider, not only for its name.
+    subject = re.search(r'name="subject" value="([^"]*)"', page).group(1)
+    form = [("handle", "sso:" + name), ("subject", subject)]
+    for kind, called, level in lines:
+        value = "all" if kind == "all" else re.search(r'<option value="(%s:[^"]*)"[^>]*>%s\b' % (kind, called), page).group(1)
+        form += [("target", value), ("level", level)]
+    b.post("/settings/people/access", form)
+
+
+# Everything of one level is a role: deployer and viewer. sam reaches only some stacks.
+access("maya", ("all", "", "deploy"))
+access("jonas", ("all", "", "view"))
+access("sam", ("group", "media", "deploy"), ("group", "apps", "view"), ("stack", "rss", "deploy"))
+# Git may clone and push the stacks' files.
+b.post("/settings/switches/git-access", {"on": "on", "password": b.password})
 
 b.post("/settings/tokens", {"name": "ci-deploys", "role": "deployer", "days": "90", "password": b.password})
 b.post("/settings/tokens", {"name": "home-dashboard", "role": "viewer", "days": "365", "password": b.password})
