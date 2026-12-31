@@ -227,7 +227,7 @@ func TestAHeldPersonReachesOnlyTheirRoutes(t *testing.T) {
 			t.Errorf("%s is not a route of the router", route)
 		}
 	}
-	f.tellsNoStackApart(t, viewer, deployer)
+	f.tellsNoStackApart(t)
 }
 
 var scriptNonce = regexp.MustCompile(`nonce="[^"]*"`)
@@ -235,15 +235,24 @@ var scriptNonce = regexp.MustCompile(`nonce="[^"]*"`)
 // tellsNoStackApart asks every route of each person about a stack that is not
 // theirs and about one that is not there, in the address and in what a page says
 // it shows: see shownStack. The two are answered alike.
-func (f *heldFixture) tellsNoStackApart(t *testing.T, people ...principal) {
+func (f *heldFixture) tellsNoStackApart(t *testing.T) {
 	t.Helper()
+	levels := []auth.Level{auth.LevelView, auth.LevelDeploy}
+	// One account's failed requests are limited, so another takes over.
+	named := 0
+	another := func(level auth.Level) principal {
+		named++
+		return f.held(t, fmt.Sprintf("apart%d", named), stackLine(f.mine, level))
+	}
+	people := []principal{another(levels[0]), another(levels[1])}
 	for _, route := range walkRoutes(t, f.s) {
 		method, pattern, _ := strings.Cut(route, " ")
 		// Signing out ends the session; a public route asks nothing about who.
 		if route == "POST /logout" || f.admits(fixtureRequest(method, heldPath(pattern, heldMine), "")) {
 			continue
 		}
-		for _, p := range people {
+		for i, level := range levels {
+			p := people[i]
 			ask := func(path, stack, by string) (int, string) {
 				said := "local/" + stack + " 0000"
 				if by == "query" {
@@ -269,6 +278,12 @@ func (f *heldFixture) tellsNoStackApart(t *testing.T, people ...principal) {
 					}
 					code, body := at(heldOther)
 					wantCode, want := at("nosuchstack")
+					if code == http.StatusTooManyRequests || wantCode == http.StatusTooManyRequests {
+						p = another(level)
+						people[i] = p
+						code, body = at(heldOther)
+						wantCode, want = at("nosuchstack")
+					}
 					if code != wantCode || body != want {
 						t.Errorf("%s by %q, own address %v, tells them apart: %d %.80q, %d %.80q", route, by, own, code, body, wantCode, want)
 					}

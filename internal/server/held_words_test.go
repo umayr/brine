@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,10 +30,12 @@ var reviewIDs = regexp.MustCompile(`data-request="([^"]+)"`)
 func TestAHeldPersonIsToldNoWordsOfAHost(t *testing.T) {
 	f := newHeldFixture(t)
 	host, st := f.deployHost(t)
-	people := map[string]principal{
-		"view":   f.held(t, "vera", stackLine(st, auth.LevelView)),
-		"deploy": f.held(t, "dora", stackLine(st, auth.LevelDeploy)),
+	levels := map[string]auth.Level{"view": auth.LevelView, "deploy": auth.LevelDeploy}
+	people := map[string]principal{}
+	for level, of := range levels {
+		people[level] = f.held(t, level, stackLine(st, of))
 	}
+	asked := 0
 	role := f.session(t, "role-deployer", auth.RoleDeployer)
 	said := "port 80 is used by " + foreign
 	resource := &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}
@@ -132,13 +133,22 @@ func TestAHeldPersonIsToldNoWordsOfAHost(t *testing.T) {
 		for level, p := range people {
 			for _, route := range routes {
 				method, pattern, _ := strings.Cut(route, " ")
-				if !strings.Contains(pattern, "{host}/{name}") && !slices.Contains([]string{"GET /", "GET /web/dashboard", "GET /web/stacks", "GET /web/attention/count", "GET /attention", "GET /api/attention", "GET /api/stacks/", "GET /web/palette"}, route) {
+				if route == "POST /logout" { // ends the session
 					continue
 				}
 				if !f.admits(f.as(p, true, method, strings.ReplaceAll(pattern, "{host}/{name}", "edge/farapp"))) {
 					continue
 				}
 				code, got := ask(p, method, pattern)
+				if code == http.StatusTooManyRequests {
+					// One account's failed requests are limited, so another goes on.
+					asked++
+					p = f.held(t, fmt.Sprintf("%s%d", level, asked), stackLine(st, levels[level]))
+					people[level] = p
+					if code, got = ask(p, method, pattern); code == http.StatusTooManyRequests {
+						t.Fatal(name, route, "was not asked")
+					}
+				}
 				if i := strings.Index(got, foreign); i >= 0 {
 					t.Errorf("%s: %s at %s: %d …%s", name, route, level, code, got[max(0, i-200):min(len(got), i+60)])
 				}
