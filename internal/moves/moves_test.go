@@ -823,6 +823,11 @@ func startNeedsAReviewWithoutRefusals(t *testing.T, w *world) {
 	if err := start(r.ID, "Notes"); !errors.Is(err, ErrConfirm) {
 		t.Errorf("started without the name: %v", err)
 	}
+	w.against = []Reason{{Code: "stays", Warning: true}, {Code: "host_unavailable", Host: "nas", Detail: "it does not answer", Remedy: "try again"}}
+	if err := start(r.ID, theStack); err == nil || err.Error() != "nothing was moved: on nas, it does not answer; try again" {
+		t.Errorf("what is wrong since the review is not said: %v", err)
+	}
+	w.against = nil
 	must(t, start(r.ID, theStack))
 	if err := w.svc.StartReview(w.move()); !errors.Is(err, ErrActive) && w.now().Active() {
 		t.Errorf("a second move was reviewed: %v", err)
