@@ -26,6 +26,7 @@ func (h *secretPages) routes(r router) {
 	r.short.Get("/settings/secrets", h.secretSettings)
 	r.short.Get("/web/stacks/{host}/{name}/managed-secrets", h.managedSecrets)
 	r.short.Get("/web/stacks/{host}/{name}/needed-secrets", h.neededSecrets)
+	r.short.Get("/web/stacks/{host}/{name}/variables", h.stackVariablesTab)
 	r.short.Post("/stacks/{host}/{name}/managed-secrets", h.saveManagedSecret)
 	r.short.Post("/stacks/{host}/{name}/managed-secrets/typed", h.typedSecret)
 	r.short.Get("/variables", h.variablesPage)

@@ -9,12 +9,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 var (
@@ -47,18 +47,6 @@ type Commit struct {
 	Token      string `json:"token"`
 	head, tree string
 	ahead      []string
-}
-
-// secretName matches the names that files holding keys and passwords commonly
-// have. Contents are not read.
-var secretName = regexp.MustCompile(`(?i)^(\.env(\..+)?|.+\.env|.+\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)|\.htpasswd|\.netrc)$`)
-
-func looksSecret(name string) bool {
-	switch strings.ToLower(path.Ext(name)) {
-	case ".example", ".sample", ".template":
-		return false
-	}
-	return secretName.MatchString(path.Base(name))
 }
 
 // Outgoing reports what the checkout holds that the remote is not known to:
@@ -157,7 +145,7 @@ func (r *Runner) reviewCommit(ctx context.Context, repoDir, branch string, edito
 	var paths []string
 	for _, f := range review.Files {
 		paths = append(paths, f.Path)
-		if f.Status != "deleted" && looksSecret(f.Path) {
+		if f.Status != "deleted" && store.LooksSecret(f.Path) {
 			review.Secrets = append(review.Secrets, f.Path)
 		}
 	}
@@ -210,7 +198,7 @@ func (r *Runner) compare(ctx context.Context, repoDir string, review *Commit) er
 		return err
 	}
 	for name := range strings.SplitSeq(out, "\n") {
-		if name != "" && looksSecret(name) && !slices.Contains(review.Secrets, name) {
+		if name != "" && store.LooksSecret(name) && !slices.Contains(review.Secrets, name) {
 			review.Secrets = append(review.Secrets, name)
 		}
 	}
