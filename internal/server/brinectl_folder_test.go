@@ -108,7 +108,8 @@ func TestBrinectlFromAFolder(t *testing.T) {
 	p.git(app, "pull", "--ff-only")
 	p.keptNothing(root, f.ownerToken)
 
-	// Again, from the folder itself: brought forward.
+	// Again, from the folder itself: brought forward, whatever Finder left there.
+	testutil.Write(t, filepath.Join(shop, ".DS_Store"), "Finder")
 	f.save("local/shop", "// two\n")
 	p.dir = root
 	words(t, p.run(0, "clone"), "local/app      up to date", "local/shop     updated")

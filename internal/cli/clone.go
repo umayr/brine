@@ -245,6 +245,9 @@ func (c *call) bring(ctx context.Context, folder, ref string) cloned {
 		if _, err := c.git(ctx, hostDir, append(args, "--", c.address(ref), name)...); err != nil {
 			return asked(err)
 		}
+		if err := excludeFinder(dir); err != nil {
+			return failed(err.Error())
+		}
 		out.Outcome = stackCloned
 		return out
 	}
@@ -292,6 +295,21 @@ func (c *call) bring(ctx context.Context, folder, ref string) cloned {
 	}
 	out.Outcome = stackUpdated
 	return out
+}
+
+// excludeFinder has the new clone ignore what macOS leaves in every folder that
+// is looked at, which Brine takes from no push.
+func excludeFinder(clone string) error {
+	info := filepath.Join(clone, ".git", "info")
+	if err := os.MkdirAll(info, 0o755); err != nil { // a template of the user's may leave it out
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(info, "exclude"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString("\n.DS_Store\n")
+	return errors.Join(err, f.Close())
 }
 
 // cloneState is how a clone stands against what it last fetched of Brine.
