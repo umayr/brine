@@ -70,3 +70,27 @@ func (t *turn) leave() {
 	close(t.waiting[i].ready)
 	t.waiting = slices.Delete(t.waiting, i, i+1)
 }
+
+// try takes the turn if nobody has it, without waiting.
+func (t *turn) try() (leave func(), ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.taken {
+		return nil, false
+	}
+	t.taken = true
+	return t.leave, true
+}
+
+// TryDraft takes the turn at evaluating files that nobody has accepted, for a
+// person who compares theirs and is told that it is busy rather than waiting. In
+// it they have as long as an agent's plan, which is what others wait out. done
+// gives the turn back; ok is false while another draft has it.
+func (s *Service) TryDraft(ctx context.Context) (in context.Context, done func(), ok bool) {
+	leave, ok := s.turn.try()
+	if !ok {
+		return nil, nil, false
+	}
+	in, cancel := context.WithTimeout(ctx, planTime)
+	return in, func() { cancel(); leave() }, true
+}

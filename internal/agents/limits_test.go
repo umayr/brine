@@ -101,3 +101,35 @@ func TestAPersonGoesNext(t *testing.T) {
 		}
 	})
 }
+
+// A person who compares files is told at once that the turn is taken, and keeps
+// it from the others while they have it.
+func TestTryingForTheTurnDoesNotWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var s Service
+		leave, err := s.turn.enter(t.Context(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		if _, _, ok := s.TryDraft(t.Context()); ok || time.Since(started) != 0 {
+			t.Fatal("took a turn that was taken")
+		}
+		leave()
+		in, done, ok := s.TryDraft(t.Context())
+		if !ok {
+			t.Fatal("the turn was free")
+		}
+		if deadline, has := in.Deadline(); !has || time.Until(deadline) != planTime {
+			t.Error("not bound as an agent's plan is:", deadline)
+		}
+		if _, err := s.turn.enter(t.Context(), false); !errors.Is(err, errBusy) {
+			t.Error("an agent got the turn too:", err)
+		}
+		done()
+		if _, done, ok = s.TryDraft(t.Context()); !ok {
+			t.Fatal("the turn was not given back")
+		}
+		done()
+	})
+}
