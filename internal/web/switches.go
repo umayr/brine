@@ -83,6 +83,8 @@ func (h *settingsPages) saveSwitch(w http.ResponseWriter, r *http.Request) {
 		page = h.settingsGeneral
 	case switches.Console:
 		page, href = h.hosts.showOwnHost, hostsPath+"/"+hostdeploy.LocalHost
+	case switches.CloneWithGit:
+		page, href = h.settingsGit, "/settings/git"
 	default:
 		if warningSwitch(name) {
 			page, href = h.settingsAlerts, "/settings/alerts"
@@ -113,7 +115,7 @@ func (h *settingsPages) saveSwitch(w http.ResponseWriter, r *http.Request) {
 	var change backupChange
 	var weakens bool
 	switch name {
-	case switches.Console, switches.Metrics:
+	case switches.Console, switches.Metrics, switches.CloneWithGit:
 		weakens = on && !state.On
 	case switches.Webhooks:
 		weakens = !on && state.On

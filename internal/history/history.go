@@ -5,7 +5,8 @@
 //	history/<stack>-<when it was made>/1/      a bare repository
 //
 // A version is a commit on one branch without merges: its tree is the files, and
-// its message is the Version as JSON. A repository is made whole under the name
+// its message is a line for people, an empty line and, as its last line, the
+// Version as JSON. A repository is made whole under the name
 // "new" and then renamed to its number, so one that has a number and no version
 // is damaged, never empty. Clearing makes the next number and removes the one
 // before it. Every command holds a lock on the file beside them.
@@ -96,6 +97,13 @@ type History struct {
 	stacks *store.FSStore
 	git    *git.Runner
 	ready  atomic.Bool
+	// writers counts those who hold or wait for a repository to change it. A
+	// reader that a client drives waits for them, so that it cannot starve them.
+	writers atomic.Int32
+
+	// Name is what a commit's first line calls the person who made a version. Set
+	// it before the first version is kept; nil uses Version.By as it is.
+	Name func(by string) string
 }
 
 // Open returns the history in dataDir, after removing what a crash left there: a
@@ -248,6 +256,8 @@ func (h *History) locked(ctx context.Context, stack *store.Stack, how int, do fu
 	// A stack made again under the name was made at another time.
 	folder := filepath.Join(h.dir, string(stack.ID)+"-"+stack.CreatedAt.UTC().Format(stamp))
 	if how == unix.LOCK_EX {
+		h.writers.Add(1)
+		defer h.writers.Add(-1)
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return err
 		}

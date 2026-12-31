@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -141,6 +142,7 @@ func New(d Deps) (_ *Server, err error) {
 	}()
 	s.openSwitches()
 	s.versions = history.Open(context.Background(), cfg.DataDir, d.Stacks, d.Git)
+	s.versions.Name = s.versionName
 	if err := s.openSecretSources(); err != nil {
 		return nil, err
 	}
@@ -170,6 +172,14 @@ func New(d Deps) (_ *Server, err error) {
 	}
 	s.switches.OnChange(s.switched)
 	return s, nil
+}
+
+// versionName is what a version's commit calls who made it.
+func (s *Server) versionName(by string) string {
+	if by == auth.LocalOwner {
+		return s.Auth.OwnerName()
+	}
+	return strings.TrimPrefix(by, "sso:")
 }
 
 // close closes what New opened, once nothing works with it any more.
@@ -257,6 +267,7 @@ func (s *Server) route() error {
 	authn.SetPages(s.web.Pages)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
+	authn.SetGit(func() bool { return s.on(switches.CloneWithGit) })
 	// An address says a stack's host and name; audit and sign-in go by the ID.
 	hostOf := func(hostName string) string {
 		if host, ok := hosts.ByAddressName(hostNames{s}, hostName); ok {

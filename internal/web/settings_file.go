@@ -209,6 +209,7 @@ func (h *settingsPages) presentSwitches(f *settingsfile.File) {
 	differs := func(name switches.Name) *bool { return changed(h.Switches.On(name), switches.Default(name)) }
 	f.Webhooks, f.MetricsHistory.Enabled = differs(switches.Webhooks), differs(switches.MetricsHistory)
 	f.Metrics, f.Console = differs(switches.Metrics), differs(switches.Console)
+	f.CloneWithGit = differs(switches.CloneWithGit)
 	f.Warnings = settingsfile.Warnings{NoBackup: differs(switches.WarnNoBackup), ChangedOutside: differs(switches.WarnChangedOutside),
 		DiskFull: differs(switches.WarnDiskFull), TriggerExpired: differs(switches.WarnTriggerExpired)}
 	now := h.Switches.Schedule()

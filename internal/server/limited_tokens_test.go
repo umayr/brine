@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -24,6 +25,9 @@ import (
 // limitedTokenRoutes are all that a limited token reaches, with the right each
 // needs. A route that is not here has to be refused, one added later too.
 var limitedTokenRoutes = map[string]auth.Right{
+	"GET /git/{host}/{name}.git/info/refs":        auth.RightPlan,
+	"POST /git/{host}/{name}.git/git-upload-pack": auth.RightPlan,
+
 	"GET /api/attention":                                        auth.RightRead,
 	"GET /api/stacks/":                                          auth.RightRead,
 	"GET /api/stacks/{host}/{name}/containers":                  auth.RightRead,
@@ -77,9 +81,11 @@ func (rig *proposeRig) limited(name string, right auth.Right, stacks ...string) 
 
 func newLimitedRig(t *testing.T) *proposeRig {
 	t.Helper()
-	return newProposeRigWith(t, func(f *classFixture) {
+	rig := newProposeRigWith(t, func(f *classFixture) {
 		testutil.OK(t, f.authn.EnableLimitedTokens(f.s.Config.DataDir))
 	})
+	testutil.OK(t, rig.s.switches.Turn(switches.CloneWithGit, true))
+	return rig
 }
 
 func TestALimitedTokenReachesNoRouteThatIsNotListed(t *testing.T) {
@@ -98,7 +104,7 @@ func TestALimitedTokenReachesNoRouteThatIsNotListed(t *testing.T) {
 					continue
 				}
 				method, pattern, _ := strings.Cut(route, " ")
-				named := strings.HasPrefix(pattern, "/api/stacks/{host}/{name}")
+				named := strings.HasPrefix(pattern, "/api/stacks/{host}/{name}") || strings.HasPrefix(pattern, "/git/{host}/{name}")
 				path := strings.Replace(routePath(strings.Replace(pattern, "{name}", "STACK", 1)), "STACK", "app", 1)
 				need, listed := limitedTokenRoutes[route]
 				want := listed && right >= need

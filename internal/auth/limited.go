@@ -105,9 +105,11 @@ var limitedRoutes = map[string]Right{
 	"GET /api/runs":      RightRead,
 	"GET /api/runs/{id}": RightRead,
 
-	"GET /api/stacks/{host}/{name}/plan":     RightPlan,
-	"POST /api/stacks/{host}/{name}/plan":    RightPlan,
-	"POST /api/stacks/{host}/{name}/updates": RightPlan,
+	"GET /api/stacks/{host}/{name}/plan":          RightPlan,
+	"POST /api/stacks/{host}/{name}/plan":         RightPlan,
+	"POST /api/stacks/{host}/{name}/updates":      RightPlan,
+	"GET /git/{host}/{name}.git/info/refs":        RightPlan,
+	"POST /git/{host}/{name}.git/git-upload-pack": RightPlan,
 
 	"DELETE /api/stacks/{host}/{name}/waiting":   RightDeploy,
 	"POST /api/stacks/{host}/{name}/apply":       RightDeploy,
