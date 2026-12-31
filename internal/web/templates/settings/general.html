@@ -38,11 +38,11 @@
     {{else}}
     {{if .Factors}}<table class="ui-table ui-table-cards">
       <thead><tr><th>Name</th><th>Kind</th><th>Added</th><th><span class="sr-only">Action</span></th></tr></thead>
-      <tbody>{{range .Factors}}<tr class="ui-row"><td class="ui-cell-name">{{.Name}}</td><td data-l="Kind">{{if .Host}}Passkey <span class="ui-cell-sub">only at {{.Host}}</span>{{else}}One-time codes{{end}}</td><td data-l="Added" class="stack-nowrap">{{.Added.UTC.Format "2 Jan 2006"}}</td><td class="ui-cell-act"><button type="button" class="ui-button ui-button-outline ui-button-sm" aria-label="Remove {{.Name}}" data-factor-action="remove" data-id="{{.ID}}" data-name="{{.Name}}">Remove</button></td></tr>{{end}}</tbody>
+      <tbody>{{range .Factors}}<tr class="ui-row"><td class="ui-cell-name">{{.Name}}</td><td data-l="Kind">{{if .Host}}Passkey <span class="ui-cell-sub">only at {{.Host}}</span>{{else}}One-time codes{{end}}</td><td data-l="Added" class="stack-nowrap">{{.Added.UTC.Format "2 Jan 2006"}}</td><td class="ui-cell-act"><button type="button" class="ui-button ui-button-danger ui-button-sm" aria-label="Remove {{.Name}}" data-factor-action="remove" data-id="{{.ID}}" data-name="{{.Name}}">Remove</button></td></tr>{{end}}</tbody>
     </table>
     {{template "ui/row" (dict "For" "factor-codes-row" "Group" true "Label" "Recovery codes")}}
       <span><span id="factor-recovery-left">{{.RecoveryLeft}}</span> of 10 left</span>
-      <button type="button" class="ui-button ui-button-outline" data-factor-action="recovery">New codes</button>
+      <button type="button" class="ui-button ui-button-danger" data-factor-action="recovery">New codes</button>
     {{template "ui/row-end"}}{{end}}
     <div class="set-secret" id="factor-recovery" role="status" hidden><p><strong>Save these now.</strong> They are shown only here and only now, and the earlier ones no longer work.</p><ol class="factor-codes"></ol><button type="button" class="ui-button ui-button-outline ui-button-sm" data-factor-copy>Copy</button> <span data-factor-copied></span></div>
     {{template "ui/row" (dict "For" "factor-required" "Label" "Require a second factor" "Help" (printf "It is asked for after the password of the local login. Without one, a sign-in opens only the page that adds one. API tokens work without it%s." (or (and $.SSO ", and people who sign in through your provider have theirs there") "")))}}
@@ -57,7 +57,7 @@
     <h2 id="api-heading" class="ui-section-title">API access</h2>
     {{if .Managed.APIToken}}
     {{template "ui/row" (dict "For" "general-regenerate" "Group" true "Label" "API token" "Help" "For your scripts: it may do all that an owner may. It is shown only when it is made, so make a new one if you lost it.")}}
-      <button class="ui-button ui-button-outline" id="general-regenerate" type="button" aria-describedby="general-regenerate-help" disabled>Regenerate</button>
+      <button class="ui-button ui-button-danger" id="general-regenerate" type="button" aria-describedby="general-regenerate-help" disabled>Regenerate</button>
       <span id="general-api-status" role="status"></span>
       {{template "general-secret" (dict "ID" "general-token" "What" "the token")}}
     {{template "ui/row-end"}}
@@ -65,7 +65,7 @@
     {{template "ui/switch" (dict "S" .MetricsSwitch "Label" "Prometheus metrics" "Weakens" "on" "Help" "Serves Brine's figures at /metrics, to the metrics key.")}}
     {{if or .MetricsOn .MetricsKey}}
     {{template "ui/row" (dict "For" "general-key" "Group" true "Label" "Metrics key" "Help" "Lets Prometheus read /metrics, and nothing else. It works until you replace or revoke it, or change your sign-in.")}}
-      {{if .MetricsOn}}<button type="button" class="ui-button ui-button-outline" id="general-create-key" disabled>{{if .MetricsKey}}Replace key{{else}}Create key{{end}}</button>{{end}}
+      {{if .MetricsOn}}<button type="button" class="ui-button {{if .MetricsKey}}ui-button-danger{{else}}ui-button-outline{{end}}" id="general-create-key" disabled>{{if .MetricsKey}}Replace key{{else}}Create key{{end}}</button>{{end}}
       <button type="button" class="ui-button ui-button-ghost" id="general-revoke-key" disabled{{if not .MetricsKey}} hidden{{end}}>Revoke key</button>
       <span id="general-key-status" role="status"></span>
       {{template "general-secret" (dict "ID" "general-key" "What" "the key")}}
