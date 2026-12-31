@@ -309,6 +309,9 @@ func fillPlan(out *PlanAnswer, plan *agentapi.DeployPlan) {
 	for _, j := range plan.GetJobs() {
 		out.Changes = append(out.Changes, PlanChange{Kind: "job", Name: j.GetJob(), Verb: j.Verb()})
 	}
+	for _, s := range plan.GetSaveSchedules() {
+		out.Changes = append(out.Changes, PlanChange{Kind: "save schedule", Name: s.GetService(), Verb: s.Verb()})
+	}
 	for _, h := range plan.GetHooks() {
 		out.Hooks = append(out.Hooks, PlanHook{h.GetPhase(), h.GetJob()})
 	}

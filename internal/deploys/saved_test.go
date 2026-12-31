@@ -20,6 +20,10 @@ func TestAPlanThatOnlyChangesAJobIsSomethingToDo(t *testing.T) {
 	if NothingToDo(plan) {
 		t.Fatal("a job is added")
 	}
+	plan.Jobs, plan.SaveSchedules = nil, []*agentapi.PlannedSaveSchedule{{Service: "db", Change: "added"}}
+	if NothingToDo(plan) {
+		t.Fatal("a save schedule is added")
+	}
 }
 
 // A saved change is planned once, and says it is not deployed only when a deploy
@@ -55,7 +59,10 @@ func TestASavedChangeIsPlannedOnce(t *testing.T) {
 	r.host.PlanJobs = []*agentapi.PlannedJob{{Job: "hello", Change: "changed"}}
 	write("// a job's command\n")
 	check("a change of a job alone", 1, true)
-	r.host.PlanJobs = nil
+	r.host.PlanJobs, r.host.PlanSaveSchedules = nil, []*agentapi.PlannedSaveSchedule{{Service: "db", Change: "added"}}
+	write("// when the data is saved\n")
+	check("a change of a save schedule alone", 1, true)
+	r.host.PlanSaveSchedules = nil
 
 	r.host.Verb = "recreate"
 	write("// a new image\n")

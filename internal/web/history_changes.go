@@ -85,6 +85,9 @@ func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) (out, varia
 		for _, j := range plan.GetJobs() {
 			out = append(out, "job "+j.GetJob()+": "+j.GetChange())
 		}
+		for _, s := range plan.GetSaveSchedules() {
+			out = append(out, "save schedule "+s.GetService()+": "+s.GetChange())
+		}
 	}
 	if prev != nil && prev.VariableDigests != nil && rec.VariableDigests != nil {
 		changed := map[string]bool{}

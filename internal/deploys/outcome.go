@@ -42,9 +42,9 @@ func OperationOutcome(out hostdeploy.AutomateResult) (kind string, outcome webho
 }
 
 // NothingToDo reports whether a plan runs no hook, changes nothing, jobs
-// included, and deletes no expired snapshot.
+// and save schedules included, and deletes no expired snapshot.
 func NothingToDo(plan *agentapi.DeployPlan) bool {
-	return len(plan.GetHooks()) == 0 && len(plan.GetJobs()) == 0 && !slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
+	return len(plan.GetHooks()) == 0 && len(plan.GetJobs()) == 0 && len(plan.GetSaveSchedules()) == 0 && !slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
 		return c.GetVerb() != "none" && c.GetVerb() != "keep"
 	}) && !slices.ContainsFunc(plan.GetRemovals(), func(r *agentapi.PlannedRemoval) bool { return len(r.GetSnapshots()) > 0 })
 }
