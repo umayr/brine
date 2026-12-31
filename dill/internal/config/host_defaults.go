@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // MemoryStep is what a memory limit taken from a percentage of the host's
@@ -110,6 +111,7 @@ func ApplyHostDefaults(cfg *DillConfig, d HostDefaults, engine EngineLimits) Giv
 		}
 	}
 
+	var journal []string // who logs to journald, where a default size is on
 	// give sets on svc what it sets none of.
 	give := func(who string, svc *Service) []Given {
 		var got []Given
@@ -129,6 +131,8 @@ func ApplyHostDefaults(cfg *DillConfig, d HostDefaults, engine EngineLimits) Giv
 		}
 		if logging != nil {
 			switch {
+			case svc.Logging == nil && driver == "journald", svc.Logging != nil && svc.Logging.Driver == "journald":
+				journal = append(journal, who)
 			case svc.Logging == nil && logging.RotatesLogs():
 				value := *logging
 				svc.Logging = &value
@@ -171,6 +175,9 @@ func ApplyHostDefaults(cfg *DillConfig, d HostDefaults, engine EngineLimits) Giv
 		if len(got) > 0 {
 			given.Jobs[name] = got
 		}
+	}
+	if len(journal) > 0 {
+		given.Left = append(given.Left, "The default log size does nothing with the journald driver: "+strings.Join(journal, ", ")+".")
 	}
 	return given
 }
