@@ -28,11 +28,9 @@ func TestBrineStartsInOrderAndTakesThePortBeforeTheServer(t *testing.T) {
 
 	root := privateDir(t)
 	dir, binary := filepath.Join(root, "data"), filepath.Join(root, "brine")
+	buildBrine(t, binary)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
-	}
 	out, err := exec.CommandContext(ctx, binary, "--data-dir", dir, "--port", port, "--webhooks-enabled",
 		"--engine-socket", "unix://"+filepath.Join(root, "no-engine.sock")).CombinedOutput()
 	if err == nil {
