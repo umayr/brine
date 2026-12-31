@@ -26,6 +26,8 @@ With [group flags](/access/provider/), the groups give the role at each sign-in.
 3. Press **Add**. Choose all stacks, a group or a stack, then **View** or **Deploy**.
 4. Press **Save**.
 
+![A person with access to two groups and one stack](shot:person)
+
 **View** on all stacks is the role viewer, and **Deploy** on all stacks is deployer. For an owner, press **Make owner** and confirm.
 
 ![Settings, People](shot:people)

@@ -7,7 +7,10 @@ Clone a stack's files, edit them with your own tools and push them back.
 
 ## Turn it on
 
-1. Open **Settings → Git** and turn on **Git access**. It is off at first.
+1. Open **Settings → Git** and turn on **Git access**. It is off at first. Press **Save**.
+
+   ![Settings, Git with Git access on](shot:git-access)
+
 2. Open **Settings → API tokens** and create a token. To push, it needs the role **Owner**.
 
 ## Clone, change and push
