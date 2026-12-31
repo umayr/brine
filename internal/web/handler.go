@@ -149,6 +149,7 @@ type Handler struct {
 	accounts     *accountPages
 	metrics      *metricPages
 	versions     *versionPages
+	clones       *clonePages
 }
 
 // New returns a Handler, or an error that names what d must have and has not.
@@ -179,6 +180,7 @@ func New(d Deps) (*Handler, error) {
 	h.objects, h.files = &objectPages{h, filepath.Join(d.DataDir, "network-range.json")}, &filePages{h, &hostdeploy.FileSettingsStore{Dir: d.DataDir}}
 	h.settings, h.accounts, h.metrics, h.versions = &settingsPages{h}, &accountPages{h}, &metricPages{Handler: h}, &versionPages{h}
 	h.jobs = &jobPages{h}
+	h.clones = newClonePages(h)
 	if h.StackJobs == nil && h.Deploys != nil {
 		h.StackJobs = deployedJobs{h}
 	}

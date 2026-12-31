@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -35,6 +36,8 @@ import (
 //     with a CSRF token on a change, or by API token. The old API token is an
 //     owner's.
 //   - metrics: the owner, and the metrics key.
+//   - git: a token that may be a deployer's, as the password of HTTP Basic, and
+//     nothing else: no session.
 //   - propose: a token that proposes changes, and nobody else, the owner
 //     included. Such a token reaches no other route.
 //
@@ -45,6 +48,9 @@ import (
 // webhook changes), and some fields of a deployer's route are the owner's
 // (roles_acts_test.go).
 var routeClasses = map[string]string{
+	"GET /git/{host}/{name}.git/info/refs":        "git",
+	"POST /git/{host}/{name}.git/git-upload-pack": "git",
+
 	"GET /api/stacks/{host}/{name}/waiting": "viewer",
 	"GET /runs":                             "viewer",
 	"GET /runs/{id}":                        "viewer",
@@ -531,6 +537,7 @@ func newClassFixture(t *testing.T) *classFixture {
 	testutil.OK(t, authn.EnablePeople(dataDir))
 	f := &classFixture{authn: authn, ownerToken: creds.APIToken, password: creds.Password}
 	f.s = newServer(t, Deps{Config: cfg, Auth: authn})
+	testutil.OK(t, f.s.switches.Turn(switches.CloneWithGit, true))
 	f.owner = f.signIn(t, creds.User, creds.Password)
 
 	var result auth.CredentialResult
@@ -590,8 +597,13 @@ func (f *classFixture) as(p principal, csrf bool, method, path string) *http.Req
 	return r
 }
 
+// withToken sends token as the address takes it: Git's take it as a password.
 func withToken(token, method, path string) *http.Request {
 	r := fixtureRequest(method, path, "")
+	if strings.HasPrefix(path, "/git/") {
+		r.SetBasicAuth("git", token)
+		return r
+	}
 	r.Header.Set("Authorization", "Bearer "+token)
 	return r
 }
@@ -613,7 +625,7 @@ func walkRoutes(t *testing.T, s *Server) []string {
 	return routes
 }
 
-var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner, "propose": auth.RoleOwner + 1}
+var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner, "git": auth.RoleDeployer, "propose": auth.RoleOwner + 1}
 
 func TestEveryRouteIsClassified(t *testing.T) {
 	t.Parallel()
@@ -680,20 +692,25 @@ func TestEveryRouteIsClassified(t *testing.T) {
 		}
 
 		// A change needs the session's CSRF token or a key.
-		check("password session", f.as(f.owner, true, method, path), class != "propose")
+		session := class != "git" // no session reaches what only Git asks for
+		check("password session", f.as(f.owner, true, method, path), class != "propose" && session)
 		for _, role := range roles {
 			allowed := role >= need
 			name := role.String()
-			check(name+" session", f.as(sessions[role], true, method, path), allowed)
-			check(name+" session without CSRF", f.as(sessions[role], false, method, path), allowed && !mutatingMethod(method))
+			check(name+" session", f.as(sessions[role], true, method, path), allowed && session)
+			check(name+" session without CSRF", f.as(sessions[role], false, method, path), allowed && session && !mutatingMethod(method))
 			check(name+" token", withToken(tokens[role], method, path), allowed)
 			if !allowed {
 				// And the server answers a refusal, not the page.
 				for who, r := range map[string]*http.Request{"session": f.as(sessions[role], true, method, path), "token": withToken(tokens[role], method, path)} {
 					w := httptest.NewRecorder()
 					f.s.router.ServeHTTP(w, r)
-					if w.Code != http.StatusForbidden {
-						t.Errorf("%s %s %s: %d, want 403", name, who, route, w.Code)
+					want := http.StatusForbidden
+					if who == "session" && class == "git" {
+						want = http.StatusUnauthorized // it is not a login there
+					}
+					if w.Code != want {
+						t.Errorf("%s %s %s: %d, want %d", name, who, route, w.Code, want)
 					}
 				}
 			}

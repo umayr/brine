@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -17,6 +18,7 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 	t.Parallel()
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password"})
 	s := newServer(t, Deps{Auth: a})
+	testutil.OK(t, s.switches.Turn(switches.CloneWithGit, true))
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
@@ -38,6 +40,9 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 		w := httptest.NewRecorder()
 		s.router.ServeHTTP(w, r)
 		wantAnonymous, wantWithoutCSRF := http.StatusUnauthorized, http.StatusForbidden
+		if strings.HasPrefix(route, "/git/") {
+			wantWithoutCSRF = http.StatusUnauthorized // a session is no login there
+		}
 		if w.Code != wantAnonymous {
 			t.Errorf("unauthenticated %s %s: got %d, want %d", method, route, w.Code, wantAnonymous)
 		}

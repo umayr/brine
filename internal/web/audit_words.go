@@ -199,6 +199,7 @@ var auditActions = map[string]string{
 	"stack.change.push":          "Push change of",
 	"stack.create":               "Create",
 	"stack.create.git":           "Create from Git",
+	"stack.clone":                "Clone or fetch",
 	"stack.data.download":        "Download data of",
 	"stack.data.list":            "List data of",
 	"stack.data.view":            "View data of",

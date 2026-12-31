@@ -62,6 +62,9 @@ webhooks: Boolean?
 /// Let the owner open a shell in the containers on Brine's own host, as `--console` does.
 console: Boolean?
 
+/// Settings, Git: clone a stack's files and versions with Git, to read only. Needs sign-in.
+cloneWithGit: Boolean?
+
 /// Settings, Alerts: what Needs attention warns of. All are on by default.
 warnings: Warnings
 

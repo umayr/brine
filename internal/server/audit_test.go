@@ -41,8 +41,9 @@ func TestEveryMutatingRouteIsAudited(t *testing.T) {
 	err := chi.Walk(s.mux, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		switch method {
 		case http.MethodGet:
-			if !strings.HasPrefix(route, "/api/agent/") {
-				return nil // what agents read is recorded too
+			// What agents read is recorded too, and what Git does.
+			if !strings.HasPrefix(route, "/api/agent/") && !strings.HasPrefix(route, "/git/") {
+				return nil
 			}
 		case http.MethodHead, http.MethodOptions, http.MethodConnect, http.MethodTrace:
 			return nil

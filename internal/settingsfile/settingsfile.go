@@ -68,6 +68,7 @@ type File struct {
 	Metrics        *bool                  `json:"metrics"`
 	Webhooks       *bool                  `json:"webhooks"`
 	Console        *bool                  `json:"console"`
+	CloneWithGit   *bool                  `json:"cloneWithGit"`
 	Warnings       Warnings               `json:"warnings"`
 	SignIn         SignIn                 `json:"signIn"`
 

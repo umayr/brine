@@ -37,6 +37,7 @@ func newLimitedRig(t *testing.T) *limitedRig {
 		routes.MethodFunc(method, pattern, func(http.ResponseWriter, *http.Request) {})
 	}
 	rig.a.SetRoutes(routes)
+	rig.a.SetGit(func() bool { return true })
 	if err := rig.a.EnableLimitedTokens(rig.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +86,9 @@ func (rig *limitedRig) try(token, route, stack string) int {
 	r := httptest.NewRequest(method, strings.NewReplacer("{host}", "local", "{name}", stack, "{id}", "abc", "{filename}", "compose.pkl").Replace(pattern), nil)
 	r.Header.Set("Accept", "application/json")
 	r.Header.Set("Authorization", "Bearer "+token)
+	if strings.HasPrefix(pattern, "/git/") {
+		r.SetBasicAuth("git", token)
+	}
 	return rig.serve(r, nil)
 }
 
