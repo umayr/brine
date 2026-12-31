@@ -9,6 +9,8 @@ Call Brine from a script. All routes are under `/api`.
 curl -H "Authorization: Bearer $BRINE_API_TOKEN" https://brine.example.com/api/stacks
 ```
 
+In a terminal, [`brinectl`](/automation/command-line/) does the common calls for you.
+
 On the server itself, use `http://localhost:8080`. From elsewhere, use [HTTPS](/access/security/#open-brine-to-your-network).
 
 Send the owner's API token or a [personal token](/access/tokens/). A browser session works too, with its CSRF token for changes. `/api/health` needs nothing.
@@ -56,6 +58,8 @@ A file or stack `PUT` takes `If-Match` with the old content's SHA-256. It answer
 
 `apply` answers `409` if the plan was replaced or sent, or files or variables changed.
 
+`POST …/diff` says what a deploy of files that are not saved would change. Send all of them as `{"files":{"compose.pkl":"<base64>"}}`. It saves nothing and needs an owner's token. The answer has `differs_from_saved`, `files`, `changes` and `unknown`.
+
 `GET …/requests` lists the last 20.
 
 ## Actions
@@ -79,7 +83,7 @@ The answer ends `[brine:done]`, `[brine:error]` or `[brine:unknown]`. Check for 
 |---|---|
 | Any call | Another is open on the stack |
 | A call that deploys or removes | The stack needs a second person's approval |
-| All calls, until a person applies the stack in the page | An agent wrote its files, its repository address changed or its files were restored |
+| All calls, until a person applies the stack in the page | An agent's draft or a proposal was accepted, its repository address changed or its files were restored |
 
 If a refusal lists existing volumes, send `take_over_volumes` with exactly those names.
 
