@@ -51,7 +51,11 @@ for (const theme of ['dark', 'light']) {
       const name = form.getByLabel('Job');
       await expect(name).toBeFocused();
       await expect(name.locator('option')).toHaveText(['migrate', 'seed']);
+      // The job the host asked for is the one chosen.
+      await expect(name).toHaveValue('seed');
       await fits();
+      await page.screenshot({ path: testInfo.outputPath(`job-required-${theme}-${label}.png`) });
+      await name.selectOption('migrate');
       const plan = form.getByRole('button', { name: 'Plan job' });
       const result = page.locator('#plan-result');
 

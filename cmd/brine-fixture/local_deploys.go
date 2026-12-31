@@ -119,8 +119,8 @@ func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentap
 	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest", Runs: a.held.planned(req.GetStack())}
 	// A restart of this one waits for a job that has not run.
 	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_RESTART && req.GetStack() == "homepage" {
-		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: string(host.ReasonJobRequired),
-			Detail: "manual job \"migrate\" has no successful run of its current revision: run `dill job migrate` first"}}}, nil
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: string(host.ReasonJobRequired), Job: "seed",
+			Detail: "manual job \"seed\" has no successful run of its current revision: run `dill job seed` first"}}}, nil
 	}
 	if action := req.GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Images = &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}

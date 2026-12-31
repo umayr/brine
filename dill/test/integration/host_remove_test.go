@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -737,7 +738,8 @@ func TestHostApplyJob(t *testing.T) {
 	}
 	// A manual job it runs after has to have succeeded first, as for dill job.
 	second := f.jobRequest("second")
-	if _, err := f.h.Plan(f.ctx, second); reasonOf(t, err) != host.ReasonJobRequired {
+	_, err := f.h.Plan(f.ctx, second)
+	if required, _ := errors.AsType[*host.Error](err); reasonOf(t, err) != host.ReasonJobRequired || required.Job != "first" {
 		t.Fatal("manual prerequisite:", err)
 	}
 	first := f.jobRequest("first")

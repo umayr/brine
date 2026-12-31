@@ -6829,7 +6829,9 @@ type Refusal struct {
 	// move_id is the move behind "stack_moving".
 	MoveId string `protobuf:"bytes,8,opt,name=move_id,json=moveId,proto3" json:"move_id,omitempty"`
 	// held is host.Error.Held.
-	Held          []*HeldContainer `protobuf:"bytes,9,rep,name=held,proto3" json:"held,omitempty"`
+	Held []*HeldContainer `protobuf:"bytes,9,rep,name=held,proto3" json:"held,omitempty"`
+	// job is the manual job behind "job_required".
+	Job           string `protobuf:"bytes,10,opt,name=job,proto3" json:"job,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6925,6 +6927,13 @@ func (x *Refusal) GetHeld() []*HeldContainer {
 		return x.Held
 	}
 	return nil
+}
+
+func (x *Refusal) GetJob() string {
+	if x != nil {
+		return x.Job
+	}
+	return ""
 }
 
 // HeldContainer is host.Held: a container Dill did not make that holds a
@@ -9278,7 +9287,9 @@ type DeployResult struct {
 	Detail string       `protobuf:"bytes,11,opt,name=detail,proto3" json:"detail,omitempty"`
 	// steps are what the request did, in the order it ended, and then what it is
 	// doing: the present step is the last one.
-	Steps         []*DeployStep `protobuf:"bytes,12,rep,name=steps,proto3" json:"steps,omitempty"`
+	Steps []*DeployStep `protobuf:"bytes,12,rep,name=steps,proto3" json:"steps,omitempty"`
+	// job is the manual job behind a declined "job_required", kept like detail.
+	Job           string `protobuf:"bytes,13,opt,name=job,proto3" json:"job,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9395,6 +9406,13 @@ func (x *DeployResult) GetSteps() []*DeployStep {
 		return x.Steps
 	}
 	return nil
+}
+
+func (x *DeployResult) GetJob() string {
+	if x != nil {
+		return x.Job
+	}
+	return ""
 }
 
 // DeployStep is host.Step.
@@ -15981,7 +15999,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"PlanImages\x122\n" +
 	"\x05items\x18\x01 \x03(\v2\x1c.brine.agent.v1.PlannedImageR\x05items\"F\n" +
 	"\vPlanRequest\x127\n" +
-	"\arequest\x18\x01 \x01(\v2\x1d.brine.agent.v1.DeployRequestR\arequest\"\x9d\x03\n" +
+	"\arequest\x18\x01 \x01(\v2\x1d.brine.agent.v1.DeployRequestR\arequest\"\xaf\x03\n" +
 	"\aRefusal\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x16\n" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\x12.\n" +
@@ -15991,7 +16009,9 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x06checks\x18\x06 \x03(\v2\x19.brine.agent.v1.PlanCheckR\x06checks\x12>\n" +
 	"\fdata_unknown\x18\a \x03(\v2\x1b.brine.agent.v1.UnknownDataR\vdataUnknown\x12\x17\n" +
 	"\amove_id\x18\b \x01(\tR\x06moveId\x121\n" +
-	"\x04held\x18\t \x03(\v2\x1d.brine.agent.v1.HeldContainerR\x04held\"\xc5\x01\n" +
+	"\x04held\x18\t \x03(\v2\x1d.brine.agent.v1.HeldContainerR\x04held\x12\x10\n" +
+	"\x03job\x18\n" +
+	" \x01(\tR\x03job\"\xc5\x01\n" +
 	"\rHeldContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -16171,7 +16191,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\bresource\x18\x05 \x01(\v2\x1e.brine.agent.v1.DeployResourceR\bresource\x12\x12\n" +
 	"\x04verb\x18\x06 \x01(\tR\x04verb\x12\x16\n" +
 	"\x06reason\x18\a \x01(\tR\x06reason\x12\x16\n" +
-	"\x06detail\x18\b \x01(\tR\x06detail\"\xa1\x03\n" +
+	"\x06detail\x18\b \x01(\tR\x06detail\"\xb3\x03\n" +
 	"\fDeployResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x14\n" +
@@ -16186,7 +16206,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x06checks\x18\n" +
 	" \x03(\v2\x19.brine.agent.v1.PlanCheckR\x06checks\x12\x16\n" +
 	"\x06detail\x18\v \x01(\tR\x06detail\x120\n" +
-	"\x05steps\x18\f \x03(\v2\x1a.brine.agent.v1.DeployStepR\x05steps\"\x98\x02\n" +
+	"\x05steps\x18\f \x03(\v2\x1a.brine.agent.v1.DeployStepR\x05steps\x12\x10\n" +
+	"\x03job\x18\r \x01(\tR\x03job\"\x98\x02\n" +
 	"\n" +
 	"DeployStep\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12:\n" +

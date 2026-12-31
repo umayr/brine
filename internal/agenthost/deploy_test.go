@@ -424,6 +424,17 @@ func TestRefusalsAreValuesAndOtherFailuresAreErrors(t *testing.T) {
 			t.Fatalf("%s: %v %v", reason, planned, err)
 		}
 	}
+	// The job a refusal asks for is its own field, on a plan and on a declined
+	// request.
+	fake.planErr = &host.Error{Reason: host.ReasonJobRequired, Job: "seed"}
+	planned, err = c.Plan(t.Context(), request())
+	if err != nil || planned.GetRefusal().GetJob() != "seed" {
+		t.Fatalf("job: %v %v", planned, err)
+	}
+	ended, err := applyEnd(t.Context(), host.Result{RequestID: requestID, Outcome: host.OutcomeDeclined, Reason: host.ReasonJobRequired}, fake.planErr)
+	if err != nil || ended.GetResult().GetJob() != "seed" {
+		t.Fatalf("declined: %v %v", ended, err)
+	}
 	// Something that is not Dill's answer is a failed call, never an answer.
 	fake.planErr = errors.New("disk on fire")
 	_, err = c.Plan(t.Context(), request())

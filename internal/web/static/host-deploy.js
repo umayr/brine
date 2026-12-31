@@ -383,10 +383,16 @@ const hostWaits = (() => {
     jobForm.hidden = !jobForm.hidden;
     button.setAttribute('aria-expanded', String(!jobForm.hidden));
     if (jobForm.hidden) return;
+    jobForm.dataset.job = button.dataset.job || '';
     jobForm.scrollIntoView({ block: 'nearest' });
     window.htmx.trigger(jobChoice, 'brine:jobs');
   });
-  jobChoice?.addEventListener('htmx:afterSwap', () => jobForm.elements.job?.focus());
+  // The job the refusal asked for is the one chosen, where the list has it.
+  jobChoice?.addEventListener('htmx:afterSwap', () => {
+    const select = jobForm.elements.job;
+    if ([...select?.options || []].some(option => option.value === jobForm.dataset.job)) select.value = jobForm.dataset.job;
+    select?.focus();
+  });
   // A list that could not be read at all says so, and offers nothing to run.
   for (const failed of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
     jobChoice?.addEventListener(failed, () => {

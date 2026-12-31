@@ -261,7 +261,7 @@ func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) er
 		return err
 	}
 	if !exists {
-		return &manualJobError{fmt.Sprintf("manual job %q: image %s is not present, so its current revision cannot be checked: run `dill job %s` first", n, j.Image, n)}
+		return &ManualJobError{n, fmt.Sprintf("manual job %q: image %s is not present, so its current revision cannot be checked: run `dill job %s` first", n, j.Image, n)}
 	}
 	revision, err := r.revision(ctx, j)
 	if err != nil {
@@ -278,17 +278,26 @@ func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) er
 	if last.outcome == jobCreated || last.outcome == jobUnknown {
 		hint += " --retry"
 	}
-	return &manualJobError{fmt.Sprintf("manual job %q has no successful run of its current revision (last: %s, container %s): run `%s` first", n, last.outcome, jobContainerName(r.stack, n), hint)}
+	return &ManualJobError{n, fmt.Sprintf("manual job %q has no successful run of its current revision (last: %s, container %s): run `%s` first", n, last.outcome, jobContainerName(r.stack, n), hint)}
 }
 
 // ErrManualJobRequired is matched by the error of a deployment refused because
 // a manual job it needs has not succeeded.
 var ErrManualJobRequired = errors.New("manual job has not succeeded")
 
-type manualJobError struct{ text string }
+// ManualJobError is that error, and names the job.
+type ManualJobError struct{ Job, text string }
 
-func (e *manualJobError) Error() string        { return e.text }
-func (e *manualJobError) Is(target error) bool { return target == ErrManualJobRequired }
+func (e *ManualJobError) Error() string        { return e.text }
+func (e *ManualJobError) Is(target error) bool { return target == ErrManualJobRequired }
+
+// ManualJob is the manual job err is over, or "".
+func ManualJob(err error) string {
+	if required, ok := errors.AsType[*ManualJobError](err); ok {
+		return required.Job
+	}
+	return ""
+}
 
 func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	last, err := r.read(ctx, n, j, "")
