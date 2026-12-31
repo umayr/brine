@@ -588,8 +588,28 @@ func TestAVolumeThatCannotBeReadStopsNothing(t *testing.T) {
 		if e.waited < 2 {
 			t.Fatal("slow volumes waited for:", e.waited)
 		}
-		if writers, err := takeover.Writers(context.Background(), e, scope); err != nil || len(writers) != 2 {
-			t.Fatal(writers, err)
+		writers, err := takeover.Writers(context.Background(), e, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The two that write the volume by its name are known to. That the volume
+		// is unread is said too: its folder is not known.
+		var named, unread, beside int
+		for _, w := range writers {
+			switch {
+			case w.Unread == "":
+				named++
+			case w.Name == "" && w.Unread == "shop_data" && w.Volume == "shop_data":
+				unread++
+			case w.Name != "" && w.For == "web" && w.Folder != "":
+				beside++ // it may be a folder that web binds
+			default:
+				t.Errorf("%+v", w)
+			}
+		}
+		// Each volume is said once beside a service, whoever else writes it.
+		if named != 2 || unread != 1 || beside != 21 {
+			t.Fatal(named, unread, beside)
 		}
 		if took := time.Since(start); took > time.Minute {
 			t.Fatal("reading took", took)
@@ -612,5 +632,30 @@ func TestASharedSystemFileIsInItsPlace(t *testing.T) {
 	found := find(t, &engine{containers: []orchestrator.HostContainer{c}}, func(s *takeover.Scope) { s.Config = cfg })
 	if len(found) != 1 || found[0].Refused != "" {
 		t.Fatalf("%+v", found)
+	}
+}
+
+// A volume that cannot be read may be a folder of the host: whether it is one a
+// service writes is said to be unknown, not that nothing else writes it, nor
+// that the data is elsewhere.
+func TestAnUnreadVolumeIsSaidToBeUnknown(t *testing.T) {
+	t.Parallel()
+	other := run("example.test/other", at("volume", "films", "/media"))
+	scope := takeover.Scope{Stack: "shop", Config: media()}
+	writers, err := takeover.Writers(t.Context(), &failingVolumes{engine: &engine{containers: []orchestrator.HostContainer{other}}}, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(writers, func(w takeover.Writer) bool {
+		return w.Name == "other" && w.Unread == "films" && w.For == "web" && strings.HasPrefix(w.Folder, "/srv/")
+	}) {
+		t.Errorf("a container with an unread volume: %+v", writers)
+	}
+	// Held by the name of the service's container, it cannot be told whether
+	// its data would come along.
+	other.Name = scope.Config.Services["web"].EffectiveContainerName("shop", "web")
+	found, err := takeover.Find(t.Context(), &failingVolumes{engine: &engine{containers: []orchestrator.HostContainer{other}}}, scope)
+	if err != nil || len(found) != 1 || !strings.Contains(found[0].Refused, "volume films cannot be read") {
+		t.Errorf("%+v %v", found, err)
 	}
 }
