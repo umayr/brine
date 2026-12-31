@@ -66,8 +66,8 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 	}
 }
 
+// It reads the log, which is the whole program's, so nothing may run beside it.
 func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
-	t.Parallel()
 	for name, execute := range map[string]func(Trigger, IncomingRequest) TriggerResult{
 		"panic": func(Trigger, IncomingRequest) TriggerResult { panic("planted value") },
 		"invalid": func(Trigger, IncomingRequest) TriggerResult {
