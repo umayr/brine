@@ -437,3 +437,40 @@ func TestAHeldPersonIsNotToldAHostsWords(t *testing.T) {
 		t.Error("the host's plan was changed")
 	}
 }
+
+var pageAddress = regexp.MustCompile(`\s(href|hx-get|hx-post|action)="(/[^"#]*)`)
+
+// No page of a held person links or sends to an address that would refuse them.
+func TestAHeldPersonIsOfferedNothingClosed(t *testing.T) {
+	f := newHeldFixture(t)
+	there := f.pairHosts(t)
+	p := f.held(t, "dora", stackLine(f.mine, auth.LevelDeploy), stackLine(there, auth.LevelDeploy))
+	pages := []string{"/", "/web/dashboard", "/stacks", "/web/stacks", "/attention", "/settings", "/settings/live-updates", "/settings/logs", "/settings/tokens"}
+	for _, ref := range []string{"local/" + heldMine, there.Host + "/mineremote"} {
+		page := "/stacks/" + ref
+		at := strings.TrimPrefix(page, "/stacks/")
+		pages = append(pages, page)
+		for _, part := range []string{"containers", "backups", "host/history", "host/snapshots", "job-tab", "usage", "used-by"} {
+			pages = append(pages, "/web/stacks/"+at+"/"+part)
+		}
+	}
+	for _, path := range pages {
+		w := f.get(path, &p)
+		if w.Code >= 400 {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+		for _, found := range pageAddress.FindAllStringSubmatch(w.Body.String(), -1) {
+			address := strings.ReplaceAll(found[2], "&amp;", "&")
+			if strings.HasPrefix(address, "/static/") || strings.HasPrefix(address, "//") {
+				continue
+			}
+			method := http.MethodGet
+			if found[1] == "hx-post" || found[1] == "action" {
+				method = http.MethodPost
+			}
+			if !f.admits(f.as(p, true, method, address)) {
+				t.Errorf("%s offers %s %s, which is closed", path, method, address)
+			}
+		}
+	}
+}

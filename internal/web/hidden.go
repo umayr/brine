@@ -49,7 +49,8 @@ func (i attentionItem) own() bool { return i.about.Stack == "" && i.about.Host =
 func (h *Handler) mayHide(r *http.Request, i attentionItem) bool {
 	role := mayOf(r)
 	switch {
-	case h.Hidden == nil || !auth.CookieAuthenticated(r) || i.code == findings.HiddenUnreadable || h.Hidden.Unreadable():
+	// The route that hides is closed to a held person.
+	case h.Hidden == nil || !auth.CookieAuthenticated(r) || auth.Held(r.Context()) || i.code == findings.HiddenUnreadable || h.Hidden.Unreadable():
 		return false
 	case i.own():
 		return role.CanOwn()
