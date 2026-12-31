@@ -213,7 +213,9 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 		EngineAlignment: h.engineAlignmentFor(stack, fileContents),
 	}
 	if role.CanOwn() {
-		detail.Variables = h.secrets.stackVariables(r.Context(), id, variableError)
+		if variableError != "" {
+			detail.Variables = h.secrets.stackVariables(r.Context(), id, variableError)
+		}
 		detail.ManagedSecrets = true
 		detail.NewerRecipe = h.newerRecipe(r, stack)
 	}
