@@ -27,6 +27,7 @@ func TestJobScheduleOfTheBackupsTab(t *testing.T) {
 	if got := of(); got != (jobSchedule{}) {
 		t.Fatalf("none saved: %+v", got)
 	}
+	oldSchedule(t, r, svc, "backup")
 	form := url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"Europe/London"}, "max_age_hours": {"36"}}
 	if w := r.post("/web/stacks/local/web/backups", form); w.Code != 200 {
 		t.Fatalf("save: %d %s", w.Code, w.Body)

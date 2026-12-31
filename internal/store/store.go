@@ -67,6 +67,9 @@ type Stack struct {
 	// stacks and off for those made before it existed. A person's review and the
 	// API's up make their own choice.
 	AutoRollback bool `json:"auto_rollback,omitempty"`
+	// BackupJob is the job the owner chose as the stack's backup, "" for none.
+	// The choice is kept while the last deploy has no such job or schedule.
+	BackupJob string `json:"backup_job,omitempty"`
 	// Approval is the stack's Needs a second person setting, nil when it was
 	// never set.
 	Approval *Approval `json:"approval,omitempty"`

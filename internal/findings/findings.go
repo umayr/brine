@@ -365,8 +365,9 @@ type judging struct {
 	// ours is every stack of Brine's, on any host; nil when they could not be
 	// read, and then no container is said to be another's.
 	ours map[string]bool
-	// runs are JobRuns by the stack's "host/name".
-	runs map[string]deploys.StackRuns
+	// runs are JobRuns by the stack's "host/name", and backupJobs its backup job.
+	runs       map[string]deploys.StackRuns
+	backupJobs map[string]string
 }
 
 // at is the "host/name" of a stack of host, "" or "local" for this machine.
@@ -410,11 +411,16 @@ func Judge(f Facts, now time.Time) Result {
 		}
 	}
 
-	j.runs = map[string]deploys.StackRuns{}
+	j.runs, j.backupJobs = map[string]deploys.StackRuns{}, map[string]string{}
 	for _, s := range j.Stacks {
 		if runs, ok := j.JobRuns[s.ID]; ok {
 			j.runs[j.at(s.Host, s.Name)] = runs
 		}
+		j.backupJobs[j.at(s.Host, s.Name)] = s.BackupJob
+	}
+	j.StackBackups = slices.Clone(j.StackBackups)
+	for i, b := range j.StackBackups {
+		j.StackBackups[i].JobSucceeded = j.jobSucceeded(b.Stack)
 	}
 
 	var out []Finding

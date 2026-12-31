@@ -47,6 +47,26 @@ type StackRuns struct {
 	// is not paused, as the host last listed it, or whether one has cannot be
 	// told.
 	SavesScheduled bool
+	// JobScheduled is the same of the stack's backup job, store.Stack.BackupJob:
+	// the last deploy gave it a schedule that is not paused, or whether it did
+	// cannot be told.
+	JobScheduled bool
+}
+
+// SeenJob is the job of that name as its host last listed it, or nil. No host is
+// asked.
+func (s *Service) SeenJob(stack *store.Stack, name string) *host.JobStatus {
+	s.seen.mu.Lock()
+	defer s.seen.mu.Unlock()
+	e := s.seen.stacks[stack.ID]
+	if e == nil || e.host != cmp.Or(stack.Host, hostdeploy.LocalHost) || !e.born.Equal(stack.CreatedAt) {
+		return nil
+	}
+	if job := (StackRuns{Jobs: e.jobs}).Job(name); job != nil {
+		out := *job
+		return &out
+	}
+	return nil
 }
 
 // Job is the job of that name, or nil.
@@ -104,11 +124,12 @@ func (s *Service) JobRunsSeen(stacks []*store.Stack, containers map[string][]eng
 			return job != nil && job.Succeeded.After(o.At)
 		})
 		runs.Unsaved, runs.SavesScheduled = s.overdueSaves(stack), s.savesBySchedule(stack)
+		runs.JobScheduled = s.backupJobScheduled(stack)
 		// A stack without jobs that is here for its saves has no runs to be read.
 		if !ok && len(runs.Overdue) == 0 {
 			runs.Answered, runs.Current = true, true
 		}
-		if ok || len(runs.Overdue)+len(runs.Unsaved) > 0 || runs.SavesScheduled {
+		if ok || len(runs.Overdue)+len(runs.Unsaved) > 0 || runs.SavesScheduled || runs.JobScheduled {
 			runs.NotStarted = s.NotStartedAgain(stack.ID)
 			out[stack.ID] = runs
 		}

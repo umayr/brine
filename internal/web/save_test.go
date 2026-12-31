@@ -220,6 +220,8 @@ func TestSaveSchedule(t *testing.T) {
 		t.Fatal("a refused request saved", rows, err)
 	}
 
+	// Only a schedule that is there can be changed.
+	oldSchedule(t, r, svc, "")
 	if w := r.post(tab, form("data", "", "sun")); w.Code != 200 || !strings.Contains(w.Body.String(), "Schedule saved") {
 		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
@@ -521,6 +523,18 @@ func scheduling(t *testing.T, r *deployRig) *webhooks.Service {
 	return svc
 }
 
+// oldSchedule saves a backup schedule of the stack "web" as an earlier release's
+// tab did, of its data where job is "".
+func oldSchedule(t *testing.T, r *deployRig, svc *webhooks.Service, job string) {
+	t.Helper()
+	stack, err := r.handler.Stacks.Get("web")
+	testutil.OK(t, err)
+	_, _, err = svc.SaveTrigger(context.Background(), webhooks.Trigger{Name: "Backup of web", StackID: webhooks.StackID("web", stack.CreatedAt),
+		TargetID: "local_fixture", Action: webhooks.ActionBackup, Enabled: true, Job: job, MaxAgeHours: 36,
+		Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}})
+	testutil.OK(t, err)
+}
+
 const (
 	backupsTab  = "/web/stacks/local/web/backups"
 	chooseData  = `id="backup-of-data"`
@@ -538,11 +552,15 @@ func (r *deployRig) backups() string {
 func TestStackDataNotDeployed(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
-	scheduling(t, r)
+	svc := scheduling(t, r)
 	recipe := backupRecipe(t, r)
 	const first = "Stack data: deploy the stack first."
 
 	recipe.Snapshot(t, false)
+	hasAll(t, "no schedule", r.backups(), "data-backup-nothing", "/backups/daily/#write-the-job", "/backups/data/#add-it-to-a-service")
+	lacks(t, r.backups(), first, "Save schedule", "data-backup-form")
+
+	oldSchedule(t, r, svc, "backup")
 	page := r.backups()
 	hasAll(t, "blocks only in the file", page, first)
 	lacks(t, page, chooseData, "data-backup-nothing", "Save schedule")
@@ -554,7 +572,7 @@ func TestStackDataNotDeployed(t *testing.T) {
 
 	recipe.Jobs(t)
 	page = r.backups()
-	hasAll(t, "neither", page, "data-backup-nothing", "/backups/daily/#write-the-job", "/backups/data/#add-it-to-a-service")
+	hasAll(t, "neither", page, "data-backup-moved", "backups/remove")
 	lacks(t, page, "Stack data:", "Save schedule")
 }
 
@@ -565,6 +583,7 @@ func TestStackDataChoice(t *testing.T) {
 	r, _ := saveRig(t)
 	svc := scheduling(t, r)
 	recipe := backupRecipe(t, r)
+	oldSchedule(t, r, svc, "")
 
 	recipe.Snapshot(t, false)
 	page := r.backups()
@@ -605,9 +624,10 @@ func TestStackDataChoice(t *testing.T) {
 	const failed = "Stack data: not known, the last deploy did not succeed."
 	hasAll(t, "failed, data scheduled", r.backups(), failed, dataChosen)
 	r.post(backupsTab+"/remove", nil)
-	page = r.backups()
-	hasAll(t, "failed, nothing scheduled", page, failed, jobChosen)
-	lacks(t, page, chooseData)
+	lacks(t, r.backups(), failed, "data-backup-form", "Save schedule")
+	oldSchedule(t, r, svc, "backup")
+	hasAll(t, "failed, a job scheduled", r.backups(), failed, jobChosen)
+	lacks(t, r.backups(), chooseData)
 	recipe.Jobs(t)
 	page = r.backups()
 	hasAll(t, "failed, nothing to choose", page, failed)
@@ -616,13 +636,14 @@ func TestStackDataChoice(t *testing.T) {
 	// Nor where the deploy's record cannot say.
 	recipe.Snapshot(t, false)
 	deployed := r.apply(t, r.plan(nil))
+	r.post(backupsTab+"/remove", nil)
+	oldSchedule(t, r, svc, "")
 	hasAll(t, "deployed again", r.backups(), dataChosen)
+	r.post(backupsTab+"/remove", nil)
+	oldSchedule(t, r, svc, "backup")
 	deployed.Plan = []byte("{}")
 	testutil.OK(t, r.svc.Store.Save(deployed))
 	page = r.backups()
 	hasAll(t, "unreadable", page, "Stack data: not known, the deploy records cannot be read.")
 	lacks(t, page, chooseData, "data-backup-nothing")
-	if rows, err := svc.Triggers(context.Background()); err != nil || len(rows) != 0 {
-		t.Fatal(rows, err)
-	}
 }

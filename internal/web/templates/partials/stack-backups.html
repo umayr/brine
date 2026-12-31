@@ -1,20 +1,19 @@
 {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
 {{with .Notice}}{{template "ui/okline" .}}{{end}}
-{{if .Off}}{{if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Backups not readable" "Why" .Off "Role" "status" "Attr" (attr "data-backup-off" ""))}}{{else}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Scheduled backups are off" "Why" .Off "Role" "status" "Attr" (attr "data-backup-off" ""))}}{{end}}
-{{else}}
+{{if .Off}}{{if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Backups not readable" "Why" .Off "Role" "status" "Attr" (attr "data-backup-off" ""))}}{{else if not (or .Lines .Jobs)}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Scheduled backups are off" "Why" .Off "Role" "status" "Attr" (attr "data-backup-off" ""))}}{{end}}{{end}}
 <section class="stack-part" aria-labelledby="backup-last-title">
   <div class="stack-section-head">
     <h2 id="backup-last-title" class="ui-section-title">Last backup</h2>
     <div class="ui-actions">
       <button type="button" class="ui-live" hx-get="/web/stacks/{{.Ref}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Refresh</span></button>
-      {{if and .Schedule .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now{{if .Gone}} disabled{{end}} hx-post="/web/stacks/{{.Ref}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Backup</button>{{end}}
+      {{if and .CanRun (or .Schedule .Lines)}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now{{if .Gone}} disabled{{end}} hx-post="/web/stacks/{{.Ref}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Backup</button>{{end}}
     </div>
   </div>
   {{if .Schedule}}
   {{with .Gone}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "status" "Attr" (attr "data-backup-job-gone" ""))}}{{end}}
   {{if .ConcernKind}}{{template "ui/alert-open" (dict "Level" (noticeLevel .ConcernTone .ConcernKind) "Role" "status" "Attr" (attr "data-backup-attention" ""))}}{{template "ui/opens" (dict "ID" "backup-why" "Text" .ConcernKind)}}{{template "ui/alert-more" "backup-why"}}<p>{{.ConcernReason}}{{if and .Last (eq .Last.Reason "job_running")}} <a data-jobs-link href="/stacks/{{.Ref}}?tab=jobs">Jobs</a>{{end}}</p>
     {{if and .BlockedByUnsure .CanOwn}}<p>An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}{{template "ui/alert-end"}}
-  {{else if and (eq .Tone "ok") (not .Gone)}}{{if .OfData}}{{template "ui/alert-open" (dict "Level" "waiting" "Attr" (attr "data-backup-unproven" ""))}}{{template "ui/opens" (dict "ID" "backup-unproven" "Text" "Not proven")}}{{template "ui/alert-more" "backup-unproven"}}<p>No restore has been tested. Restore from <a href="/stacks/{{.Ref}}?tab=history">History</a>.</p>{{template "ui/alert-end"}}{{else}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Not proven" "Why" "No restore has been tested." "Attr" (attr "data-backup-unproven" ""))}}{{end}}{{end}}
+  {{else if and (eq .Tone "ok") (not .Gone)}}{{if .Schedule.SavesData}}{{template "ui/alert-open" (dict "Level" "waiting" "Attr" (attr "data-backup-unproven" ""))}}{{template "ui/opens" (dict "ID" "backup-unproven" "Text" "Not proven")}}{{template "ui/alert-more" "backup-unproven"}}<p>No restore has been tested. Restore from <a href="/stacks/{{.Ref}}?tab=history">History</a>.</p>{{template "ui/alert-end"}}{{else}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Not proven" "Why" "No restore has been tested." "Attr" (attr "data-backup-unproven" ""))}}{{end}}{{end}}
   <dl class="ui-rows" data-backup-last>
     {{with .Last}}
     <div><dt>Result</dt><dd>{{template "ui/state" (dict "Tone" $.Tone "Label" $.Label)}} {{template "ui/time" (stamp .CreatedAt)}}{{with $.Why}} <span class="ui-cell-sub stack-break" data-backup-reason>{{.}}</span>{{end}}{{if and (eq .Reason "job_running") (not $.ConcernKind)}} <a data-jobs-link href="/stacks/{{$.Ref}}?tab=jobs">Jobs</a>{{end}}</dd></div>
@@ -22,13 +21,40 @@
     {{else}}<div><dt>Result</dt><dd>No run yet</dd></div>{{end}}
     {{with .Schedule}}<div data-backup-schedule><dt>Schedule</dt><dd>{{if .SavesData}}Stack data{{else}}<span class="stack-mono stack-break">{{.Job}}</span>{{end}} {{$.When}} at {{.Schedule.At}} ({{.Schedule.Zone}})</dd></div>{{end}}
   </dl>
-  {{else}}<p class="ui-none" data-backup-schedule>No backup{{if .Hidden}}, hidden {{if ne .Hidden.Until "hidden"}}{{.Hidden.Until}}{{end}}{{end}}</p>
+  {{end}}
+  {{if .Single}}{{with index .Lines 0}}
+  <dl class="ui-rows" data-backup-lines>
+    <div data-backup-line="{{.Name}}"><dt>Result</dt><dd>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</dd></div>
+    {{if .At.ISO}}<div><dt>When</dt><dd>{{template "ui/time" .At}}</dd></div>{{end}}
+    <div><dt>Next</dt><dd>{{if .NextExact}}<span data-tooltip="{{.NextExact}}" tabindex="0">{{.Next}}</span>{{else}}{{.Next}}{{end}}{{if .Paused}} <a class="ui-button ui-button-outline ui-button-sm" data-jobs-link href="/stacks/{{$.Ref}}?tab=jobs">Jobs</a>{{end}}</dd></div>
+  </dl>{{end}}
+  {{else if .Lines}}
+  <dl class="ui-rows" data-backup-lines>
+    {{range .Lines}}<div data-backup-line="{{.Name}}"><dt class="stack-mono stack-break">{{.Name}}</dt><dd>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}{{if .At.ISO}} {{template "ui/time" .At}}{{end}} <span class="ui-cell-sub">{{if .Paused}}Paused <a class="ui-button ui-button-outline ui-button-sm" data-jobs-link href="/stacks/{{$.Ref}}?tab=jobs">Jobs</a>{{else}}Next {{if .NextExact}}<span data-tooltip="{{.NextExact}}" tabindex="0">{{.Next}}</span>{{else}}{{.Next}}{{end}}{{end}}</span></dd></div>
+    {{end}}
+  </dl>
+  {{end}}
+  {{if .SchedulesUnread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Schedules not readable" "Role" "status" "Attr" (attr "data-backup-unread" ""))}}
+  {{else if not (or .Schedule .Off .BackedUp)}}<p class="ui-none" data-backup-schedule>No backup{{if .Hidden}}, hidden {{if ne .Hidden.Until "hidden"}}{{.Hidden.Until}}{{end}}{{end}}</p>
   {{with .Hidden}}{{if .CanShow}}<div class="stack-buttons"><button type="button" class="ui-button ui-button-outline ui-button-sm" id="show-backup" data-show="{{.IDs}}">Show</button></div>{{end}}{{end}}
   {{with .Hide}}<div class="stack-buttons">{{template "ui/hide-menu" .}}</div>{{end}}{{end}}
+  {{if and .CanOwn .NoSchedule (not .Schedule)}}<p class="ui-none" data-backup-nothing>No scheduled job or save deployed <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/daily/#write-the-job" rel="noreferrer noopener" target="_blank">Add a job</a> <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/data/#add-it-to-a-service" rel="noreferrer noopener" target="_blank">Add a snapshot block</a></p>{{end}}
 </section>
-{{if .CanOwn}}
+{{if .Jobs}}
+<section class="stack-part" aria-labelledby="backup-job-title" data-backup-choice>
+  <h2 id="backup-job-title" class="ui-section-title">Backup job</h2>
+  {{if .CanOwn}}
+  <form hx-post="/web/stacks/{{.Ref}}/backups/job" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="find button">
+    {{template "ui/row" (dict "For" "backup-chosen" "Label" "Job")}}<select class="ui-select ui-mono" id="backup-chosen" name="job"><option value="">None</option>{{range .Jobs}}<option value="{{.Value}}"{{if eq .Value $.Chosen}} selected{{end}}>{{.Label}}</option>{{end}}</select>{{with .ChosenState}} <span class="ui-word ui-word-waiting" data-backup-job-state>{{.}}</span>{{end}}{{template "ui/row-end"}}
+    <div class="stack-buttons"><button class="ui-button ui-button-primary" id="backup-choose">Save</button></div>
+  </form>
+  {{else}}<dl class="ui-rows"><div><dt>Job</dt><dd><span class="stack-mono stack-break">{{.ChosenName}}</span>{{with .ChosenState}} <span class="ui-word ui-word-waiting" data-backup-job-state>{{.}}</span>{{end}}</dd></div></dl>{{end}}
+</section>
+{{end}}
+{{if and .CanOwn .Schedule}}
 <section class="stack-part" aria-labelledby="backup-schedule-title">
   <h2 id="backup-schedule-title" class="ui-section-title">Schedule</h2>
+  <p class="ui-none" data-backup-moved>A schedule now goes in the stack file <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/daily/" rel="noreferrer noopener" target="_blank">Backup guide</a></p>
   {{if .Recipe.Problem}}{{template "ui/jobs-unknown" .Recipe}}{{end}}
   {{if or .Data.Offered .Recipe.Jobs}}
   <form hx-post="/web/stacks/{{.Ref}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" data-backup-form>
@@ -42,22 +68,20 @@
     {{template "ui/row" (dict "For" "backup-at" "Label" "Time" "Help" "A run may start up to an hour late. One that does not run is recorded with the reason. One with an unknown outcome is never sent again.")}}<input class="ui-input" id="backup-at" type="time" name="at" required value="{{.At}}" aria-describedby="backup-at-help">{{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "backup-zone" "Label" "Time zone")}}<input class="ui-input" id="backup-zone" name="zone" required maxlength="100" value="{{or .Zone "UTC"}}"{{if not .Zone}} data-own-zone{{end}} placeholder="Europe/London">{{template "ui/row-end"}}
     {{template "ui/row" (dict "For" "backup-age" "Label" "Overdue after (hours)")}}<input class="ui-input" id="backup-age" type="number" name="max_age_hours" required min="1" max="8784" value="{{.MaxAge}}" data-daily="{{.Presets.Daily}}" data-weekly="{{.Presets.Weekly}}"{{if .Follows}} data-follows{{end}}>{{template "ui/row-end"}}
-    <div class="stack-buttons"><button class="ui-button ui-button-primary">Save schedule</button>{{if .Schedule}}{{template "stack-backups-remove" .Ref}}{{end}}</div>
+    <div class="stack-buttons"><button class="ui-button ui-button-primary">Save schedule</button>{{template "stack-backups-remove" .Ref}}</div>
   </form>
   {{else}}
-  {{with .Data.Note}}<p class="ui-none" data-backup-data-note>{{.}}</p>
-  {{else}}{{if not .Recipe.Problem}}<p class="ui-none" data-backup-nothing>No backup job or snapshot block <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/daily/#write-the-job" rel="noreferrer noopener" target="_blank">Add a job</a> <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/data/#add-it-to-a-service" rel="noreferrer noopener" target="_blank">Add a snapshot block</a></p>{{end}}{{end}}
-  {{if .Schedule}}<div class="stack-buttons">{{template "stack-backups-remove" .Ref}}</div>{{end}}
+  {{with .Data.Note}}<p class="ui-none" data-backup-data-note>{{.}}</p>{{end}}
+  <div class="stack-buttons">{{template "stack-backups-remove" .Ref}}</div>
   {{end}}
 </section>
-{{end}}
 {{end}}
 {{define "stack-backups-remove"}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.}}/backups/remove" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" data-ask="Remove schedule" hx-confirm="Remove the backup schedule? No data is deleted.">Remove</button>{{end}}
 {{define "stack-backups-restoring"}}<div class="stack-part" data-backup-restoring>{{template "ui/opens" (dict "ID" "backup-restoring" "Text" "Restoring")}}
   <div class="stack-help" id="backup-restoring" hidden>
-    {{if .OfData}}<p>Restore saved data from <a href="/stacks/{{.Ref}}?tab=history">History</a>.</p>
+    {{if .RestoreData}}<p>Restore saved data from <a href="/stacks/{{.Ref}}?tab=history">History</a>.</p>
     <p><a href="https://brine.umayr.ca/backups/data/#restore-data" rel="noreferrer noopener" target="_blank">Restore guide</a></p>
-    {{else}}<p>Brine does not restore a backup. Do it with the tool that made it:</p>
+    {{end}}{{if .RestoreJob}}<p>Brine does not restore a backup. Do it with the tool that made it:</p>
     <ol><li>Find the backup where the job wrote it.</li><li>Restore it into an empty place and check it.</li><li>Stop what writes the data, put it back, then start it again.</li></ol>
     <p><a href="https://brine.umayr.ca/backups/daily/#get-the-data-back" rel="noreferrer noopener" target="_blank">Restore guide</a></p>{{end}}
   </div>

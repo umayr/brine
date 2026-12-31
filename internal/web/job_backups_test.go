@@ -77,9 +77,17 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 	if rows, _ := svc.Triggers(context.Background()); len(rows) != 0 {
 		t.Fatal("a refused request saved", rows)
 	}
-	if w := r.post("/web/stacks/local/web/backups/run", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "no backup schedule") {
+	if w := r.post("/web/stacks/local/web/backups/run", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "This stack has no backup. Nothing was started.") {
 		t.Fatalf("run unset: %d %s", w.Code, w.Body.String())
 	}
+	// No new schedule is made.
+	if w := r.post("/web/stacks/local/web/backups", form); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "A new schedule goes in the stack file. Nothing was saved.") {
+		t.Fatalf("new schedule: %d %s", w.Code, w.Body.String())
+	}
+	if rows, _ := svc.Triggers(context.Background()); len(rows) != 0 {
+		t.Fatal("a new schedule was saved", rows)
+	}
+	oldSchedule(t, r, svc, "backup")
 	d.refuse = true
 	if w := r.post("/web/stacks/local/web/backups", form); w.Code != http.StatusForbidden {
 		t.Fatalf("refused target: %d %s", w.Code, w.Body.String())
@@ -157,24 +165,26 @@ func TestStackBackupJobs(t *testing.T) {
 		return rows[0].Job
 	}
 
-	recipe.Jobs(t)
-	body := get()
-	hasAll(t, "backups", body, "data-backup-nothing", "No backup job or snapshot block", "/backups/daily/#write-the-job", "/backups/data/#add-it-to-a-service")
-	lacks(t, body, "<select class=\"ui-select ui-mono\" id=\"backup-job\"", "Save schedule")
-
+	// Without a schedule there is no form, and the recipe is not evaluated.
 	recipe.Jobs(t, "backup")
-	body = get()
-	hasAll(t, "backups", body, `<option value="backup" selected>backup</option>`, "Save schedule")
+	before := recipe.Evaluations(t)
+	lacks(t, r.backups(), "data-backup-form", "Save schedule")
+	if recipe.Evaluations(t) != before {
+		t.Fatal("evaluated the recipe")
+	}
+	oldSchedule(t, r, svc, "backup")
+	body := get()
+	hasAll(t, "backups", body, `<option value="backup" selected>backup</option>`, "Save schedule", "data-backup-moved")
 	lacks(t, body, "Choose a job", "data-backup-nothing")
 
 	recipe.Jobs(t, "backup", "migrate")
 	body = get()
-	hasAll(t, "backups", body, `<option value="">Choose a job</option><option value="backup">backup</option><option value="migrate">migrate</option>`)
+	hasAll(t, "backups", body, `<option value="backup" selected>backup</option><option value="migrate">migrate</option>`)
 
 	const noDump = "The stack has no job &#34;dump&#34;."
 	body = page("POST", tab, form("dump"), http.StatusBadRequest)
 	hasAll(t, "backups", body, noDump+" Nothing was saved.")
-	if job := saved(); job != "" {
+	if job := saved(); job != "backup" {
 		t.Fatal("saved", job)
 	}
 
@@ -182,7 +192,7 @@ func TestStackBackupJobs(t *testing.T) {
 	body = page("POST", tab, form("backup"), http.StatusServiceUnavailable)
 	hasAll(t, "backups", body, "jobs are unknown. Nothing was saved.", "data-jobs-unknown")
 	lacks(t, body, "Save schedule", "data-backup-nothing")
-	if job := saved(); job != "" {
+	if job := saved(); job != "backup" {
 		t.Fatal("saved", job)
 	}
 
@@ -197,7 +207,7 @@ func TestStackBackupJobs(t *testing.T) {
 	hasAll(t, "backups", body, "data-backup-job-gone", "The stack has no job &#34;migrate&#34;. Choose another below.", `data-backup-now disabled`, `<option value="">Choose a job</option>`, "Remove")
 	body = page("POST", run, nil, http.StatusConflict)
 	hasAll(t, "backups", body, "The stack has no job &#34;migrate&#34;. Nothing was started.")
-	before := recipe.Evaluations(t)
+	before = recipe.Evaluations(t)
 	w := r.do("POST", api, hostsBearer(), nil)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `The stack has no job \"migrate\". Nothing was started.`) || recipe.Evaluations(t) != before+1 {
 		t.Fatalf("API run of a gone job: %d %s", w.Code, w.Body.String())
@@ -216,7 +226,7 @@ func TestStackBackupJobs(t *testing.T) {
 	// No job left at all: still the schedule, and the way to remove it.
 	recipe.Jobs(t)
 	body = get()
-	hasAll(t, "backups", body, "data-backup-job-gone", "data-backup-nothing", "backups/remove")
+	hasAll(t, "backups", body, "data-backup-job-gone", "backups/remove")
 	lacks(t, body, "Choose another", "Save schedule")
 
 	// Unknown jobs are not gone ones, and save nothing.
@@ -254,9 +264,7 @@ func TestStackBackupMetrics(t *testing.T) {
 	backupRecipe(t, r).Jobs(t, "backup")
 	lacks(t, r.scrape(), "brine_stack_backup_readable{", "brine_stack_last_backup")
 
-	if w := r.post("/web/stacks/local/web/backups", url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"UTC"}, "max_age_hours": {"36"}}); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	oldSchedule(t, r, svc, "backup")
 	body := r.scrape()
 	hasAll(t, "backups", body, `brine_stack_backup_readable{host="local",stack="web"} 1`)
 	lacks(t, body, "brine_stack_last_backup")

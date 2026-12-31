@@ -99,8 +99,8 @@ func TestBackupsTabHidesNoBackup(t *testing.T) {
 		t.Fatalf("the stack's hidden: %d %s", w.Code, w.Body)
 	}
 
-	form := url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"UTC"}, "max_age_hours": {"36"}}
-	if w := r.post(tab, form); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "-backup\"") {
-		t.Fatalf("saving a schedule: %d %s", w.Code, w.Body)
+	oldSchedule(t, r, svc, "backup")
+	if body := get(); strings.Contains(body, "-backup\"") {
+		t.Fatal("with a schedule:", body)
 	}
 }

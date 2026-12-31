@@ -70,6 +70,9 @@ func (h *heldRuns) planned(stack string) []*agentapi.PlannedRun {
 }
 
 func (a fixtureAgent) ListJobs(ctx context.Context, in *agentapi.ListJobsRequest) (*agentapi.ListJobsResponse, error) {
+	if jobs := stackScheduled[in.GetStack()]; jobs != nil {
+		return &agentapi.ListJobsResponse{Answer: &agentapi.ListJobsResponse_Jobs{Jobs: jobs}}, nil
+	}
 	if _, ok := held[in.GetStack()]; a.held == nil || !ok {
 		return a.Service.ListJobs(ctx, in)
 	}

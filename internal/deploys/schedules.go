@@ -149,6 +149,35 @@ func (s *Service) savesBySchedule(stack *store.Stack) bool {
 	return s.savesScheduled(stack, func(j scheduledJob) bool { return j.Paused == nil })
 }
 
+// backupJobScheduled reports whether the stack's backup job has a schedule that
+// is not paused, or whether it has cannot be told.
+func (s *Service) backupJobScheduled(stack *store.Stack) bool {
+	if stack.BackupJob == "" {
+		return false
+	}
+	if j := s.schedulesOf(stack).Jobs[stack.BackupJob]; j.scheduled() {
+		return j.Paused == nil
+	}
+	return s.schedules.unread()
+}
+
+// Schedules are the schedules that the last deploy gave the stack's jobs, by
+// job, and its saves, by service, paused or not, as Brine noted them. The host
+// is not asked.
+func (s *Service) Schedules(stack *store.Stack) (jobs, saves map[string]host.JobSchedule) {
+	noted := s.schedulesOf(stack)
+	of := func(all map[string]scheduledJob) map[string]host.JobSchedule {
+		out := map[string]host.JobSchedule{}
+		for name, j := range all {
+			if j.scheduled() {
+				out[name] = j.Schedule
+			}
+		}
+		return out
+	}
+	return of(noted.Jobs), of(noted.Saves)
+}
+
 // PauseJob keeps the job from being started by its schedule until it is resumed.
 func (s *Service) PauseJob(ctx context.Context, id store.StackID, by, job string) error {
 	return s.changeSchedule(ctx, id, job, false, s.pause(by))

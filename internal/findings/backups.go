@@ -24,6 +24,9 @@ type StackBackup struct {
 	Success *webhooks.IncomingRequest
 	// Moved is set when the stack's target is no longer the schedule's.
 	Moved bool
+	// JobSucceeded is when the stack's backup job last did, or zero. Judge fills
+	// it from the job's runs.
+	JobSucceeded time.Time
 }
 
 // BackupResult is a run in words. Anything but a reported success is
@@ -187,6 +190,10 @@ func StackBackupFinding(b StackBackup, now time.Time) (Finding, bool) {
 	tone, label, detail := BackupResult(last)
 	switch tone {
 	case "err":
+		// The stack's backup job has made up for it since.
+		if b.JobSucceeded.After(last.CreatedAt) {
+			return Finding{}, false
+		}
 		return ran(StackBackupFailed, Err, "Backup "+strings.ToLower(label), detail)
 	case "warn":
 		return ran(StackBackupSkipped, Warn, "Backup skipped", detail)
@@ -218,11 +225,11 @@ func (j *judging) stackBackupFindings() []Finding {
 }
 
 // noBackupFindings is a finding for each stack whose containers can write to
-// storage that outlives them, and that has no backup schedule and, as last
-// deployed, no schedule of a save. One that has a backup schedule, on or off,
-// has that schedule's own findings. Where the stacks, the
-// schedules or a stack's containers were not read, none is made, and NotJudged
-// says so.
+// storage that outlives them, and that has no backup schedule of Brine's and, as
+// last deployed, no schedule of a save or of its backup job that is not paused.
+// One that has a backup schedule, on or off, has that schedule's own findings.
+// Where the stacks, the schedules or a stack's containers were not read, none is
+// made, and NotJudged says so.
 func (j *judging) noBackupFindings() []Finding {
 	if j.StacksRead != Done || j.StackBackupsRead != Done {
 		return nil
@@ -234,13 +241,13 @@ func (j *judging) noBackupFindings() []Finding {
 	var out []Finding
 	for _, s := range j.Stacks {
 		at := j.at(s.Host, s.Name)
-		if scheduled[at] || j.JobRuns[s.ID].SavesScheduled {
+		if runs := j.JobRuns[s.ID]; scheduled[at] || runs.SavesScheduled || runs.JobScheduled {
 			continue
 		}
 		writes := func(c engine.ContainerInfo) bool { return c.Stack == s.Name && c.WritesStorage && !engine.SetAside(c) }
 		if slices.ContainsFunc(j.containersRead(s.Host), writes) {
 			out = append(out, Finding{Kind: StackNoBackup, Severity: Warn, Word: "No backup",
-				Reason: "It writes to storage and has no backup schedule.", Subject: of(at)})
+				Reason: "It writes to storage and has no backup.", Subject: of(at)})
 		}
 	}
 	return out

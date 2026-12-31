@@ -866,11 +866,14 @@ def paired(case):
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone on the paired host")
 
     # A scheduled save, on the paired host too.
-    status, text = schedule_backup(brine, s, of="data")
-    ensure(status == 200, "saved the schedule", (status, text[:600]))
+    scheduled_recipe = s.recipe().replace(
+        "restore = save", f'restore = save\n        schedule {{ at = "{half_a_day_away()}"; zone = "UTC" }}')
+    status, body = brine.api("PUT", f"/api/stacks/{s.at}", {"pkl_content": scheduled_recipe})
+    ensure(status == 200, "saved the schedule", (status, body))
+    s.reviewed()
     starts = s.starts()
-    last = back_up(brine, s)[1]
-    ensure((last["status"], last["outcome"]) == ("completed", "success"), "the paired host saves the data", last)
+    got = save_now(brine, s)
+    ensure(got["outcome"] == "success", "the paired host saves the data", got)
     made = [x["id"] for x in s.snapshots() if x.get("kind") == "scheduled" and x["state"] == "saved"]
     ensure(len(made) == 1 and s.checksums("bak", made[0]) == after, "the scheduled snapshot holds the data", s.snapshots())
     wait_for(lambda: s.starts() == starts + 1, 60, "the service to have been started again")
@@ -1306,101 +1309,86 @@ class BackupBrine(Brine):
         return super().run_args() + ["--webhooks-enabled"]
 
 
-def schedule_backup(brine, s, **what):
-    """send the Backups tab's form; returns the status and the page's words"""
-    # Half a day away, so that only "Backup" runs it.
-    later = time.strftime("%H:%M", time.gmtime(time.time() + 12 * 3600))
-    status, body, _ = brine.post(f"/web/stacks/{s.at}/backups",
-                                 {"at": later, "zone": "UTC", "max_age_hours": "36", **what})
-    return status, page_text(body)
+def half_a_day_away():
+    """a time that a schedule has not come to while a case runs"""
+    return time.strftime("%H:%M", time.gmtime(time.time() + 12 * 3600))
 
 
-def read_backup(brine, s):
-    status, body = brine.api("GET", f"/api/stacks/{s.at}/backup")
-    ensure(status == 200, "read the backup", (status, body))
-    return json.loads(body)
-
-
-def back_up(brine, s, started=None):
-    """"Backup", and its request once it has ended, or once started() holds"""
+def save_now(brine, s):
+    """"Backup" of a stack's data by its recipe, and the request once it ended"""
     def asked():
         status, body = brine.api("POST", f"/api/stacks/{s.at}/backup")
-        ensure(status == 202, "Backup", (status, body))
-        answer = json.loads(body)
+        ensure(status in (202, 409), "Backup", (status, body))
+        # Just deployed, or a host not ready yet: nothing was sent, so ask again.
+        return status == 202 and json.loads(body)["request_id"]
+    request = wait_for(asked, 300, "the host to be ready to back up")
 
-        def settled():
-            last = read_backup(brine, s)["last"]
-            if last["request_id"] != answer["request_id"]:
-                return None
-            return (last["status"] not in ("accepted", "running") or started and started()) and last
-        last = wait_for(settled, 180, "the backup to start" if started else "the backup to end")
-        # As op does: a host that was not ready was sent nothing, so ask again.
-        return None if (last["status"], last["reason"]) == ("rejected", "host_not_ready") else (answer, last)
-    # Brine asks such a host for two minutes before it rejects the request.
-    return wait_for(asked, 300, "the host to be ready to back up")
+    def ended():
+        status, body = brine.api("GET", f"/api/stacks/{s.at}/requests/{request}")
+        got = json.loads(body) if status == 200 else {}
+        return got if got.get("state") == "ended" else None
+    return wait_for(ended, 180, "the save to end")
 
 
 def backup(case):
-    """a stack's backup job: its ID, a failure, and Brine restarted in the middle"""
+    """a stack's backup job, chosen on its tab: "Backup", a failure, and Brine restarted in the middle"""
     brine = BackupBrine(case, case.options.image)
     brine.start()
     script = ("echo run >> /ctl/runs; [ ! -f /ctl/fail ] || exit 3; "
               "if [ -f /ctl/slow ]; then sleep 40; echo ended >> /ctl/slow-ended; fi; "
-              "cp /data/blob /ctl/$ID.tmp && mv /ctl/$ID.tmp /ctl/backup-$ID")
+              "cp /data/blob /ctl/blob.tmp && mv /ctl/blob.tmp /ctl/backup")
     jobs = (f'jobs {{ ["backup"] {{ image = "{BUSYBOX}"; trigger = "manual" '
-            'environment { ["ID"] = read?("env:BRINE_BACKUP_ID") ?? "none" } '
+            f'schedule {{ at = "{half_a_day_away()}"; zone = "UTC" }} '
             f'command {{ "sh"; "-c"; "{script}" }} mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
     s, _ = deployed(case, brine, jobs=jobs)
-    offered = re.findall(r'<option value="([^"]*)"', brine.get(f"/web/stacks/{s.at}/backups").split('name="job"')[1].split("</select>")[0])
-    ensure(offered == ["backup"], "the form offers the stack's job", offered)
 
-    status, text = schedule_backup(brine, s, job="missing")
+    def choose(job):
+        status, body, _ = brine.post(f"/web/stacks/{s.at}/backups/job", {"job": job})
+        return status, page_text(body)
+
+    status, text = choose("missing")
     ensure(status == 400 and 'The stack has no job "missing".' in text, "another job is refused", (status, text[:600]))
-    status, text = schedule_backup(brine, s, job="backup")
-    ensure(status == 200, "saved the backup schedule", (status, text[:600]))
-
-    def read():
-        return read_backup(brine, s)["last"]
-
-    def ended(request):
-        def done():
-            last = read()
-            return last["request_id"] == request and last["status"] not in ("accepted", "running") and last
-        return wait_for(done, 180, "the backup to end")
+    # Brine reads the schedule once the deploy has ended.
+    wait_for(lambda: choose("backup")[0] == 200, 90, "the scheduled job to be chosen")
+    status, body = brine.api("GET", f"/api/stacks/{s.at}/backup")
+    ensure(status == 200 and json.loads(body)["backup_job"] == "backup", "the API says which job", (status, body))
 
     def runs():
         return len(s.in_volume("ctl", "cat /d/runs 2>/dev/null || true").splitlines())
 
-    def files():
-        return s.in_volume("ctl", "cd /d && ls -d backup-* 2>/dev/null || true").split()
+    def back_up():
+        """"Backup", and the ID of the run it started"""
+        before = {r["id"] for r in runs_of(s, "backup")}
 
-    asked, last = back_up(brine, s)
-    ensure(last["status"] == "completed" and last["outcome"] == "success", "the backup succeeds", last)
-    ensure(last["backup_id"] == asked["backup_id"], "the recorded ID stays", last)
-    name = "backup-" + asked["backup_id"]
-    ensure(files() == [name], "the job wrote a file named after the ID", files())
-    ensure(s.in_volume("ctl", f"sha256sum < /d/{name}") == s.in_volume("data", "sha256sum < /d/blob"),
+        def asked():
+            status, body = brine.api("POST", f"/api/stacks/{s.at}/backup")
+            ensure(status in (202, 409), "Backup", (status, body))
+            return status == 202
+        wait_for(asked, 300, "the host to be ready to back up")
+        return wait_for(lambda: next((r["id"] for r in runs_of(s, "backup") if r["id"] not in before), None),
+                        60, "the run to be listed")
+
+    run = ended_run(s, "backup", back_up())
+    ensure(run["state"] == "succeeded", "the backup succeeds", run)
+    ensure(s.in_volume("ctl", "sha256sum < /d/backup") == s.in_volume("data", "sha256sum < /d/blob"),
            "the file holds the data")
 
+    s.in_volume("ctl", "rm /d/backup", write=True)
     s.mode("fail", "1")
-    _, last = back_up(brine, s)
-    ensure(last["status"] == "completed" and last["outcome"] == "failure", "a failing job is failed", last)
-    ensure(files() == [name], "a failed run leaves no backup", files())
+    run = ended_run(s, "backup", back_up())
+    ensure(run["state"] == "failed", "a failing job is failed", run)
+    ensure(not s.in_volume("ctl", "ls /d/backup 2>/dev/null || true"), "a failed run leaves no backup", run)
     s.mode("fail")
 
     s.mode("slow", "1")
     started = runs()
-    asked, last = back_up(brine, s, lambda: runs() > started)
-    ensure(runs() > started, "the job started", last)
+    slow = back_up()
+    wait_for(lambda: runs() > started, 60, "the job to start")
     brine.kill()
     brine.resume()
-    last = ended(asked["request_id"])
-    ensure(last["status"] == "unknown" and last["outcome"] == "unknown", "a backup cut off is unknown", last)
-    status, body = brine.api("POST", f"/api/stacks/{s.at}/backup")
-    ensure(status == 409, "no other run while its outcome is unknown", (status, body))
-    wait_for(lambda: s.in_volume("ctl", "cat /d/slow-ended 2>/dev/null || true"), 90, "the orphaned job to end")
-    ensure(runs() == started + 1 and read()["request_id"] == asked["request_id"],
-           "nothing was sent again", (runs(), read()))
+    run = ended_run(s, "backup", slow)
+    ensure(run["state"] == "succeeded", "the run ends although Brine restarted", run)
+    ensure(runs() == started + 1, "nothing was sent again", (runs(), runs_of(s, "backup")))
 
 
 def save_recipe(s, note="1", app_extra="", db_extra=""):
@@ -1442,7 +1430,7 @@ services {{
 
 
 def save(case):
-    """a schedule that saves a stack's data: what stops, what is saved, and when nothing is sent"""
+    """"Backup" of a stack whose data is saved by schedule: what stops, what is saved, and when nothing is sent"""
     case.engine.pull(BUSYBOX)
     brine = BackupBrine(case, case.options.image)
     brine.start()
@@ -1471,15 +1459,19 @@ def save(case):
         """(service, id) of each scheduled snapshot that was saved, newest or not"""
         return [(x["service"], x["id"]) for x in s.snapshots() if x.get("kind") == "scheduled" and x["state"] == "saved"]
 
-    def backup_ends(status, outcome="", reason=""):
-        last = back_up(brine, s)[1]
-        ensure((last["status"], last["reason"]) == (status, reason) and (not outcome or last["outcome"] == outcome),
-               f"the backup ends {status} {outcome or reason}", last)
+    def backup_ends(outcome, reason=""):
+        got = save_now(brine, s)
+        ensure(got["outcome"] == outcome and (not reason or got.get("reason") == reason),
+               f"the backup ends {outcome} {reason}", got)
+
+    def refused(words):
+        status, body = brine.api("POST", f"/api/stacks/{s.at}/backup")
+        ensure(status == 409 and words in body, "the backup is refused", (status, body))
 
     def saves():
         """a backup that succeeds: app alone is stopped, and it is started again"""
         before = containers()
-        backup_ends("completed", "success")
+        backup_ends("success")
         after = containers()
         ensure([c[:2] for c in after.values()] == [c[:2] for c in before.values()]
                and all(c[1] == "running" for c in after.values()), "the same containers run", (before, after))
@@ -1487,7 +1479,8 @@ def save(case):
         ensure(after["db"] == before["db"] and after["web"] == before["web"], "db and web never stopped", (before, after))
 
     before = containers()
-    scheduled_recipe = save_recipe(s, app_extra='\n      schedule { at = "03:00" }')
+    schedule = f'\n      schedule {{ at = "{half_a_day_away()}"; zone = "UTC" }}'
+    scheduled_recipe = save_recipe(s, app_extra=schedule)
     status, body = brine.api("PUT", f"/api/stacks/{s.at}", {"pkl_content": scheduled_recipe})
     ensure(status == 200, "saved a schedule of app's data", (status, body))
     s.reviewed()
@@ -1495,20 +1488,13 @@ def save(case):
     ensure([c[:2] for c in after.values()] == [c[:2] for c in before.values()] and not s.snapshots(),
            "a deployed schedule keeps the containers and saves nothing", (before, after, s.snapshots()))
 
-    ensure('value="data"' in brine.get(f"/web/stacks/{s.at}/backups"), "the form offers the stack's data")
-    day = time.strftime("%a", time.gmtime(time.time() + 3 * 86400)).lower()
-    status, text = schedule_backup(brine, s, of="data", day=day, max_age_hours="180")
-    ensure(status == 200, "saved the schedule", (status, text[:600]))
-    schedule = read_backup(brine, s)
-    ensure((schedule["job"], schedule["day"]) == ("", day), "it saves data weekly", schedule)
-
     saves()
     first = scheduled()
     ensure(sorted(service for service, _ in first) == ["app", "db"], "app and db have a scheduled snapshot", s.snapshots())
     first = dict(first)
     ensure(s.checksums("bak", first["app"]) == data and s.checksums("dbbak", first["db"]) == db, "they hold the data")
 
-    status, body = brine.api("PUT", f"/api/stacks/{s.at}", {"pkl_content": save_recipe(s, "2")})
+    status, body = brine.api("PUT", f"/api/stacks/{s.at}", {"pkl_content": save_recipe(s, "2", app_extra=schedule)})
     ensure(status == 200, "saved the stack's recipe", (status, body))
     saves()
     note = s.engine.run("exec", f"{s.name}_app", "printenv", "NOTE")
@@ -1522,7 +1508,7 @@ def save(case):
     status, body, _ = brine.post(f"/stacks/{s.at}/variables", {"name": "E2E", "value": "changed", "action": "save"})
     ensure(status == 200, "saved a variable", (status, page_text(body)[:300]))
     before = containers()
-    backup_ends("rejected", reason="variables_changed_since_deploy")
+    refused("Deploy the stack: its variables changed.")
     ensure(containers() == before, "the refusal stops nothing", (before, containers()))
     s.ok()
     saves()
@@ -1530,13 +1516,13 @@ def save(case):
     s.ok("stop")
     before = containers()
     ensure(not any(c[1] == "running" for c in before.values()), "the stack is stopped", before)
-    backup_ends("rejected", reason="nothing_running")
+    refused("Nothing was started.")
     ensure(containers() == before, "nothing starts", (before, containers()))
 
     s.ok("start")
     s.mode("fail", "1")
     before, saved = containers(), scheduled()
-    backup_ends("completed", "failure", "execution_failed")
+    backup_ends("failure", "execution_failed")
     after = containers()
     ensure(after["app"][:2] == before["app"][:2] and after["app"] != before["app"], "app runs again", (before, after))
     ensure([x for x in scheduled() if x[0] == "app"] == [x for x in saved if x[0] == "app"],

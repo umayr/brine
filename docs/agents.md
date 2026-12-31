@@ -290,6 +290,14 @@ zone of a schedule that names none and where it comes `from`: `file`
 `none` (UTC). `PUT` it with `{"zone": "Europe/London"}`;
 `DELETE` goes back to `TZ`, or UTC.
 
+`GET …/backup` (viewer) has `backup_job`, the scheduled job that the owner chose
+on the Backups tab as the stack's backup, `""` for none. A scheduled save backs a
+stack up without being chosen. `POST …/backup` (deployer) backs it up now:
+`{"backup_job": "<job>"}` says that job was started, so read its runs, and
+`{"request_id": "<id>"}` that its data is being saved, so read
+`GET …/requests/<id>`. A stack with a backup schedule made on the tab by an
+earlier release runs that instead, and also answers `backup_id`.
+
 `run` uses the job as last deployed: after a change to a job, deploy first. A plan
 lists such jobs in `jobs`, each `added`, `changed` or `removed`. Deploying them
 replaces no container.

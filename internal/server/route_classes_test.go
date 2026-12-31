@@ -367,6 +367,7 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{host}/{name}/backups/run":                 "deployer",
 	"POST /web/stacks/{host}/{name}/backups/remove":              "owner",
 	"POST /web/stacks/{host}/{name}/backups/destination":         "owner",
+	"POST /web/stacks/{host}/{name}/backups/job":                 "owner",
 	"POST /api/stacks/{host}/{name}/update":                      "deployer",
 	"POST /api/webhooks/deliveries/{id}/redeliver":               "owner",
 	"POST /api/webhooks/endpoints":                               "owner",
