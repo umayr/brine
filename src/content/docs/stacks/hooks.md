@@ -3,10 +3,10 @@ title: Ask an app before stopping it
 description: Make an app say not now before Brine stops it, and run jobs before a stop and after a start.
 ---
 
-Ask an app before stopping it.
+Let an app say **not now** before Brine stops, restarts or updates it. For example, while somebody plays.
 
 :::caution
-A check that says not now stops the whole request, for every stack. **Stop anyway** stops the app all the same, while somebody plays.
+One **not now** holds back the whole request for that stack, its other services included.
 :::
 
 ## Add the check
@@ -40,11 +40,13 @@ Exit 0 is yes. Any other code says not now; its last line says why. A job that c
 
 ## What you see
 
-**Plan** names the app that asks first and its job; it runs nothing. Before a request stops, replaces, restarts or removes the container, Brine asks. If the job says no, nothing changes. A dialog shows the app's line and **Stop anyway** (or the action's word, such as **Deploy anyway**). Press **Stop anyway** to go ahead.
+**Plan** names the app that asks first and its job; it runs nothing. Before a request stops, replaces, restarts or removes the container, Brine asks. If the job says no, nothing changes. A dialog shows the app's line. Press **Stop anyway** to go ahead, or **Deploy anyway** for a deploy.
+
+![An app that says not now](shot:not-now)
 
 ## Updates by themselves
 
-Brine's own work, such as an update rule or schedule, never goes ahead over a no. It asks again later. After a day, **Needs attention** says so, and one [alert](/automation/alerts/) can tell you.
+Work without a person, such as an update rule or a Git deploy, never goes ahead over a no. Brine asks again every 5 minutes. A webhook or schedule gives up after an hour. After a day of no, **Needs attention** says so, and an [alert](/automation/alerts/) can tell you.
 
 ## Before a stop, after a start
 
@@ -55,25 +57,14 @@ amends "dill:schema@%VERSION%"
 
 name = "arcade"
 jobs {
-  ["save-world"] {
-    runIn = "game"
-    command { "sh"; "-c"; "cp -a /data/world /data/world.bak" }
-  }
-  ["open-doors"] {
-    runIn = "game"
-    command { "sh"; "-c"; "date > /data/doors-open" }
-  }
+  ["save-world"] { runIn = "game"; command { "cp"; "-a"; "/data/world"; "/data/world.bak" } }
 }
 services {
   ["game"] {
     image = "ghcr.io/example/game:2.4.1"
-    restart = "unless-stopped"
     healthcheck { test = "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1" }
     mounts { ["/data"] { volume = "data" } }
-    hooks {
-      beforeStop { "save-world" }
-      afterStart { "open-doors" }
-    }
+    hooks { beforeStop { "save-world" } }
   }
 }
 volumes { ["data"] {} }
@@ -82,6 +73,11 @@ volumes { ["data"] {} }
 <details>
 <summary>When Brine does not ask</summary>
 
-Brine does not ask a service that is stopped or restarting, nor when going back after a failed update, on a recovery or a take-over, nor a service the recipe no longer has. Paused checks fail. A job named by several services runs once.
+- The service is stopped or already restarting.
+- The recipe no longer has the service.
+- An update failed and Dill goes back, or you recover or take over a stack.
+- **Restart unhealthy apps** restarts it.
+
+A check in a paused container fails. A job that several services name runs once.
 
 </details>

@@ -81,6 +81,7 @@ ssh-keyscan git.example.com
 | **Failed** | It is not sent again. Commit a fix, or deploy by hand |
 | **Refused** | Nothing was sent. Brine tries again |
 | **Unknown** | Check the host and [unblock the stack](/stacks/deploy/#unknown-outcome) |
+| **Stopped for maintenance** | Nothing until you [bring the stack back](/hosts/maintenance/) |
 | **Waiting for a person** | Another version was deployed since. Turn auto-deploy off and on, or deploy by hand |
 
 Set how often Brine looks with **Poll interval**. An uncommitted change stops the pull. A change that needs a person, such as a take-over, is never deployed this way. After [**Go back**](/stacks/going-back/), the stack stays there until a new commit.

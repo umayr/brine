@@ -249,6 +249,10 @@ wait_for(lambda: routine_state() == "planned", "the routine to be planned")
 b.send_json("POST", f"/api/routines/{routine}/start", {"run": run})
 wait_for(lambda: routine_state() not in ("running", "planning"), "the routine to end", 300)
 
+# The picture of a run that waits starts this one itself.
+b.send_json("POST", "/api/routines", {"name": "Restart the media", "steps": [
+    {"action": "restart", "on": ["local/photos", "local/media", "local/home"], "on_failure": "ask"}]})
+
 options = b.send_json("GET", "/api/webhooks")["options"]
 
 

@@ -2,6 +2,7 @@
 // and answers what to keep: `parts` (selectors or locators, their box with even
 // space around it) or the `window`. Without either, what `main` holds.
 
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 /** The top bar and everything under it, down to the end of the content. */
@@ -29,6 +30,17 @@ async function propose(page) {
     await page.locator('dialog[open]').getByRole('button', { name: 'Take back' }).click();
     await page.locator('[data-propose-word]').waitFor({ state: 'detached' });
   };
+}
+
+/** Somebody watches a film on media, or no longer does: its recipe's check looks for this file. */
+const watching = (yes) => execFileSync('docker', ['exec', 'media_jellyfin', ...(yes ? ['touch'] : ['rm', '-f']), '/cache/playing']);
+
+/** The page of nas, this machine. */
+async function ownHost(page) {
+  await page.go('/hosts');
+  await page.locator('[data-row][data-name="nas"] a[href^="/hosts/"]').last().click();
+  await page.locator('#host-stop-all').waitFor();
+  await page.settle();
 }
 
 /** A record of a stack's History tab. */
@@ -504,6 +516,49 @@ export const pictures = {
     await page.locator('[data-item]').first().waitFor();
     await page.settle();
     return {};
+  },
+
+  'routine-asks': async ({ page }) => {
+    watching(true);
+    await page.go('/routines');
+    await page.getByText('Restart the media').first().click();
+    await page.locator('#routine-plan').click();
+    await page.locator('#routine-run').click({ timeout: 120_000 });
+    await page.locator('#routine-again').waitFor({ timeout: 180_000 });
+    await page.settle();
+    return { after: async () => { await page.locator('#routine-end').click(); watching(false); } };
+  },
+
+  'not-now': async ({ page }) => {
+    watching(true);
+    await page.go('/stacks/nas/media');
+    await button(page, 'Stop').click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.getByRole('button', { name: 'Stop', exact: true }).click().catch(() => {});
+    await page.getByText('Alex is watching a film').first().waitFor({ timeout: 60_000 });
+    await page.settle();
+    return { parts: ['dialog[open] > *'], keepFocus: true, after: async () => watching(false) };
+  },
+
+  'stop-all': async ({ page }) => {
+    await ownHost(page);
+    await page.locator('#host-stop-all').click();
+    await page.locator('#host-stop-all-confirm').waitFor();
+    await page.settle();
+    return { parts: ['dialog[open] > *'], keepFocus: true };
+  },
+
+  'stopped-for-maintenance': async ({ page }) => {
+    await ownHost(page);
+    await page.locator('#host-stop-all').click();
+    await page.locator('#host-stop-all-confirm').click();
+    await page.locator('#host-bring-back').waitFor({ timeout: 600_000 });
+    await page.settle();
+    return { height: await downTo(page, page.locator('.hosts-summary')), after: async () => {
+      await page.locator('#host-bring-back').click();
+      await page.locator('#host-maintenance-stop').waitFor();
+      await page.locator('#host-maintenance-stop').waitFor({ state: 'detached', timeout: 600_000 });
+    } };
   },
 
   move: async ({ page }) => {

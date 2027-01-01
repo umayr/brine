@@ -27,6 +27,7 @@ services {
       interval = 10.s
     }
     labels { ["brine.address"] = "https://media.example.com" }
+    hooks { canStop { "nobody-watching" } }
   }
   ["navidrome"] {
     image = "docker.io/deluan/navidrome:0.65.0"
@@ -47,6 +48,14 @@ services {
       interval = 10.s
     }
     labels { ["brine.address"] = "https://music.example.com" }
+  }
+}
+
+jobs {
+  ["nobody-watching"] {
+    runIn = "jellyfin"
+    command { "sh"; "-c"; "[ ! -e /cache/playing ] || { echo 'Alex is watching a film'; exit 1; }" }
+    timeout = 10.s
   }
 }
 

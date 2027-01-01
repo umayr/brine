@@ -56,11 +56,12 @@ On at first:
 - a scheduled run was skipped;
 - a [scheduled job](/stacks/scheduled-jobs/) or save was missed;
 - a move of a stack waits for you;
-- an automatic deploy is waiting for you.
+- an automatic deploy is waiting for you;
+- a [routine](/automation/routines/#after-a-failure) asks what to do.
 
 A disk alert needs [**Metrics history**](/automation/metrics/#see-charts). A destination that you saved keeps its ticks: press **Edit** to tick **A job failed**, **A scheduled job or save was missed**, **A disk is 90% full**, **A routine asks what to do** and **An app has said not now for a day**.
 
-Off at first: successful deploys, deploys waiting for approval, newer images, later versions, pinned images behind their tag and a routine that asks what to do.
+Off at first: successful deploys, deploys waiting for approval, newer images, later versions and pinned images behind their tag.
 
 To limit a destination to some stacks or groups, use **About**. It then hears nothing about hosts or Brine itself.
 

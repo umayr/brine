@@ -190,6 +190,7 @@ A viewer reads routines, groups, foundations and attention. The rest is the owne
 | `POST /api/routines/{id}/runs/{run}/continue`, `/stop` | Plan what is left of a run, or send nothing more. Deployer or owner |
 | `POST /api/routines/{id}/runs/{run}/answer` | `{"question":<n>,"item":<n>,"answer":"again"\|"skip"\|"stop"}` answers a run that waits. Deployer or owner |
 | `POST`, `DELETE /api/routines/{id}/webhook` | Give or remove a routine's address. Owner, browser session. `POST` answers `webhook` and `secret`, once |
+| `POST /api/hosts/{host}/stop-all`, `/bring-back` | [Stop every stack](/hosts/maintenance/) on a host, or start those again. Answers with the stacks at once; read `maintenance` at `GET /api/hosts/{host}` for the end. Deployer or owner |
 | `GET`, `PUT /api/foundations` | The stacks that start first and update last, in order. `PUT` takes `{"stacks":["nas/dns","nas/auth"]}`, as an owner's browser session |
 | `GET`, `PUT`, `DELETE /api/time-zone` | The time zone of [job schedules](/stacks/scheduled-jobs/#set-the-time-zone). Send `{"zone":"Europe/Berlin"}`. Owner only |
 | `GET /api/groups`; `POST /api/groups`; `PUT`, `DELETE /api/groups/{id}` | Groups. Changes need a browser session |
