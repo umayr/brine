@@ -235,7 +235,46 @@ func (h *Handler) bringBack(r *http.Request, host string) (routines.Run, error) 
 	return h.maintain(r, host, routines.Start, targets)
 }
 
+// keeping adds to each stop what an earlier Stop all kept of its stack, where
+// nothing has touched it since: after a stop that left part of the stack running,
+// only that part would be noted.
+func (h *Handler) keeping(host string, stops []routines.Target) error {
+	kept, err := h.Routines.Maintenance(host)
+	if err != nil {
+		return err
+	}
+	for i, now := range stops {
+		j := slices.IndexFunc(kept.Stopped, func(m routines.Target) bool { return m.Stack == now.Stack })
+		if j < 0 || kept.Stopped[j].Since == "" {
+			continue
+		}
+		was := kept.Stopped[j]
+		st, err := h.Stacks.Get(now.Stack)
+		if err != nil {
+			continue
+		}
+		if changed, err := h.Deploys.StartedOrStopped(st, was.Since, was.SinceAt); err != nil || changed {
+			continue
+		}
+		was.Earlier = nil
+		stops[i].Earlier = &was
+		// None means all.
+		stops[i].Services = nil
+		if len(was.Services) > 0 && len(now.Services) > 0 {
+			both := slices.Concat(was.Services, now.Services)
+			slices.Sort(both)
+			stops[i].Services = slices.Compact(both)
+		}
+	}
+	return nil
+}
+
 func (h *Handler) maintain(r *http.Request, host, action string, targets []routines.Target) (routines.Run, error) {
+	if action == routines.Stop {
+		if err := h.keeping(host, targets); err != nil {
+			return routines.Run{}, err
+		}
+	}
 	run, err := h.Routines.Maintain(r.Context(), host, action, targets, h.sender(r), h.Auth.Standing(r, auth.RoleDeployer))
 	return run, working(err)
 }

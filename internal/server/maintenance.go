@@ -26,13 +26,22 @@ const (
 // as a yes.
 func (s *Server) maintained(st *store.Stack) bool {
 	m, held := s.routines.Held(webhookStackID(st))
-	if !held || !s.deploys.Stops(st).Any() {
+	if !held {
 		return false
 	}
-	if m.Since == "" {
+	host, ok := s.deploys.Host(st)
+	if !ok {
+		return false // nothing of it can be started
+	}
+	switch read, err := s.deploys.Facts(st, host); {
+	case err != nil:
+		return true
+	case !read.Stops.Any():
+		return false
+	case m.Since == "":
 		return true
 	}
-	changed, err := s.deploys.StartedOrStopped(st, m.Since)
+	changed, err := s.deploys.StartedOrStopped(st, m.Since, m.SinceAt)
 	return err != nil || !changed
 }
 
@@ -72,7 +81,7 @@ func (r routineDoes) toStart(ctx context.Context, on string, st *store.Stack, m 
 	if m.Since == "" {
 		return routines.Skipped, runsAlready
 	}
-	changed, err := r.s.deploys.StartedOrStopped(st, m.Since)
+	changed, err := r.s.deploys.StartedOrStopped(st, m.Since, m.SinceAt)
 	switch {
 	case err != nil:
 		return routines.Refused, "state_unknown"

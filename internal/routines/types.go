@@ -81,8 +81,14 @@ type Target struct {
 	Job string `json:"job,omitempty"`
 	// Services are those that ran when Stop all was pressed, none where all did.
 	Services []string `json:"services,omitempty"`
-	// Since names the request that Stop all stopped the stack with.
-	Since string `json:"since,omitempty"`
+	// Since names the request that Stop all stopped the stack with, or that
+	// Bring back last failed to start it with. SinceAt is when that ended, for
+	// once the request's record is gone.
+	Since   string    `json:"since,omitempty"`
+	SinceAt time.Time `json:"since_at,omitzero"`
+	// Earlier is what an earlier Stop all kept of the stack, which comes back
+	// where the new stop is refused or not run.
+	Earlier *Target `json:"earlier,omitempty"`
 }
 
 // State is where a run or a part of it is.

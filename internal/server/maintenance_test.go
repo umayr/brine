@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -482,5 +483,104 @@ func TestDismissStartsNothing(t *testing.T) {
 	w := asOwner(s, http.MethodPost, "/web/hosts/h1/maintenance/dismiss")
 	if w.Code != http.StatusSeeOther || len(keptOn(t, s).Maintenance.Stopped) != 0 || len(asked(host)) != 0 {
 		t.Fatal(w.Code, w.Body)
+	}
+}
+
+// A start that did not work is Bring back's own, so the next press tries again.
+func TestBringBackTriesAgainWhatItCouldNotStart(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	asked(host)
+	host.outcome = "failed"
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	asked(host)
+	host.outcome = "succeeded"
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	if got := asked(host); strings.Join(got, ",") != "start db db alone,start example" {
+		t.Fatalf("asked %v", got)
+	}
+	if got := keptOn(t, s); len(got.Maintenance.Stopped) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Stop all again keeps what an earlier one found running of a stack it stopped
+// only in part, and a stop that is refused leaves the earlier one as it was.
+func TestStopAllAgainKeepsWhatTheFirstFound(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	worker := stackContainer("example", "worker", "running")
+	host.existing = append(host.existing, worker)
+	host.outcome = "failed"
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	// The stop took the worker and left web, and db runs again by hand.
+	worker.State, worker.Status = "exited", "Exited (0) 1 second ago"
+	host.outcome, host.declines = "succeeded", map[string]string{"db": "someone is watching"}
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	if got := keptOn(t, s); strings.Join(got.Maintenance.Stopped, ",") != "edge/db,edge/example" {
+		t.Fatalf("%+v", got)
+	}
+	stopAllContainers(host)
+	asked(host)
+	host.declines = nil
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	if got := asked(host); strings.Join(got, ",") != "start db db alone,start example" {
+		t.Fatalf("asked %v", got)
+	}
+}
+
+// The record of the stop goes once many requests came after it. What came after
+// is still told by when the stack was stopped.
+func TestMaintenanceOutlivesTheStopsRecord(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	st := onEdge(t, s, "example")
+	kept, held := s.routines.Held(webhookStackID(st))
+	if !held {
+		t.Fatal("not held")
+	}
+	// A person starts and stops it until the record is gone.
+	for range 14 {
+		for _, action := range []hostdeploy.Action{hostdeploy.ActionStart, hostdeploy.ActionStop} {
+			_, err := s.deploys.Run(t.Context(), st.ID, "admin", action, "", nil)
+			testutil.OK(t, err)
+		}
+	}
+	if _, err := s.deploys.Requests.Store.Load(st.ID, kept.Since); !errors.Is(err, hostdeploy.ErrNotFound) {
+		t.Fatal("the record is still there", err)
+	}
+	if s.maintained(st) {
+		t.Error("still maintained")
+	}
+	asked(host)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	if got := asked(host); strings.Join(got, ",") != "start db db alone" {
+		t.Fatalf("asked %v", got)
+	}
+	if got := keptOn(t, s); len(got.Maintenance.Stopped) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Records that cannot be read count as maintained.
+func TestWhatCannotBeReadIsMaintained(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	st := onEdge(t, s, "example")
+	kept, _ := s.routines.Held(webhookStackID(st))
+	files, err := filepath.Glob(filepath.Join(s.Config.DataDir, "host-deploys", "*", kept.Since+".json"))
+	testutil.OK(t, err)
+	if len(files) != 1 {
+		t.Fatal(files)
+	}
+	testutil.OK(t, os.WriteFile(files[0], []byte("{"), 0o600))
+	if !s.maintained(st) {
+		t.Error("not maintained")
 	}
 }

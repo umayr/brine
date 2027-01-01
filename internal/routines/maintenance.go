@@ -6,6 +6,7 @@ package routines
 // before anything is sent.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -156,8 +157,16 @@ func (s *Service) Dismiss(host string) error {
 	return s.keep(slices.DeleteFunc(slices.Clone(s.all), func(o *saved) bool { return o == r }))
 }
 
+// note keeps the request of the item as the one that last stopped the stack, or
+// tried to start it.
+func (m *Target) note(it Item) {
+	if it.RequestID != "" {
+		m.Since, m.SinceAt = it.RequestID, cmp.Or(it.Ended, it.Started)
+	}
+}
+
 // settle takes out of what is stopped what the run says is not, and notes the
-// request that each stop was sent with.
+// request that each stop, and each start that did not work, was sent with.
 func (r *saved) settle(run *Run) {
 	of := func(m Target, action string) (Item, bool) {
 		i := slices.IndexFunc(run.Items, func(it Item) bool { return it.ID == m.Stack && it.Action == action })
@@ -171,12 +180,23 @@ func (r *saved) settle(run *Run) {
 	for _, m := range r.Stopped {
 		if it, ok := of(m, Stop); ok {
 			if it.State == Refused || it.State == NotRun {
+				if m.Earlier != nil {
+					back := *m.Earlier
+					back.Earlier = m.Earlier // for the next time the run is written
+					stopped = append(stopped, back)
+				}
 				continue
 			}
-			m.Since = it.RequestID
+			m.note(it)
 		}
-		if it, ok := of(m, Start); ok && it.Settled() {
-			continue
+		if it, ok := of(m, Start); ok {
+			if it.Settled() {
+				continue
+			}
+			// Otherwise Bring back's own start would count as somebody else's.
+			if it.State == Failed || it.State == Unknown {
+				m.note(it)
+			}
 		}
 		stopped = append(stopped, m)
 	}
