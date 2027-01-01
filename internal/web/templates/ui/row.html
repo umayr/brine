@@ -11,6 +11,7 @@
 {{- with .Wrong}}<p class="ui-field-row-wrong" role="alert">{{.}}</p>{{end}}<div class="ui-field-row-control">{{end}}
 {{define "ui/row-end"}}</div></div>{{end}}
 {{/* ui/password: the row that asks for the owner's password, where Page (Password, Person) says this session has to give
-     it. ID, optional Help, Required. */ -}}
+     it. ID, Next (the page's own path, for someone who signs in at the provider again instead), optional Help, Required. */ -}}
 {{define "ui/password"}}{{if .Page.Password}}{{$label := "Current password"}}{{if .Page.Person}}{{$label = "Owner password"}}{{end}}{{template "ui/row" (dict "For" .ID "Label" $label "Help" .Help)}}
-<input class="ui-input" id="{{.ID}}" name="password" type="password" autocomplete="current-password"{{if .Help}} aria-describedby="{{.ID}}-help"{{end}}{{if .Required}} required{{end}}>{{template "ui/row-end"}}{{end}}{{end}}
+<input class="ui-input" id="{{.ID}}" name="password" type="password" autocomplete="current-password"{{if .Help}} aria-describedby="{{.ID}}-help"{{end}}{{if .Required}} required{{end}}>
+{{- if .Page.Person}}<a class="ui-button ui-button-ghost" href="/login/oidc?again=1&amp;next={{.Next}}">Sign in again</a>{{end}}{{template "ui/row-end"}}{{end}}{{end}}

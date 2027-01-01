@@ -34,12 +34,12 @@
     <div class="ui-shell-navrow">
       <nav class="ui-shell-nav" aria-label="Main navigation">
         <a href="{{.At "/"}}" data-nav-to="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
-        <a href="{{.At "/stacks"}}" data-nav-to="/stacks" title="Stacks (g s)" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
+        <a href="{{.At "/stacks"}}" data-nav-to="/stacks" title="Stacks (g s)" {{if or (eq .Page "stacks") (eq .Page "recipes")}}aria-current="page"{{end}}>Stacks</a>
         {{if .Opens "/containers"}}<a href="{{.At "/containers"}}" data-nav-to="/containers" title="Containers (g c)" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>{{end}}
         {{if .Opens "/resources"}}<a href="{{.At "/resources"}}" data-nav-to="/resources" title="Resources (g i)" {{if eq .Section "resources"}}aria-current="page"{{end}}>Resources</a>{{end}}
         {{if .Opens "/hosts"}}<a href="{{.At "/hosts"}}" data-nav-to="/hosts" data-nav="hosts" title="Hosts (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>{{end}}
-        <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
         {{template "ui/more-pages" (dict "Of" . "Class" "")}}
+        <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables") (eq .Page "repositories")}}aria-current="page"{{end}}>Settings</a>
       </nav>
       <div class="ui-menu ui-shell-more" hidden>
         <button type="button" class="ui-button ui-button-ghost ui-button-icon" data-opens aria-expanded="false" aria-controls="shell-more" aria-label="More">{{icon "ellipsis"}}</button>

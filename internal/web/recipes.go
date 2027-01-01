@@ -15,14 +15,14 @@ func (h *catalogPages) recipeList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, "recipes/index.html", &recipeListData{
-		pageData:   h.head(r, "recipes"),
+		pageData:   h.head(r, "recipes").under("/stacks/new?source=pkl"),
 		ByCategory: byCategory,
 	})
 }
 
 func (h *catalogPages) recipeNew(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "recipes/editor.html", &recipeEditorData{
-		pageData: h.head(r, "recipes"),
+		pageData: h.head(r, "recipes").under("/recipes"),
 		Recipe:   nil,
 	})
 }
@@ -35,7 +35,7 @@ func (h *catalogPages) recipeEditor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, "recipes/editor.html", &recipeEditorData{
-		pageData: h.head(r, "recipes"),
+		pageData: h.head(r, "recipes").under("/recipes"),
 		Recipe:   recipe,
 	})
 }

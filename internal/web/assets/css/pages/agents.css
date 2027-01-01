@@ -5,6 +5,8 @@
 .token-form:not(:has(#token-role option[value="limited"]:checked)) :is(.limit-scope, .limit-all),
 .token-form:not(:has(#token-role option:is([value="propose"], [value="limited"]):checked)) .token-stacks,
 .token-form:has(#token-role option[value="limited"]:checked):has([name="all_stacks"]:checked) .token-stack { display: none; }
+/* The filter stays under All stacks, on a phone too. */
+.set-checks > .ui-filter { order: 0; min-width: 16.25rem; }
 .draft-others a { text-decoration: underline; text-underline-offset: 2px; }
 
 .draft-page section { display: grid; gap: var(--space-2); }
