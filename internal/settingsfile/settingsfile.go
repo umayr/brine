@@ -60,6 +60,7 @@ type File struct {
 	Networks       Networks               `json:"networks"`
 	Groups         map[string][]string    `json:"groups"`
 	Foundations    []string               `json:"foundations"`
+	Routines       map[string]Routine     `json:"routines"`
 	Alerts         map[string]Alert       `json:"alerts"`
 	Destinations   map[string]Destination `json:"destinations"`
 	Backup         Backup                 `json:"backup"`
@@ -123,6 +124,37 @@ type Git struct {
 
 type Networks struct {
 	Range *string `json:"range"`
+}
+
+type Routine struct {
+	Schedule *Schedule `json:"schedule"`
+	Steps    []Step    `json:"steps"`
+}
+
+// Schedule is when a routine starts by itself; without a Day it is daily, and
+// without a Zone in that of job schedules.
+type Schedule struct {
+	At   string `json:"at"`
+	Day  string `json:"day"`
+	Zone string `json:"zone"`
+}
+
+// Step is one action on stacks, each "host/name" or, of Job, "host/name/job".
+// One of the actions is named.
+type Step struct {
+	Deploy    []string `json:"deploy"`
+	Update    []string `json:"update"`
+	Restart   []string `json:"restart"`
+	Stop      []string `json:"stop"`
+	Start     []string `json:"start"`
+	Backup    []string `json:"backup"`
+	Job       []string `json:"job"`
+	OnFailure string   `json:"onFailure"`
+}
+
+// Lists are the step's actions, by their names in routines.Actions' order.
+func (s *Step) Lists() []*[]string {
+	return []*[]string{&s.Deploy, &s.Update, &s.Restart, &s.Stop, &s.Start, &s.Backup, &s.Job}
 }
 
 type Alert struct {

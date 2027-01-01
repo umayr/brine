@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/jobclock"
+	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/webhooks"
@@ -138,6 +139,10 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 		f.Foundations = foundationStacks(found)
 	}
 
+	if err := h.presentRoutines(f); err != nil {
+		return nil, err
+	}
+
 	places, err := h.Destinations.List()
 	if err != nil {
 		return nil, err
@@ -192,6 +197,39 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 		f.Reliability.UnhealthyFor = minutes(kept.Minutes)
 	}
 	return f, h.exportAlerts(ctx, f)
+}
+
+// presentRoutines puts in f every routine, those of the file as it writes them.
+func (h *settingsPages) presentRoutines(f *settingsfile.File) error {
+	all, err := h.Routines.List()
+	if err != nil {
+		return err
+	}
+	f.Routines = map[string]settingsfile.Routine{}
+	for _, v := range all {
+		if v.FromFile {
+			f.Routines[v.Name] = h.File.Routines[v.Name]
+			continue
+		}
+		var out settingsfile.Routine
+		if at := v.Schedule; at != nil {
+			out.Schedule = &settingsfile.Schedule{At: at.At, Day: at.Day, Zone: at.Zone}
+		}
+		for _, step := range h.stepRefs(v.Routine).Steps {
+			next := settingsfile.Step{}
+			if step.OnFailure != routines.StopHere {
+				next.OnFailure = step.OnFailure
+			}
+			i := slices.Index(routines.Actions, step.Action)
+			if i < 0 {
+				return errors.New("a saved routine has an action that is not known")
+			}
+			*next.Lists()[i] = step.On
+			out.Steps = append(out.Steps, next)
+		}
+		f.Routines[v.Name] = out
+	}
+	return nil
 }
 
 // presentLimits puts in f the limits that differ from the defaults.

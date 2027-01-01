@@ -80,7 +80,11 @@ func body(v reflect.Value, indent string) string {
 		}
 	case reflect.Slice:
 		for i := range v.Len() {
-			b.WriteString(indent + literal(v.Index(i)) + "\n")
+			if one := v.Index(i); one.Kind() == reflect.Struct {
+				b.WriteString(indent + "new {\n" + body(one, indent+"  ") + indent + "}\n")
+			} else {
+				b.WriteString(indent + literal(one) + "\n")
+			}
 		}
 	case reflect.Map:
 		keys := v.MapKeys()

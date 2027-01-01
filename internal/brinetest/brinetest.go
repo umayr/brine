@@ -20,7 +20,7 @@ import (
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
-	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 )
@@ -35,7 +35,7 @@ type Parts struct {
 	Catalogs       *catalog.Sources
 	Agents         *agents.Server
 	Groups         *groups.Service
-	Runs           *runs.Service
+	Routines       *routines.Service
 	Moves          *moves.Service
 	Versions       *history.History
 	// Names is to be given the handler once it is made: the parts name stacks by
@@ -61,7 +61,7 @@ func (l *Later) HostNamed(ctx context.Context, name string) (string, bool) {
 	return l.Names.HostNamed(ctx, name)
 }
 
-// Open opens the parts in dir. The runs have no steps and the moves do no work.
+// Open opens the parts in dir. The routines and the moves do no work.
 func Open(dir string, stacks *store.FSStore, gr *git.Runner, on *deploys.Service) Parts {
 	versions := history.Open(context.Background(), dir, stacks, gr)
 	names := &Later{}
@@ -78,7 +78,7 @@ func Open(dir string, stacks *store.FSStore, gr *git.Runner, on *deploys.Service
 			Settings: agents.SettingsStore{Dir: dir}, Version: func() string { return "test" },
 		},
 		Groups:   groups.Open(filepath.Join(dir, "groups.json"), groups.Stacks(stacks, names)),
-		Runs:     runs.Open(filepath.Join(dir, "runs.json"), nil),
+		Routines: routines.Open(filepath.Join(dir, "routines.json"), nil),
 		Moves:    moves.Open(filepath.Join(dir, "moves"), nil),
 		Versions: versions,
 	}

@@ -23,7 +23,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
@@ -354,21 +353,19 @@ func TestAWebhookRequestShowsNoID(t *testing.T) {
 	}
 }
 
-// TestNoAnswerShowsAStacksID with a run that was planned.
-func TestARunsAnswerShowsNoID(t *testing.T) {
+// TestNoAnswerShowsAStacksID with a routine that was planned.
+func TestARoutinesAnswerShowsNoID(t *testing.T) {
 	t.Parallel()
 	f := newClassFixture(t)
 	f.s.Stacks.SetNewID(func(string) store.StackID { return ownID })
 	answered(t, f, http.MethodPost, "/api/stacks", asJSON, `{"name":"web","pkl_content":"// web\n"}`)
-	answered(t, f, http.MethodPost, "/api/runs", asJSON, `{"name":"r","action":"start","stacks":["local/web"]}`)
-	list, err := f.s.runs.List()
+	answered(t, f, http.MethodPost, "/api/routines", asJSON, `{"name":"r","steps":[{"action":"start","on":["local/web"]}]}`)
+	list, err := f.s.routines.List()
 	testutil.OK(t, err)
-	answered(t, f, http.MethodPost, "/api/runs/"+list[0].ID+"/plan", asJSON, `{}`)
-	testutil.Eventually(t, "the run is planned", func() bool {
-		v, err := f.s.runs.Get(t.Context(), list[0].ID)
-		return err == nil && len(v.Executions) > 0 && v.Executions[0].State != runs.Planning
-	})
-	if got := answered(t, f, http.MethodGet, "/api/runs/"+list[0].ID, asJSON, ""); strings.Contains(got, string(ownID)) {
+	one := "/api/routines/" + list[0].Routine.ID
+	answered(t, f, http.MethodPost, one+"/plan", asJSON, `{}`)
+	f.s.routines.Wait()
+	if got := answered(t, f, http.MethodGet, one, asJSON, ""); !strings.Contains(got, `"runs"`) || strings.Contains(got, string(ownID)) {
 		t.Errorf("the ID is in %s", got)
 	}
 }

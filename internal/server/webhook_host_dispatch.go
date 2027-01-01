@@ -224,6 +224,9 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		case "deploy":
 			return d.s.deploys.Unattended(runCtx, st.ID, actor, before)
 		case webhooks.ActionUpdate:
+			if t.Step && t.Stopped {
+				return d.s.deploys.UpdateOfStopped(runCtx, st.ID, actor, before)
+			}
 			return d.s.deploys.UnattendedUpdate(runCtx, st.ID, actor, before)
 		case webhooks.ActionAutoUpdate:
 			if request.Change == nil {

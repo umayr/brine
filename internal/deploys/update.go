@@ -192,6 +192,19 @@ func (s *Service) unattendedUpdate(ctx context.Context, id store.StackID, by str
 	return s.unattended(ctx, u.stack, u.In, before)
 }
 
+// UpdateOfStopped is UnattendedUpdate for a routine that stopped the stack
+// itself: being stopped does not keep it from its update.
+func (s *Service) UpdateOfStopped(ctx context.Context, id store.StackID, by string, before func() error) (hostdeploy.AutomateResult, error) {
+	stack, err := s.stacks.Get(id)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	if why, _ := s.UpdateState(ctx, stack); why != StackStopped {
+		return s.UnattendedUpdate(ctx, id, by, before)
+	}
+	return s.unattendedUpdate(ctx, id, by, nil, before)
+}
+
 // leaveStopped refuses an unattended update of a stack that is not to be updated.
 func (s *Service) leaveStopped(ctx context.Context, st *store.Stack) error {
 	switch why, _ := s.UpdateState(ctx, st); why {

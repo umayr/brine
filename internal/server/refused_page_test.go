@@ -36,7 +36,7 @@ func TestRefusalsAreAPageOnlyForASignedInBrowser(t *testing.T) {
 	}{
 		{viewer, "/settings/git", "Not allowed", http.StatusForbidden, `href="/settings">Settings</a>`, true},
 		{owner, "/nowhere/<b>", "Not found", http.StatusNotFound, `href="/">Dashboard</a>`, false},
-		{owner, "/runs/none", "Not found", http.StatusNotFound, `href="/runs">Runs</a>`, false},
+		{owner, "/routines/none", "Not found", http.StatusNotFound, `href="/routines">Routines</a>`, false},
 	} {
 		w := ask(&tc.who, tc.path, html)
 		body := w.Body.String()

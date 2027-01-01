@@ -64,6 +64,7 @@ type syntheticHost struct {
 	existing []*agentapi.Container
 	unlisted bool // the containers cannot be read
 	verb     string
+	stopVerb string // is the verb of a plan to stop, where set
 	outcome  string // what Apply reports; "" ends the stream with no answer
 	reason   string // of the outcome, as is detail
 	detail   string
@@ -267,6 +268,9 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	verb := h.verb
 	if verb == "" {
 		verb = "create"
+	}
+	if h.stopVerb != "" && in.GetRequest().GetAction() == agentapi.DeployAction_DEPLOY_ACTION_STOP {
+		verb = h.stopVerb
 	}
 	plan := &agentapi.DeployPlan{Digest: "d", Runs: h.runs, Snapshots: h.saves, Images: h.images, Checks: h.checks, Hooks: h.hooks, Changes: []*agentapi.PlannedChange{
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},

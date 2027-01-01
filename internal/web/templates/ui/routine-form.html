@@ -1,0 +1,62 @@
+{{/* ui/routine-form: the name, schedule and steps of a routine. Data: web.routineFormData. routine-form.js adds, moves
+     and removes the steps, and keeps each step's chips as its menu is ticked. */ -}}
+{{define "ui/routine-form"}}<div class="ui-flow">
+  <header class="ui-head"><h1 class="ui-head-title"><bdi>{{.Title}}</bdi></h1></header>
+  {{if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Stacks not readable" "Role" "alert")}}
+  {{else if .JobsUnread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Some jobs not readable" "Role" "status")}}{{end}}
+  <form hx-post="{{.Post}}" hx-target="#routine-answer" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find [type=submit]" data-entries data-routine-form>
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <input type="hidden" name="version" value="{{.In.Version}}">
+    {{template "ui/row" (dict "For" "routine-name" "Label" "Name")}}
+    <input class="ui-input" id="routine-name" name="name" value="{{.In.Name}}" maxlength="60" required autocomplete="off"{{if not .In.Name}} autofocus{{end}}>
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "routine-day" "Label" "Schedule")}}
+    <select class="ui-select routine-day" id="routine-day" name="day" data-schedule-day>{{range .Days}}<option value="{{.Value}}"{{if .Picked}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+    <span class="routine-when" data-schedule-when{{if eq .Day "off"}} hidden{{end}}>
+      <input class="ui-input routine-time" type="time" id="routine-at" name="at" value="{{.Time}}" aria-label="Time" required{{if eq .Day "off"}} disabled{{end}}>
+      <input class="ui-input routine-zone" id="routine-zone" name="zone" value="{{.Zone}}" aria-label="Time zone" spellcheck="false"{{if .OwnZone}} data-own-zone{{end}}>
+    </span>
+    {{template "ui/row-end"}}
+    <div class="routine-steps" role="group" aria-labelledby="routine-steps-label">
+      <span id="routine-steps-label">Steps</span>
+      <div>
+        <ol data-steps>{{range .Steps}}{{template "routine-step" .}}{{end}}</ol>
+        <div><button type="button" id="routine-add-step" name="add-step" class="ui-button ui-button-outline" data-add-step>{{icon "plus"}}<span>Add step</span></button></div>
+      </div>
+    </div>
+    <template data-blank-step>{{template "routine-step" .Blank}}</template>
+    <template data-blank-chip>{{template "ui/pick-chip" (dict "Name" "" "Value" "" "Field" "")}}</template>
+    <div class="ui-save">
+      <button type="submit" id="routine-save" class="ui-button ui-button-primary">Save</button>
+      <a class="ui-button ui-button-ghost" href="{{.Cancel}}">Cancel</a>
+      <div class="ui-save-answer" id="routine-answer" role="status" aria-live="polite"></div>
+    </div>
+  </form>
+</div>{{end}}
+
+{{define "routine-step"}}<li class="routine-step" data-step="{{.Key}}">
+  <input type="hidden" name="step" value="{{.Key}}">
+  <span class="routine-num" data-step-num>{{.N}}</span>
+  <select class="ui-select routine-action" id="action-{{.Key}}" name="action-{{.Key}}" aria-label="Step {{.N}} action" data-step-action data-step-named>{{range .Actions}}<option value="{{.Value}}"{{if .Picked}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+  <div class="ui-picks" data-step-stacks{{if eq .Action "job"}} hidden{{end}}>
+    {{range .Chosen}}{{template "ui/pick-chip" (dict "Name" .Name "Value" .Value "Field" (print "on-" $.Key))}}{{end}}
+    {{template "ui/pick-menu" (dict "ID" .Key "N" .N "Options" .Stacks)}}
+  </div>
+  <div class="ui-picks" data-step-jobs{{if ne .Action "job"}} hidden{{end}}>
+    {{range $i, $picked := .Picked}}<select class="ui-select" {{if not $i}}id="job-{{$.Key}}" {{end}}name="job-{{$.Key}}" aria-label="Step {{$.N}} job" data-step-named>
+      <option value="">Choose a job</option>{{range $.Jobs}}<option value="{{.Value}}"{{if eq .Value $picked}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select>{{end}}
+  </div>
+  <span class="routine-fails">
+    <label for="fails-{{.Key}}">If it fails</label>
+    <select class="ui-select" id="fails-{{.Key}}" name="fails-{{.Key}}">
+      <option value="stop"{{if eq .OnFailure "stop"}} selected{{end}}>Stop</option>
+      <option value="continue"{{if eq .OnFailure "continue"}} selected{{end}}>Continue</option>
+    </select>
+  </span>
+  <span class="routine-moves">
+    <button type="button" class="ui-button ui-button-ghost ui-button-sm" aria-label="Move step {{.N}} up" data-step-up data-step-named{{if .First}} aria-disabled="true"{{end}}>{{icon "arrow-up"}}</button>
+    <button type="button" class="ui-button ui-button-ghost ui-button-sm" aria-label="Move step {{.N}} down" data-step-down data-step-named{{if .Last}} aria-disabled="true"{{end}}>{{icon "arrow-down"}}</button>
+    <button type="button" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove step {{.N}}" data-step-remove data-step-named>{{icon "x"}}</button>
+  </span>
+</li>{{end}}

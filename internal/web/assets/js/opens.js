@@ -62,6 +62,14 @@ document.addEventListener('invalid', event => {
   if (button) toggle(button, true);
 }, true);
 
+// What is open is drawn closed until the observer below has run, and htmx lays the page out in between to give back the
+// focus. The drawn element keeps its height meanwhile, so that the page does not scroll.
+document.addEventListener('htmx:beforeSwap', ({ detail: { target } }) => {
+  if (!target.querySelector('[aria-expanded="true"]')) return;
+  target.style.minHeight = `${target.getBoundingClientRect().height}px`; // not offsetHeight, which is rounded
+  setTimeout(() => { target.style.minHeight = ''; });
+});
+
 // Escape closes the innermost open part around the focus, and gives its button the focus.
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest?.('input:not([type="checkbox"]), textarea, select, .cm-editor')) return;

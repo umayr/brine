@@ -3,13 +3,13 @@
      docs/ui-components.md); the places then give way to it. A wide page shows neither this bar nor its sheet. */ -}}
 {{define "ui/more-pages"}}{{$at := .Of.Page}}{{$class := .Class}}
 {{- if and .Of.AuthEnabled (.Of.Opens "/activity")}}<a{{with $class}} class="{{.}}"{{end}} href="/activity"{{if eq $at "activity"}} aria-current="page"{{end}}>Activity</a>{{end}}
-{{if .Of.Opens "/runs"}}<a{{with $class}} class="{{.}}"{{end}} href="/runs"{{if eq $at "runs"}} aria-current="page"{{end}}>Runs</a>{{end}}{{end}}
+{{if .Of.Opens "/routines"}}<a{{with $class}} class="{{.}}"{{end}} href="/routines"{{if eq $at "routines"}} aria-current="page"{{end}}>Routines</a>{{end}}{{end}}
 {{define "ui/bar"}}<nav class="ui-bar ui-bar-nav" aria-label="Main navigation">
   <a href="{{.At "/"}}" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
   <a href="{{.At "/stacks"}}" {{if or (eq .Page "stacks") (eq .Page "recipes")}}aria-current="page"{{end}}>Stacks</a>
   {{if .Opens "/containers"}}<a href="{{.At "/containers"}}" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>{{end}}
   {{if .Opens "/hosts"}}<a href="{{.At "/hosts"}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>{{end}}
-  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Section "resources") (eq .Page "settings") (eq .Page "variables") (eq .Page "repositories") (eq .Page "activity") (eq .Page "runs")}} aria-current="true"{{end}}>More</button>
+  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Section "resources") (eq .Page "settings") (eq .Page "variables") (eq .Page "repositories") (eq .Page "activity") (eq .Page "routines")}} aria-current="true"{{end}}>More</button>
 </nav>
 <dialog id="places-sheet" class="ui-sheet" aria-label="More pages">
   <div class="ui-sheet-in" tabindex="-1" autofocus>
