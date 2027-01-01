@@ -379,6 +379,10 @@ func (h *routinePages) rail(ctx context.Context, v routines.View, run *routines.
 		}
 		if item.State == routines.Planned {
 			row.Brief = strings.Join(item.Changes, ", ")
+			// A job's only change is to run, which What says.
+			if row.Brief == "run "+row.What {
+				row.Brief = ""
+			}
 			if rec := h.reviewOf(ctx, item); rec != nil && link.At != "" {
 				if images := imageWords(rec); images != "" {
 					row.What, row.Brief = row.What+" "+images, ""
