@@ -36,6 +36,7 @@ type Parts struct {
 	Agents         *agents.Server
 	Groups         *groups.Service
 	Runs           *runs.Service
+	Routines       *Routines
 	Moves          *moves.Service
 	Versions       *history.History
 	// Names is to be given the handler once it is made: the parts name stacks by
@@ -67,6 +68,7 @@ func Open(dir string, stacks *store.FSStore, gr *git.Runner, on *deploys.Service
 	names := &Later{}
 	return Parts{
 		Names:          names,
+		Routines:       &Routines{},
 		Audit:          audit.Open(filepath.Join(dir, "audit"), audit.DefaultMaxBytes),
 		Secrets:        secretfiles.NewManager(secretfiles.NewStore(dir, stacks)),
 		RegistryLogins: registrylogin.Open(dir),
