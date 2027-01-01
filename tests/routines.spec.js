@@ -3,14 +3,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Routines: the list, a routine's page and its form, on the routines fixture
-// (cmd/brine-fixture-hosts --containers --routines). The seeded routines are only
-// read; what is run or changed is made here.
+// (cmd/brine-fixture-hosts --containers --routines): the real service over
+// synthetic stacks. The seeded routines are only read; what is run or changed is
+// made here.
 const base = process.env.BRINE_ROUTINES_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
 test.skip(!base || !password, 'Routines fixture required');
 
 const shots = process.env.BRINE_SHOTS_DIR;
-async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true }); } }
+async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true, animations: 'disabled' }); } }
 const noSideScroll = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
 // One sign-in for the file: the fixture limits them.
@@ -81,6 +82,8 @@ for (const theme of ['light', 'dark']) {
       await failed.press('Enter');
       await expect(failed).toHaveAttribute('aria-expanded', 'true');
       await expect(items(page).nth(1).getByRole('link')).toBeVisible();
+      await expect(failed).toHaveCSS('outline-style', 'none');
+      await expect(items(page).nth(1).locator('.ui-rail-card')).toHaveCSS('outline-style', 'solid');
       await noSideScroll(page);
       await snap(page, `failed-${theme}-${width}`);
       // A column of the grid shows that run.
@@ -115,8 +118,9 @@ for (const theme of ['light', 'dark']) {
     await page.locator('#routine-plan').press('Enter');
     await states(page, ['planned', 'planned']);
     await expect(page.locator('#routine-plan')).toHaveCount(0);
+    await expect(items(page).nth(0)).toContainText('update 1.118.0 → 1.119.1');
     await items(page).nth(0).locator('.ui-opens').press('Enter');
-    await expect(items(page).nth(0).locator('[data-changes]')).toContainText('recreate container photos');
+    await expect(items(page).nth(0).locator('[data-plan-diff]')).toContainText('example/photos:1.119.1');
     await snap(page, `plan-${theme}-1440`);
     await page.setViewportSize({ width: 390, height: 900 });
     await noSideScroll(page);
@@ -150,7 +154,8 @@ test('a running routine is stopped, and then deleted', async ({ page }) => {
   // Nothing is edited or deleted under a run.
   await expect(page.locator('#routine-more')).toHaveCount(0);
   await page.locator('#routine-stop').press('Enter');
-  await states(page, ['unknown', 'not_run']);
+  // What is in flight ends by itself.
+  await states(page, ['succeeded', 'not_run']);
   await expect(page.locator('#routine-status')).toContainText('Stopped');
 
   const name = page.url();
@@ -159,6 +164,43 @@ test('a running routine is stopped, and then deleted', async ({ page }) => {
   await page.locator('#confirm-modal').getByRole('button', { name: 'Delete routine' }).press('Enter');
   await page.waitForURL(url => url.pathname === '/routines');
   await expect(page.locator(`[data-routine="${new URL(name).pathname.split('/').pop()}"]`)).toHaveCount(0);
+});
+
+test('an opened row, the focus and the scroll stay while the panel reads itself again', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await open(page, '/routines/new');
+  await page.locator('#routine-name').fill('Watch');
+  await step(page, 0).locator('[data-step-action]').selectOption('backup');
+  // This backup never ends, so the run is under way for the whole test.
+  await pick(page, 0, 'mail');
+  await page.locator('#routine-add-step').press('Enter');
+  await step(page, 1).locator('[data-step-action]').selectOption('update');
+  await pick(page, 1, 'shop');
+  await page.locator('#routine-save').press('Enter');
+  await page.waitForURL(saved);
+  const panel = '/web' + new URL(page.url()).pathname;
+  await page.locator('#routine-plan').press('Enter');
+  await page.locator('#routine-run').press('Enter');
+  await states(page, ['running', 'planned']);
+
+  let reads = 0;
+  page.on('request', r => { if (new URL(r.url()).pathname.includes('/items/')) reads++; });
+  const opener = items(page).nth(1).locator('.ui-opens');
+  await opener.press('Enter');
+  const diff = items(page).nth(1).locator('[data-plan-diff]');
+  await expect(diff).toContainText('example/shop:1.119.1');
+  await diff.evaluate(el => { el.dataset.kept = 'yes'; });
+  await opener.focus();
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  const at = await page.evaluate(() => scrollY);
+  expect(at).toBeGreaterThan(0);
+
+  for (let i = 0; i < 2; i++) await page.waitForResponse(r => new URL(r.url()).pathname === panel, { timeout: 10000 });
+  await expect(opener).toHaveAttribute('aria-expanded', 'true');
+  await expect(opener).toBeFocused();
+  await expect(diff).toHaveAttribute('data-kept', 'yes');
+  expect(await page.evaluate(() => scrollY)).toBe(at);
+  expect(reads).toBe(1);
 });
 
 for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
@@ -178,7 +220,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
 
     await page.locator('#routine-day').selectOption('daily');
     await page.locator('#routine-at').fill('02:30');
-    await step(page, 0).locator('[data-step-action]').selectOption('backup');
+    await step(page, 0).locator('[data-step-action]').selectOption('restart');
     await pick(page, 0, 'documents', 'photos');
     await expect(page.locator('#add-0-wrong')).toHaveCount(0);
     // In the order they were chosen.
