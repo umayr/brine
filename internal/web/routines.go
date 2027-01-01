@@ -78,6 +78,7 @@ var routineActions = map[string]struct{ verb, noun string }{
 // those of the stack's page where it has them.
 var routineReasons = map[string]string{
 	"admission_denied":            "not admitted for a schedule",
+	"away_too_long":               "Brine was away over an hour",
 	"backup_source_not_approved":  "files not approved",
 	"backup_unreadable":           "backup not readable",
 	"bindings_changed":            "secret bindings changed",

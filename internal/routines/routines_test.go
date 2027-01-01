@@ -917,3 +917,81 @@ func TestTheEndOfARunIsWrittenOnceItCanBe(t *testing.T) {
 		}
 	}
 }
+
+// After a restart a run goes on only if Brine was away for at most an hour,
+// counted from the newest time in the run. One that asks waits however long.
+func TestARunGoesOnAfterARestartWithinTheHour(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		later  time.Duration
+		cause  Cause
+		then   string
+		want   State
+		reason string
+		sends  int
+	}{
+		"within the hour":        {time.Hour, ByPerson, "", Done, "", 2},
+		"later":                  {time.Hour + time.Second, ByPerson, "", Interrupted, away, 1},
+		"a webhook's, later":     {2 * time.Hour, ByWebhook, "", Interrupted, away, 1},
+		"one that was stopped":   {2 * time.Hour, ByPerson, "stop", Stopped, "", 1},
+		"one that asks, by then": {720 * time.Hour, ByPerson, "ask", Asking, "", 1},
+	} {
+		f := &fake{world: map[string]bool{}}
+		s, path := open(t, f)
+		now := start
+		s.now = func() time.Time { return now }
+		then := ""
+		if c.then == "ask" {
+			then, f.apply = Ask, map[string]State{"restart a": Failed}
+		}
+		r := save(t, s, step(Restart, then, "a", "b"))
+		// The file as Brine leaves it while the first item is in flight.
+		var file []byte
+		f.at = func(point string, it Item) {
+			if point == "sent" && it.ID == "a" && c.then != "ask" {
+				f.at = nil
+				if c.then == "stop" {
+					must(t, s.Halt(r.ID, s.all[0].Runs[0].ID))
+				}
+				file, _ = os.ReadFile(path)
+			}
+		}
+		if c.cause == ByWebhook {
+			_, err := s.Webhook(r.ID)
+			must(t, err)
+			s.Wait()
+		} else {
+			started(t, s, r.ID)
+		}
+		if file != nil {
+			must(t, os.WriteFile(path, file, 0o600))
+		}
+		sent := 1
+		f.sent = f.sent[:sent]
+		maps.DeleteFunc(f.world, func(id string, _ bool) bool { return id != "id-restart a" })
+		again := Open(path, f)
+		t.Cleanup(func() { again.Stop(); again.Wait() })
+		again.now = func() time.Time { return start.Add(c.later) }
+		f.outcome = Succeeded
+		if c.then == "ask" {
+			f.outcome = ""
+		}
+		again.Resume(ctx)
+		got := latest(t, again, r.ID)
+		if got.State != c.want || got.Reason != c.reason || len(f.sent) != c.sends {
+			t.Errorf("%s: %s %q %v sent %v", name, got.State, got.Reason, states(got), f.sent)
+		}
+		// What was under way is read, and what is left can be continued.
+		if c.want == Interrupted {
+			if !slices.Equal(states(got), []State{Succeeded, NotRun}) {
+				t.Errorf("%s: %v", name, states(got))
+			}
+			if next, err := again.Continue(ctx, r.ID, got.ID, alice); err != nil || len(next.Items) != 1 {
+				t.Errorf("%s: continue %+v %v", name, next.Items, err)
+			}
+			again.Wait()
+		}
+	}
+}

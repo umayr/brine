@@ -530,19 +530,34 @@ func (r Run) unsent() State {
 	return Pending
 }
 
-// Resume goes on with the runs that were running when Brine stopped, and asks
-// again what runs ask. It returns at once.
+// away is the Reason of a run that was running when Brine stopped, and that Brine
+// came back to too late to go on with.
+const away = "away_too_long"
+
+// leave ends a run that is not gone on with. What was under way is read for its
+// outcome as the run is looked at.
+func (w worker) leave(reason string) {
+	w.withdraw(w.was.Items)
+	w.end(Interrupted, reason)
+}
+
+// Resume goes on with the runs that were running when Brine stopped, if that is
+// no longer ago than a schedule may be late, and asks again what runs ask, which
+// wait however long. It returns at once.
 func (s *Service) Resume(ctx context.Context) {
 	s.mu.Lock()
 	// A file that cannot be read or written leaves nothing to go on with.
 	_ = s.sync()
-	var running, asking, ending []worker
+	var running, asking, abandoned, late []worker
 	for _, r := range s.all {
 		for _, run := range r.Runs {
 			restarted := run.State == Running && slices.Contains(s.left, run.ID)
 			switch {
 			case (restarted || run.State == Asking) && s.abandoned(r):
-				ending = append(ending, s.work(r, run))
+				abandoned = append(abandoned, s.work(r, run))
+			// One that a person stopped ends as stopped.
+			case restarted && run.Reason != stopping && s.now().Sub(run.latest()) > webhooks.LateLimit:
+				late = append(late, s.work(r, run))
 			case run.State == Asking && !s.hidden(r):
 				asking = append(asking, s.work(r, run))
 			// A hidden routine's run too, which is ended as interrupted.
@@ -555,9 +570,11 @@ func (s *Service) Resume(ctx context.Context) {
 	}
 	s.left = nil
 	s.mu.Unlock()
-	for _, w := range ending {
-		w.withdraw(w.was.Items)
-		w.end(Interrupted, "")
+	for _, w := range abandoned {
+		w.leave("")
+	}
+	for _, w := range late {
+		w.leave(away)
 	}
 	for _, w := range asking {
 		s.does.Asked(ctx, w.routine, w.was)

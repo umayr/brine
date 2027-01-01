@@ -221,6 +221,20 @@ func (r Run) CanContinue() bool {
 	return r.State == Failed || r.State == Stopped || r.State == Interrupted
 }
 
+// latest is the newest time written in the run, which is the last that Brine is
+// known to have been at it.
+func (r Run) latest() time.Time {
+	at := r.At
+	for _, it := range r.Items {
+		for _, t := range []time.Time{it.Started, it.Ended} {
+			if t.After(at) {
+				at = t
+			}
+		}
+	}
+	return at
+}
+
 // short is an item that ended without doing what it was for.
 func (i Item) short() bool {
 	return i.State == Failed || i.State == Refused || i.State == Unknown || i.State == Waiting
