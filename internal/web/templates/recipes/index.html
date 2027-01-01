@@ -1,6 +1,7 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Building blocks — Brine{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" .ParentHref "Label" "New stack")}}{{end}}
 
 {{define "content"}}
 <div class="ui-head">

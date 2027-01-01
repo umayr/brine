@@ -130,6 +130,7 @@ for (const theme of ['light', 'dark']) {
     for (const at of ['/repositories', '/repositories/homelab']) {
       await page.goto(base + at);
       await fits(page);
+      expect(await page.locator('.ui-table-cards td, .ui-meta > span').evaluateAll(all => all.every(td => td.getBoundingClientRect().right <= innerWidth && td.scrollWidth <= td.clientWidth + 1))).toBe(true);
       await page.screenshot({ path: info.outputPath(`phone${at.replaceAll('/', '-')}-${theme}.png`), fullPage: true });
     }
     await page.setViewportSize({ width: 1440, height: 900 });

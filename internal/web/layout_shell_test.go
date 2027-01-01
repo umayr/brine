@@ -35,7 +35,7 @@ func links(body, landmark string) []string {
 func TestShellNavigation(t *testing.T) {
 	t.Parallel()
 	body := renderShellPage(t, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
-	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Resources /resources", "Hosts /hosts", "Settings /settings", "Building blocks /recipes", "Repositories /repositories", "Runs /runs"}
+	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Resources /resources", "Hosts /hosts", "Runs /runs", "Settings /settings"}
 	if got := links(body, "Main navigation"); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("main nav %v, want %v", got, want)
 	}
@@ -66,7 +66,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 	current := func(page string) string {
 		body := renderShellPage(t, "settings/appearance.html", pageData{Page: page})
 		wide, phone, _ := strings.Cut(body, `class="ui-bar ui-bar-nav"`)
-		if sheet := map[string]string{"variables": "/settings", "recipes": "/recipes", "resources/networks": "/resources", "runs": "/runs"}[page]; !strings.Contains(phone, `href="`+sheet+`" aria-current="page"`) || !strings.Contains(phone, `aria-haspopup="dialog" aria-current="true"`) {
+		if sheet := map[string]string{"variables": "/settings", "repositories": "/settings", "resources/networks": "/resources", "runs": "/runs"}[page]; !strings.Contains(phone, `href="`+sheet+`" aria-current="page"`) || !strings.Contains(phone, `aria-haspopup="dialog" aria-current="true"`) {
 			t.Errorf("%s page is not current on a phone", page)
 		}
 		body = wide
@@ -80,8 +80,8 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 	if got := current("variables"); !strings.HasPrefix(got, "Settings") {
 		t.Errorf("variables page current: %q", got)
 	}
-	if got := current("recipes"); got != "Building blocks,Appearance" {
-		t.Errorf("recipes page current: %q", got)
+	if got := current("repositories"); !strings.HasPrefix(got, "Settings") {
+		t.Errorf("repositories page current: %q", got)
 	}
 	if got := current("resources/networks"); got != "Resources,Appearance" {
 		t.Errorf("resources page current: %q", got)
@@ -92,7 +92,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 }
 
 func TestSettingsSideNav(t *testing.T) {
-	want := []string{"Appearance /settings", "Live updates /settings/live-updates", "Logs /settings/logs", "People /settings/people", "API tokens /settings/tokens", "Agents /settings/agents", "Git /settings/git", "Catalogs /settings/catalogs", "Registries /settings/registries", "Secrets /settings/secrets", "Variables /variables", "Groups /settings/groups", "Updates /settings/updates", "Reliability /settings/reliability", "Files /settings/files", "Alerts /settings/alerts", "Webhooks /settings/webhooks", "Metrics history /settings/metrics-history", "Audit log /settings/audit", "General /settings/general", "Backup /settings/backup"}
+	want := []string{"Appearance /settings", "Live updates /settings/live-updates", "Logs /settings/logs", "People /settings/people", "API tokens /settings/tokens", "Agents /settings/agents", "Git /settings/git", "Repositories /repositories", "Catalogs /settings/catalogs", "Registries /settings/registries", "Secrets /settings/secrets", "Variables /variables", "Groups /settings/groups", "Updates /settings/updates", "Reliability /settings/reliability", "Files /settings/files", "Alerts /settings/alerts", "Webhooks /settings/webhooks", "Metrics history /settings/metrics-history", "Audit log /settings/audit", "General /settings/general", "Backup /settings/backup"}
 	pages := map[string]struct {
 		page, current string
 		data          any

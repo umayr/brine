@@ -30,13 +30,13 @@
       {{if .Local}}
       <form method="post" action="/stacks/{{$ref}}/variables" class="variables-row">
         <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
-        <div class="variables-name"><code>{{.Name}}</code>{{if .HasShared}}<span class="stack-help">Shared: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
+        <div class="variables-name"><code>{{breakName .Name}}</code>{{if .HasShared}}<span class="stack-help">Shared: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
         <input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.Name}}" name="value" value="{{.Value}}">
         <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" aria-label="Save {{.Name}}">Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete stack value for {{.Name}}" data-confirm-title="Delete stack variable" data-confirm="Delete the value of {{.Name}} for {{$name}}? The value is not kept. {{if .HasShared}}{{$name}} then uses the shared value.{{else}}{{$name}} loses the variable.{{end}}">Delete</button></div>
       </form>
       {{else}}
       <div class="variables-row">
-        <div class="variables-name"><code>{{.Name}}</code></div>
+        <div class="variables-name"><code>{{breakName .Name}}</code></div>
         <input class="ui-input ui-input-sm ui-mono" aria-label="Shared value for {{.Name}}" value="{{.Value}}" disabled>
         <div class="variables-actions"><span class="ui-cell-muted">Shared</span></div>
       </div>
@@ -45,7 +45,7 @@
     {{range .Variables.Offered}}
       <form method="post" action="/stacks/{{$ref}}/variables" class="variables-row" data-offered="{{.Name}}">
         <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
-        <div class="variables-name"><code>{{.Name}}</code><span class="stack-help">Not set{{if .HasDefault}} · default {{if .Default}}{{.Default}}{{else}}(empty){{end}}{{end}}</span></div>
+        <div class="variables-name"><code>{{breakName .Name}}</code><span class="stack-help">Not set{{if .HasDefault}} · default {{if .Default}}{{.Default}}{{else}}(empty){{end}}{{end}}</span></div>
         <input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.Name}}" name="value" placeholder="{{.Default}}" required>
         <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" aria-label="Save {{.Name}}">Save</button></div>
       </form>

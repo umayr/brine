@@ -3,7 +3,7 @@
 {{define "back"}}{{template "ui/back" (dict "Href" "/repositories" "Label" "Repositories")}}{{end}}
 {{define "content"}}
 {{$repo := .Repository}}{{$hosts := .Hosts}}
-<div class="inv repo ui-flow">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "repositories")}}<div class="ui-settings-body repo ui-flow">
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <header class="ui-head">
     {{if $repo.SyncError}}{{template "ui/mark" (dict "Kind" "unknown" "Label" "Not read")}}{{else}}{{template "ui/mark" (dict "Kind" "ok" "Label" "Read from its remote")}}{{end}}
@@ -93,5 +93,5 @@
     </form>
     <div id="repo-switch-review" aria-live="polite"></div>
   </section>{{end}}
-</div>
+</div></div>
 {{end}}
