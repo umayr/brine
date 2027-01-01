@@ -109,7 +109,9 @@ func (s *Service) withFile(saved []Group) []Group {
 			chosen := slices.ContainsFunc(was.Stacks, func(m Member) bool { return m.At == stack && m.Chosen })
 			_, name, _ := strings.Cut(stack, "/")
 			g.Stacks = append(g.Stacks, Member{Stack: id, Name: name, At: stack, Identity: identity, Chosen: chosen, Unreadable: err != nil})
-			ids = append(ids, identity)
+			if identity != "" {
+				ids = append(ids, identity)
+			}
 		}
 		s.resolved[g.ID] = ids
 		out = append(out, g)

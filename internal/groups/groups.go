@@ -250,7 +250,9 @@ func (s *Service) Identities(id string) ([]string, error) {
 	for _, g := range all {
 		if g.ID == id {
 			for _, m := range g.Stacks {
-				out = append(out, m.Identity)
+				if m.Identity != "" {
+					out = append(out, m.Identity)
+				}
 			}
 		}
 	}

@@ -243,6 +243,66 @@ func TestBeforePutsFoundationsBeforeTheGroups(t *testing.T) {
 	}
 }
 
+func TestOrderIsStableWhenNamesAndGroupsGoInACircle(t *testing.T) {
+	have := stacks{"x": "x1", "y": "y1", "z": "z1"}
+	s := Open(filepath.Join(t.TempDir(), "groups.json"), have)
+	save(t, s, Group{Name: "g", Stacks: members("x", "y")}) // x before y; names y "a", z "b", x "c"
+	got, err := s.Order([]store.Stack{{ID: "x", Name: "c"}, {ID: "y", Name: "a"}, {ID: "z", Name: "b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []store.StackID
+	for _, st := range got {
+		ids = append(ids, st.ID)
+	}
+	// y waits for x, x by name after z, so z, x, y.
+	if want := []store.StackID{"z", "x", "y"}; !slices.Equal(ids, want) {
+		t.Fatalf("order %v, want %v", ids, want)
+	}
+}
+
+func TestOrderTakesTheFirstNameWhenGroupsContradictEachOther(t *testing.T) {
+	have := stacks{"a": "a1", "b": "b1", "c": "c1"}
+	s := Open(filepath.Join(t.TempDir(), "groups.json"), have)
+	save(t, s, Group{Name: "g1", Stacks: members("a", "b")})
+	save(t, s, Group{Name: "g2", Stacks: members("b", "c")})
+	save(t, s, Group{Name: "g3", Stacks: members("c", "a")})
+	got, err := s.Order([]store.Stack{{ID: "a", Name: "a"}, {ID: "b", Name: "b"}, {ID: "c", Name: "c"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []store.StackID
+	for _, st := range got {
+		ids = append(ids, st.ID)
+	}
+	if want := []store.StackID{"a", "b", "c"}; !slices.Equal(ids, want) {
+		t.Fatalf("order %v, want %v", ids, want)
+	}
+}
+
+func TestMembersWithoutAnIdentityAreLeftOut(t *testing.T) {
+	have := stacks{"db": "db1", "web": "web1", "bad": "?"}
+	s := Open(filepath.Join(t.TempDir(), "groups.json"), have)
+	s.Fix(map[string][]string{"g": {"bad", "db", "web"}})
+	s.FixFoundations([]string{"bad"})
+	all, err := s.List()
+	if err != nil || len(all) != 1 {
+		t.Fatal(all, err)
+	}
+	if ids, err := s.Identities(all[0].ID); err != nil || !slices.Equal(ids, []string{"db1", "web1"}) {
+		t.Fatalf("identities %v %v", ids, err)
+	}
+	if ids, err := s.FoundationIdentities(); err != nil || len(ids) != 0 {
+		t.Fatalf("foundation identities %v %v", ids, err)
+	}
+	if got, err := s.Before("web1"); err != nil || !slices.Equal(got, []string{"db1"}) {
+		t.Fatalf("before web1 %v %v", got, err)
+	}
+	if got, err := s.Before("db1"); err != nil || len(got) != 0 {
+		t.Fatalf("before db1 %v %v", got, err)
+	}
+}
+
 func TestOrderStartsFoundationsThenGroupsThenNames(t *testing.T) {
 	have := stacks{"dns": "dns1", "auth": "auth1", "db": "db1", "app": "app1", "web": "web1", "alpha": "alpha1", "zeta": "zeta1"}
 	s := Open(filepath.Join(t.TempDir(), "groups.json"), have)

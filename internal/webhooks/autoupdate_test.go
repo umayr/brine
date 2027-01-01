@@ -15,10 +15,17 @@ type ruleDispatcher struct {
 	testDispatcher
 	changes []UpdateChange
 	busy    bool
+	// busyBy, when set, marks only the named stacks busy.
+	busyBy map[string]bool
 }
 
 func (d *ruleDispatcher) DueUpdates(context.Context, Trigger) []UpdateChange { return d.changes }
-func (d *ruleDispatcher) Busy(context.Context, Trigger) bool                 { return d.busy }
+func (d *ruleDispatcher) Busy(_ context.Context, t Trigger) bool {
+	if d.busyBy != nil {
+		return d.busyBy[t.StackID]
+	}
+	return d.busy
+}
 
 func rule(stack string) Trigger {
 	return Trigger{Name: "Updates of " + stack, StackID: stack, TargetID: "local", Action: ActionAutoUpdate, Enabled: true,
@@ -264,13 +271,34 @@ func TestAFoundationGoesInTheLastThirdOfItsWindow(t *testing.T) {
 	if got := queueCounts(t, s, ids, *now); got["app"] != 1 || got["dns"] != 0 {
 		t.Fatalf("queued %v at 03:00", got)
 	}
+	finish(t, s, TriggerResult{Status: "completed", Outcome: "success"})
+	// Another update is due for the app, but it cannot queue yet: the
+	// foundation waits for it before the last third, and not in the last third.
+	s.d.changes = []UpdateChange{change("db:1.2")}
+	s.d.busyBy = map[string]bool{"app": true}
 	*now = time.Date(2030, 1, 1, 3, 59, 0, 0, time.UTC)
-	if got := queueCounts(t, s, ids, *now); got["dns"] != 0 {
+	if got := queueCounts(t, s, ids, *now); got["app"] != 1 || got["dns"] != 0 {
 		t.Fatalf("dns queued before the last third: %v", got)
 	}
 	*now = time.Date(2030, 1, 1, 4, 1, 0, 0, time.UTC)
 	if got := queueCounts(t, s, ids, *now); got["dns"] != 1 {
 		t.Fatalf("dns held back past the last third: %v", got)
+	}
+}
+
+func TestAFoundationStillWaitsForARunningUpdateInTheLastThird(t *testing.T) {
+	t.Parallel()
+	s, now, ids := foundationRules(t, []string{"dns"}, "app", "dns")
+	*now = now.Add(2 * time.Hour)
+	if got := queueCounts(t, s, ids, *now); got["app"] != 1 || got["dns"] != 0 {
+		t.Fatalf("queued %v at 03:00", got)
+	}
+	if _, err := s.with(s.d).claimIncoming(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	*now = time.Date(2030, 1, 1, 4, 1, 0, 0, time.UTC)
+	if got := queueCounts(t, s, ids, *now); got["dns"] != 0 {
+		t.Fatalf("dns queued beside the app's running update: %v", got)
 	}
 }
 

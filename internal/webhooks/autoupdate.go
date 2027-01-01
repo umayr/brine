@@ -195,19 +195,8 @@ func (s *dispatching) foundationRank() map[string]int {
 }
 
 // foundationHeld reports whether another stack on the same host has an update
-// under way or due in an open window, which holds this foundation back.
+// due in an open window, which holds this foundation back.
 func (s *dispatching) foundationHeld(ctx context.Context, tx *sql.Tx, chooser UpdateChooser, t Trigger, now time.Time, rank map[string]int) (bool, error) {
-	running, e := records[IncomingRequest](ctx, tx, `SELECT record FROM incoming_requests WHERE status IN ('accepted','running') AND json_extract(CAST(binding AS TEXT),'$.target_id')=? AND json_extract(CAST(binding AS TEXT),'$.action')=? AND json_extract(CAST(binding AS TEXT),'$.stack_id')<>?`, t.TargetID, ActionAutoUpdate, t.StackID)
-	if e != nil {
-		return false, e
-	}
-	for _, r := range running {
-		if r.Binding.Schedule != nil {
-			if _, open := r.Binding.window(now); open {
-				return true, nil
-			}
-		}
-	}
 	others, e := records[Trigger](ctx, tx, `SELECT config FROM triggers WHERE `+listed+` AND json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.target_id')=?`, ActionAutoUpdate, t.TargetID)
 	if e != nil {
 		return false, e
@@ -238,9 +227,9 @@ func (s *dispatching) foundationHeld(ctx context.Context, tx *sql.Tx, chooser Up
 // queueUpdate queues the next change of a rule whose window is open, when it can
 // start now: nothing holds the stack, and no other rule's update is under way on
 // its target. A foundation waits while another stack on its host has an update
-// due or under way in an open window, except in the last third of its window;
-// among foundations the last in the list goes first. Each change is tried once
-// in a window, and none after a refusal that would meet them all. A refusal that
+// due in an open window, except in the last third of its window; among
+// foundations the last in the list goes first. Each change is tried once in a
+// window, and none after a refusal that would meet them all. A refusal that
 // passes counts as no try, but the next one waits longer each time.
 func (s *dispatching) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
 	start, end, open := t.bounds(now)
@@ -248,7 +237,8 @@ func (s *dispatching) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, no
 	if !open || !ok {
 		return nil
 	}
-	held, e := count(ctx, tx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.target_id')=? AND json_extract(CAST(binding AS TEXT),'$.stack_id')=?`, t.TargetID, t.StackID)
+	held, e := count(ctx, tx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.target_id')=?
+ AND (json_extract(CAST(binding AS TEXT),'$.stack_id')=? OR status<>'unknown' AND json_extract(CAST(binding AS TEXT),'$.action')=?)`, t.TargetID, t.StackID, ActionAutoUpdate)
 	if e != nil || held > 0 {
 		return e
 	}
@@ -259,11 +249,6 @@ func (s *dispatching) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, no
 			if held, e := s.foundationHeld(ctx, tx, chooser, t, now, rank); e != nil || held {
 				return e
 			}
-		}
-	} else {
-		held, e := count(ctx, tx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.target_id')=? AND status<>'unknown' AND json_extract(CAST(binding AS TEXT),'$.action')=? AND json_extract(CAST(binding AS TEXT),'$.stack_id')<>?`, t.TargetID, ActionAutoUpdate, t.StackID)
-		if e != nil || held > 0 {
-			return e
 		}
 	}
 	if total, _, e := queueSize(ctx, tx); e != nil || total >= maxRequests {

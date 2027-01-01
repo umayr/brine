@@ -139,29 +139,23 @@ func (s *Service) SaveFoundations(members []Member) error {
 	return nil
 }
 
-// Before is the identities of the stacks that come before a stack: a
-// foundation comes before every stack that is not one, and foundations come in
-// their order; for the rest, the first group by name that holds both says which
-// is first, and a group never puts a stack before a foundation.
-func (s *Service) Before(stackID string) ([]string, error) {
-	all, err := s.List()
-	if err != nil {
-		return nil, err
-	}
-	found, err := s.Foundations()
-	if err != nil {
-		return nil, err
+// beforeOf is Before over groups and foundations already read.
+func beforeOf(stackID string, all []Group, found []Member) []string {
+	if stackID == "" {
+		return nil
 	}
 	var out []string
 	if fi := slices.IndexFunc(found, func(m Member) bool { return m.Identity == stackID }); fi >= 0 {
 		for _, m := range found[:fi] {
-			out = append(out, m.Identity)
+			if m.Identity != "" {
+				out = append(out, m.Identity)
+			}
 		}
-		return out, nil
+		return out
 	}
 	decided := map[string]bool{stackID: true}
 	for _, m := range found {
-		if !decided[m.Identity] {
+		if m.Identity != "" && !decided[m.Identity] {
 			decided[m.Identity] = true
 			out = append(out, m.Identity)
 		}
@@ -172,20 +166,40 @@ func (s *Service) Before(stackID string) ([]string, error) {
 			continue
 		}
 		for i, m := range g.Stacks {
-			if !decided[m.Identity] {
-				decided[m.Identity] = true
-				if i < own {
-					out = append(out, m.Identity)
-				}
+			if m.Identity == "" || decided[m.Identity] {
+				continue
+			}
+			decided[m.Identity] = true
+			if i < own {
+				out = append(out, m.Identity)
 			}
 		}
 	}
-	return out, nil
+	return out
+}
+
+// Before is the identities of the stacks that come before a stack: a
+// foundation comes before every stack that is not one, and foundations come in
+// their order; for the rest, the first group by name that holds both says which
+// is first, and a group never puts a stack before a foundation. A member
+// without an identity is left out.
+func (s *Service) Before(stackID string) ([]string, error) {
+	all, err := s.List()
+	if err != nil {
+		return nil, err
+	}
+	found, err := s.Foundations()
+	if err != nil {
+		return nil, err
+	}
+	return beforeOf(stackID, all, found), nil
 }
 
 // Order is stacks in the order to start them: foundations first, in their
-// order, then by the order of the groups and then by name. The order is stable:
-// stacks that nothing tells apart keep the order they came in.
+// order, then by the groups and then by name. It takes the first stack by name
+// whose stacks before it, among those given, are already taken; where groups
+// contradict each other and none is left, it takes the first by name. The order
+// is stable.
 func (s *Service) Order(stacks []store.Stack) ([]store.Stack, error) {
 	all, err := s.List()
 	if err != nil {
@@ -195,39 +209,46 @@ func (s *Service) Order(stacks []store.Stack) ([]store.Stack, error) {
 	if err != nil {
 		return nil, err
 	}
-	rank := map[string]int{}
-	for i, m := range found {
-		if _, ok := rank[m.Identity]; !ok && m.Identity != "" {
-			rank[m.Identity] = i
-		}
-	}
 	out := slices.Clone(stacks)
-	identities := make(map[store.StackID]string, len(out))
-	for _, st := range out {
-		identity, _, err := s.lookup.Stack(st.ID)
-		if err == nil {
-			identities[st.ID] = identity
+	slices.SortStableFunc(out, func(a, b store.Stack) int { return cmp.Compare(a.Name, b.Name) })
+	ids := make([]string, len(out))
+	need := make([][]string, len(out))
+	given := map[string]bool{}
+	for i, st := range out {
+		if identity, _, err := s.lookup.Stack(st.ID); err == nil && identity != "" {
+			ids[i], given[identity] = identity, true
+			need[i] = beforeOf(identity, all, found)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b store.Stack) int {
-		ia, ib := identities[a.ID], identities[b.ID]
-		ra, oka := rank[ia]
-		rb, okb := rank[ib]
-		switch {
-		case oka && okb:
-			return cmp.Compare(ra, rb)
-		case oka:
-			return -1
-		case okb:
-			return 1
-		}
-		for _, g := range all {
-			x, y := g.index(ia), g.index(ib)
-			if x >= 0 && y >= 0 && x != y {
-				return cmp.Compare(x, y)
+	taken := map[string]bool{}
+	used := make([]bool, len(out))
+	result := make([]store.Stack, 0, len(out))
+	for len(result) < len(out) {
+		pick := -1
+		for i := range out {
+			if used[i] {
+				continue
+			}
+			if pick < 0 {
+				pick = i
+			}
+			ready := true
+			for _, before := range need[i] {
+				if given[before] && !taken[before] {
+					ready = false
+					break
+				}
+			}
+			if ready {
+				pick = i
+				break
 			}
 		}
-		return cmp.Compare(a.Name, b.Name)
-	})
-	return out, nil
+		used[pick] = true
+		if ids[pick] != "" {
+			taken[ids[pick]] = true
+		}
+		result = append(result, out[pick])
+	}
+	return result, nil
 }
