@@ -494,3 +494,26 @@ func TestTryAgainAndASecondPersonsApproval(t *testing.T) {
 		}
 	}
 }
+
+// A run goes on after a restart for whoever may deploy every stack, also where a
+// line gives them more on one.
+func TestWhoseRunGoesOnAfterARestart(t *testing.T) {
+	t.Parallel()
+	f := newHeldFixture(t)
+	for _, c := range []struct {
+		name  string
+		lines []auth.Line
+		may   bool
+	}{
+		{"eve", []auth.Line{{All: true, Level: auth.LevelDeploy}, stackLine(f.mine, auth.LevelEdit)}, true},
+		{"fay", []auth.Line{{All: true, Level: auth.LevelView}, stackLine(f.mine, auth.LevelDeploy)}, false},
+		{"gus", []auth.Line{stackLine(f.mine, auth.LevelDeploy)}, false},
+	} {
+		var grant auth.Grant
+		f.asPerson(f.held(t, c.name, c.lines...), "/settings/tokens", nil, func(r *http.Request) { grant, _ = f.authn.Grant(r.Context()) })
+		ctx, ok := f.authn.ResumeAll(t.Context(), grant)
+		if role, _ := auth.ContextRole(ctx); ok != c.may || ok && role != auth.RoleDeployer {
+			t.Errorf("%s: %v as %v", c.name, ok, role)
+		}
+	}
+}
