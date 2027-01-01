@@ -36,7 +36,7 @@ The token stays in your shell history and client settings. Never paste it into a
 ## Review a draft
 
 :::caution
-After **Accept**, schedules, triggers, runs, backups and the API are refused for the stack until your own **Apply** succeeds. A scheduled stop then leaves the app running.
+After **Accept**, schedules, triggers, routines, backups and the API are refused for the stack until your own **Apply** succeeds. A scheduled stop then leaves the app running.
 :::
 
 A [proposal from a person](/access/people/#propose-a-change) is reviewed the same way.

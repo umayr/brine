@@ -3,7 +3,7 @@ title: Schedules and webhooks
 description: Start stack actions on a schedule, from a signed request or a Git push, and receive Brine's events.
 ---
 
-Run stack actions on a schedule or request, and receive events.
+Run stack actions on a schedule or request, and receive events. To run several stacks in order, make a [routine](/automation/routines/).
 
 Set up both under **Settings → Webhooks**.
 

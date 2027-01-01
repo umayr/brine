@@ -36,7 +36,7 @@ Use this kind for scripts and the [command line](/automation/command-line/). Cho
 
 | It may | Allows |
 |---|---|
-| **Read what is running, logs and results** | Stacks, containers, logs, results, found updates, snapshots, backups and runs |
+| **Read what is running, logs and results** | Stacks, containers, logs, results, found updates, snapshots, backups and routines |
 | **Also plan, which shows values, and check for updates** | Plan, which replaces a waiting plan, and check for newer images |
 | **Also deploy, update, start, stop, restart and run jobs** | Apply a plan and do those actions |
 

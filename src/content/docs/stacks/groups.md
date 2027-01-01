@@ -1,13 +1,9 @@
 ---
-title: Run stacks together
-description: Gather stacks into groups, and plan, update, restart or back up several in order.
+title: Group stacks
+description: Gather stacks into groups, and make a routine of a group in one press.
 ---
 
-Act on several stacks at once, in the order you choose.
-
-:::caution
-A run stops at a step that fails, is refused, needs a second person or ends unknown. Stacks already done are not rolled back.
-:::
+Keep stacks that go together in a group, in the order they belong.
 
 ## Make a group
 
@@ -17,51 +13,16 @@ A run stops at a step that fails, is refused, needs a second person or ends unkn
 
 ![Settings, Groups with two groups](shot:groups)
 
-## Act on a group
+## Make a routine from a group
 
-1. On **Stacks**, press **By group**.
-2. Under the group, press **Plan**, **Update**, **Restart**, **Stop** or **Start**. A new run opens.
-3. Press **Save run**, then **Plan run**, then **Run**. Nothing is sent before **Run**.
+On **Stacks**, choose a group (press **By group** to see them together), or open **Settings → Groups**. Press **Plan**, **Update**, **Restart**, **Stop** or **Start** beside the group. Brine opens **New routine** with its stacks and action chosen. Type a **Name**, press **Save**, then [plan and run it](/automation/routines/).
 
-Stacks go one after another. A stop goes from the last stack to the first. Removing a group removes no stack.
-
-## Save a run
-
-1. Open **Runs** in the menu, next to **Settings** (under **More** on a phone).
-2. Press **New run**.
-3. Choose deploy, update, restart, stop, start or back up.
-4. Pick the stacks, order them and press **Save run**.
-5. Press **Plan run**. It changes nothing, but an update pulls images.
-6. Press **Run**. Only the person who planned it can start it.
-
-![A run over several stacks with its steps](shot:runs)
-
-If one stack is refused, the run cannot start.
-
-## Run it every day
-
-Give the run a daily time and time zone. A back-up step needs a [backup](/backups/daily/) of the stack.
-
-<details>
-<summary>If a run skips a stack or does not finish</summary>
-
-- A stack with nothing newer shows **Up to date** and gets nothing.
-- An update run marks a stopped stack **Skipped**. Press **Update** on the stack's page. A crashed stack is updated.
-- An update rolls back a failed step where the host can.
-- An update run deletes no expired saved data and removes no service. Do those on the stack's page.
-- A scheduled run up to an hour late still starts. Later, or while the previous one runs, it is skipped.
-- If Brine restarts in the middle, the run is **Interrupted**. Make a new run for the rest.
-- Saving or changing a scheduled run needs an owner signed in with a browser.
-- Signing out or losing the role stops a run that you started.
-
-A saved run keeps its list of stacks, even if the group changes.
-
-</details>
+Removing a group removes no stack.
 
 <details>
 <summary>Start stacks in order after a reboot</summary>
 
-The engine starts containers in its own order, which Brine cannot set. Where [Brine starts apps itself](/stacks/keep-running/), a stack waits for those before it, for at most a few minutes. It uses the first group, by name, that holds both.
+The engine starts containers in its own order, which Brine cannot set. Where [Brine starts apps itself](/stacks/keep-running/), a stack waits for those before it, for at most a few minutes. A [foundation](/stacks/keep-running/#start-first-update-last) comes before every other stack. Elsewhere the first group by name that holds both says which is first.
 
 </details>
 

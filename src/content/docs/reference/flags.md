@@ -114,11 +114,12 @@ Flags of [`brinectl`](/automation/command-line/) go before or after the argument
 | `--json` | all | Print JSON |
 | `--insecure-http` | all | Allow `http://` to another machine, which sends the token unencrypted |
 | `-m "message"` | `deploy` | Commit every change in the folder first |
-| `--yes` | `deploy`, `goback` | Do not ask. Needed without a terminal |
+| `--yes` | `deploy`, `goback`, `run` | Do not ask. Needed without a terminal |
 | `--to ID` | `goback` | The deploy to go back to: 8 or more characters from `history`. Default: the one before |
 | `--no-rollback` | `update` | Leave a failed update as it is. Needed where the host cannot roll back |
 | `--wait` | `apply`, `update`, `backup`, `job run` | Follow to the end. On, but off for `job run`. `--wait=false` returns once sent |
-| `--timeout TIME` | `clone`, `diff`, `deploy`, `plan`, `apply`, `update`, `goback`, `restart`, `stop`, `start`, `backup`, `job run` | How long to wait, `30m` |
+| `--stop-anyway SERVICES` | `deploy`, `apply`, `update`, `goback`, `restart`, `stop`, `backup` | Stop these services though they said not now, as `game,web`. Also goes ahead when a `beforeStop` job failed. Can repeat |
+| `--timeout TIME` | `clone`, `diff`, `deploy`, `plan`, `apply`, `update`, `goback`, `restart`, `stop`, `start`, `backup`, `job run`, `run`, `answer` | How long to wait, `30m`. `2h` for `run` and `answer` |
 | `--follow` | `logs` | Go on printing |
 | `--tail N` | `logs` | Last lines of each container, `100` |
 | `--all` | `updates` | Every stack, also in a stack's folder |
@@ -137,7 +138,7 @@ These variables replace the saved file. Set the address and a token together.
 
 ### What a token may run
 
-The reading commands are `stacks`, `status`, `history`, `logs`, `attention`, `updates`, `jobs`, `job log`, `snapshots` and `runs`.
+The reading commands are `stacks`, `status`, `history`, `logs`, `attention`, `updates`, `jobs`, `job log`, `snapshots` and `routines`.
 
 | Token | Runs |
 |---|---|

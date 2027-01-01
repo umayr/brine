@@ -32,6 +32,19 @@ groups {
     "nas/photos"
   }
 }
+foundations {
+  "nas/dns"
+  "nas/auth"
+}
+routines {
+  ["Nightly backups"] {
+    schedule { at = "03:00"; day = "sun"; zone = "Europe/Berlin" }
+    steps {
+      new { backup { "local/photos"; "local/notes" }; onFailure = "continue" }
+      new { job { "nas/offsite/copy" }; onFailure = "ask" }
+    }
+  }
+}
 metrics = true
 alerts {
   ["phone"] {
@@ -46,8 +59,8 @@ alerts {
 
 - A setting in the file shows **Set by file** and cannot be changed in the page or the API.
 - Take it out and restart, and the value saved in Brine is back.
-- A group, alert or backup destination replaces a saved one of the same name. A group keeps its note and update rule, and an alert keeps which stacks it is about.
-- A group lists `host/name`. `local` is Brine's own host.
+- A group, routine, alert or backup destination replaces a saved one of the same name. A group keeps its note and update rule, and an alert keeps which stacks it is about. A routine named here cannot be changed or deleted in Brine.
+- A group or foundation lists `host/name`. `local` is Brine's own host.
 - A flag on the command line wins over the file.
 
 ## Secrets
@@ -77,12 +90,14 @@ The file never holds a secret. It names a file that does: an absolute path, one 
 | `git` | `pollInterval` (1 min or more), `submodules`, `submoduleHosts` |
 | `networks` | `range` |
 | `groups` | Name, then stacks in start order |
+| `foundations` | Stacks that start first and update last, as `host/name`, in order |
+| `routines` | Name, then `schedule` (`at`, optional `day` and `zone`) and `steps` (one of `deploy`, `update`, `restart`, `stop`, `start`, `backup`, `job`; `onFailure` is `stop`, `continue` or `ask`) |
 | `alerts` | Name, then the fields above |
 | `destinations` | `kind` (`restic`, `rclone`), `address`, `keep` (default 7), `readBackEvery` (default 30 days), `secret`, `variables` |
 | `backup` (of Brine) | `enabled`, `folder`, `every` (`0.s` is by hand), `keep` |
 | `agents` | `enabled`, `tools` |
 | `tokens` | `endAfter` |
-| `warnings` | `noBackup`, `changedOutside`, `diskFull`, `triggerExpired` |
+| `warnings` | `noBackup`, `changedOutside`, `diskFull`, `triggerExpired`, `notNow` |
 | `metricsHistory` | `enabled`, `keep` |
 | `signIn` | `publicUrl`, `issuer`, `clientId`, `clientSecretFile`, `ownerGroup`, `deployerGroup`, `viewerGroup`, `groupsClaim` |
 | `metrics`, `webhooks`, `console`, `gitAccess` | `true` or `false` |
@@ -100,4 +115,4 @@ With `folder` and `keep` but no `every`, Brine backs up only by hand.
 
 ## What it cannot set
 
-People, passwords, tokens, keys, paired hosts, stacks, variables, repositories, Git and registry logins, catalogs, secret providers, webhooks, schedules and triggers, requiring a second factor, the Files page, what a stack made from a running app starts with, and which stacks an alert is about.
+People, passwords, tokens, keys, paired hosts, stacks, variables, repositories, Git and registry logins, catalogs, secret providers, stack webhooks and triggers, requiring a second factor, the Files page, what a stack made from a running app starts with, and which stacks an alert is about.

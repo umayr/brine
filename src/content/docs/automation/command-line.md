@@ -97,7 +97,9 @@ It lists what **Needs attention** shows, and ends with exit code 6 if something 
 | `restart STACK`, `stop`, `start` | Restart, stop or start |
 | `jobs`, `job run`, `job log` | List, run and read a stack's [jobs](/stacks/jobs/) |
 | `backup STACK`, `snapshots STACK` | Back up now, or list saved data |
-| `runs [ID]` | Show saved runs |
+| `routines` | List the [routines](/automation/routines/) |
+| `run NAME` | Plan a routine, ask, and follow it to its end. Add `--yes` without a terminal |
+| `answer NAME again\|skip\|stop` | Answer a routine that waits for you |
 | `open STACK` | Open the stack's page |
 
 `STACK` is `host/name`, such as `nas/media`. In a stack's folder, leave it out. See every [flag and exit code](/reference/flags/#brinectl).
@@ -130,6 +132,8 @@ Add `--yes` where it would ask, and `--json` for output to read. To update a sta
 0 4 * * * docker run --rm --entrypoint brinectl -v /etc/brine-token:/token:ro -e BRINE_TOKEN_FILE=/token -e BRINE_URL=https://brine.example.com ghcr.io/umayr/brine:v%VERSION% update nas/photos
 ```
 
+To run a routine from a script, use `brinectl run NAME --yes`.
+
 In GitHub Actions, where the runner must reach Brine:
 
 ```yaml
@@ -145,7 +149,7 @@ In GitHub Actions, where the runner must reach Brine:
 <details>
 <summary>Your scripts use <code>brine plan</code> or <code>brine apply</code></summary>
 
-These commands moved to `brinectl`, and `brine` now runs only the server and the agent. Change `brine` to `brinectl` in your scripts. `brine run ID` is now `brinectl runs ID`.
+These commands moved to `brinectl`, and `brine` now runs only the server and the agent. Change `brine` to `brinectl` in your scripts. A saved run is now a routine: use `brinectl routines`.
 
 </details>
 

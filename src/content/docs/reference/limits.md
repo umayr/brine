@@ -7,11 +7,12 @@ Check what Brine does not do before you rely on it.
 
 **May** marks what has not been confirmed on a real system.
 
-## Stacks, groups and runs
+## Stacks, groups and routines
 
 - A stack has one host. Changing it moves no data; [move the stack](/stacks/move/).
-- A run does its stacks one at a time. A restart of Brine ends it.
-- [Groups](/stacks/groups/) order only apps that Brine starts, not those the engine starts.
+- A routine does its stacks one at a time. After a restart, a run that was planning ends **interrupted**. One that was running goes on if a schedule or webhook started it, or if whoever started it may still deploy every stack.
+- Brine keeps at most 50 routines, 20 steps in each and 100 stacks over its steps. It keeps the last 10 runs of each.
+- A foundation list holds at most 20 stacks. [Groups](/stacks/groups/) and [foundations](/stacks/keep-running/#start-first-update-last) order only apps that Brine starts, not those the engine starts.
 - Brine does not build images, and does not run Swarm or Kubernetes.
 
 ## Updates

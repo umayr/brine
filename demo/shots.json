@@ -39,7 +39,7 @@
   "git-access": "Settings, Git with Git access on and the address to clone",
   "git-push": "The review of a push from the editor to Git",
   "groups": "Settings, Groups with two groups of stacks",
-  "runs": "A run over several stacks with its steps",
+  "routines": "A routine with its steps",
   "move": "Moving a stack to another host: the review",
   "alerts": "Settings, Alerts with one destination",
   "webhooks": "Settings, Webhooks with a trigger and a schedule",

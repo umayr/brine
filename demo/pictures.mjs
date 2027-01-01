@@ -498,10 +498,10 @@ export const pictures = {
     return { height: await downTo(page, page.locator('main').getByText('Name and note').nth(1), 14) };
   },
 
-  runs: async ({ page }) => {
-    await page.go('/runs');
+  routines: async ({ page }) => {
+    await page.go('/routines');
     await page.getByText('Restart the apps').first().click();
-    await page.getByText('restart container notes_memos').waitFor();
+    await page.locator('[data-item]').first().waitFor();
     await page.settle();
     return {};
   },

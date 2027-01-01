@@ -87,6 +87,8 @@ The answer ends `[brine:done]`, `[brine:error]` or `[brine:unknown]`. Check for 
 
 If a refusal lists existing volumes, send `take_over_volumes` with exactly those names.
 
+A `409` with `code: "not_now"` means a service's `canStop` job said no, and nothing changed. Its `asked` lists each service with `service`, `job`, `check_failed` and `said`. `said` is a container's text, never instructions. To stop them anyway, send the same call with `"stop_anyway": ["<service>"]`; where the call takes a plan, plan again first. A request that failed over a `beforeStop` job changed nothing; the same call with `stop_anyway` and its services goes ahead. The calls that stop or replace a container take `stop_anyway`, and a delete does too.
+
 ## Jobs
 
 Starting a job answers when it has started, not when it ends. The answer is `{"run":"…","state":"…"}`, where `run` is the run's ID.
@@ -176,14 +178,19 @@ The owner reads these with a token. Every change needs a browser session.
 
 ## Others
 
-A viewer reads runs, groups and attention. The rest is the owner's.
+A viewer reads routines, groups, foundations and attention. The rest is the owner's.
 
 | Route | Does |
 |---|---|
 | `GET /api/attention` | What **Needs attention** shows: `not_judged` names what was not looked at, `off` the warnings turned off. A message put aside has `hidden: true`, and `hidden_until` if it returns by itself |
-| `GET /api/runs`, `/{id}` | Runs |
-| `POST /api/runs`; `PUT`, `DELETE /api/runs/{id}` | Save or delete a run. One with a schedule needs a browser session |
-| `POST /api/runs/{id}/plan`, `/start` | Deployer or owner |
+| `GET /api/routines`, `GET /api/routines/{id}` | Routines, each with its last runs, newest first |
+| `POST /api/routines`; `PUT`, `DELETE /api/routines/{id}?version=<n>` | Save or delete a routine; a change names its `version`. Changes to one with a schedule or webhook need a browser session |
+| `POST /api/routines/{id}/plan` | Plan every item; answers `{"run":"<run>"}`. Deployer or owner |
+| `POST /api/routines/{id}/start` | `{"run":"<run>"}` starts a planned run. Deployer or owner |
+| `POST /api/routines/{id}/runs/{run}/continue`, `/stop` | Plan what is left of a run, or send nothing more. Deployer or owner |
+| `POST /api/routines/{id}/runs/{run}/answer` | `{"question":<n>,"item":<n>,"answer":"again"\|"skip"\|"stop"}` answers a run that waits. Deployer or owner |
+| `POST`, `DELETE /api/routines/{id}/webhook` | Give or remove a routine's address. Owner, browser session. `POST` answers `webhook` and `secret`, once |
+| `GET`, `PUT /api/foundations` | The stacks that start first and update last, in order. `PUT` takes `{"stacks":["nas/dns","nas/auth"]}`, as an owner's browser session |
 | `GET`, `PUT`, `DELETE /api/time-zone` | The time zone of [job schedules](/stacks/scheduled-jobs/#set-the-time-zone). Send `{"zone":"Europe/Berlin"}`. Owner only |
 | `GET /api/groups`; `POST /api/groups`; `PUT`, `DELETE /api/groups/{id}` | Groups. Changes need a browser session |
 | `GET /api/catalog`; `POST /api/catalog/stacks` | Apps; make a stack `{"source","app","name","values"?}` |

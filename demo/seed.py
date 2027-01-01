@@ -226,28 +226,28 @@ for name in ("linkding", "wiki", "sync"):
 b.api("POST", "/api/stacks", {"name": "linkding", "compose": {"host": "local", "project": "linkding"}}, ok=(201,))
 
 
-# ---- groups, runs, schedules, alerts
+# ---- groups, routines, schedules, alerts
 
-say("groups, a run, a schedule, a trigger and an alert destination")
+say("groups, a routine, a schedule, a trigger and an alert destination")
 for name, note, stacks in [
         ("media", "Films, music and photos", ["local/media", "local/photos"]),
         ("apps", "What the family opens", ["local/home", "local/files", "local/notes", "local/passwords"]),
         ("network", "Keeps the house online", ["pi/dns", "pi/status", "local/monitoring"])]:
     b.send_json("POST", "/api/groups", {"name": name, "note": note, "stacks": stacks})
-evening = b.send_json("POST", "/api/runs", {"name": "Restart the apps", "action": "restart",
-                                              "stacks": ["local/home", "local/files", "local/notes"]})
-runs = evening.get("id") or evening["run"]["id"]
-execution = b.send_json("POST", f"/api/runs/{runs}/plan")["execution"]
+evening = b.send_json("POST", "/api/routines", {"name": "Restart the apps", "steps": [
+    {"action": "restart", "on": ["local/home", "local/files", "local/notes"], "on_failure": "stop"}]})
+routine = evening["id"]
+run = b.send_json("POST", f"/api/routines/{routine}/plan")["run"]
 
 
-def execution_state():
-    found = b.send_json("GET", f"/api/runs/{runs}")
-    return next(e for e in (found.get("executions") or found["run"]["executions"]) if e["id"] == execution)
+def routine_state():
+    found = b.send_json("GET", f"/api/routines/{routine}")
+    return next(r for r in found["runs"] if r["id"] == run)["state"]
 
 
-wait_for(lambda: execution_state()["state"] == "planned", "the run to be planned")
-b.send_json("POST", f"/api/runs/{runs}/start", {"execution": execution})
-wait_for(lambda: execution_state()["state"] not in ("running", "planned"), "the run to end", 300)
+wait_for(lambda: routine_state() == "planned", "the routine to be planned")
+b.send_json("POST", f"/api/routines/{routine}/start", {"run": run})
+wait_for(lambda: routine_state() not in ("running", "planning"), "the routine to end", 300)
 
 options = b.send_json("GET", "/api/webhooks")["options"]
 

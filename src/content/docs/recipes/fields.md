@@ -115,11 +115,14 @@ images can carry their own check.
 
 | Field | Meaning |
 |---|---|
+| `canStop` | List of job names asked whether the running container may be stopped before anything stops, replaces, restarts or removes it. Exit 0 is yes; any other is not now. 30 s without a `timeout` |
+| `beforeStop` | List of job names run once every `canStop` job said yes, before anything is stopped, saved or replaced. One that fails ends the request with nothing stopped. Not on going back after a failed update |
 | `beforeUp`, `afterUp` | Entries by job name, such as `["migrate"] {}`. `onChange` is `"create"`, `"replace"` or `"createOrReplace"` (default) |
 | `check` | List of job names that [check the app](/stacks/jobs/#check-an-update), such as `{ "works" }` |
+| `afterStart` | List of job names run after every start of the container, once it is ready and after `afterUp`. One that fails leaves the change applied |
 | `beforeDown`, `afterDown` | List of job names, such as `{ "drain" }` |
 
-Jobs of one list run in the order written.
+Jobs of one list run in the order written. A job with `runIn` can be in `canStop`, `beforeStop` and `afterStart` only. A `canStop` job with an `image` must change nothing, as a `check` does.
 
 ### Port
 
@@ -209,7 +212,8 @@ A mount takes exactly one of `volume`, `bind` and `tmpfs = true`.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `image`, `command` | required | The command goes to the image's entrypoint. Without one, its first item is the program |
+| `image`, `command` | required | `image` is not with `runIn`. The command goes to the image's entrypoint. Without one, its first item is the program |
+| `runIn` | none | Run `command` in this running service by exec. Sets only `command`, `user` and `timeout`, and only `canStop`, `beforeStop` and `afterStart` may name it |
 | `entrypoint` | image | Replaces the entrypoint |
 | `user`, `environment`, `secrets`, `mounts`, `pullPolicy`, `capDrop`, `noNewPrivileges`, `extraHosts`, `memLimit`, `cpus`, `pidsLimit`, `init`, `logging` | as a service | |
 | `networks` | the stack network | As a service. Others reach the job only by its `aliases` |
@@ -219,7 +223,7 @@ A mount takes exactly one of `volume`, `bind` and `tmpfs = true`.
 | `trigger` | `"eachDeployment"` | Or `"manual"` |
 | `schedule` | none | When Brine [starts a manual job](/stacks/scheduled-jobs/): `every`, `at`, `day`, `zone` |
 | `onDeploy` | `"ask"` | What a [deploy that meets a running job](/stacks/running-jobs/) does: also `"restart"` or `"wait"` |
-| `timeout` | none | Longest one attempt, whole seconds |
+| `timeout` | none | Longest one attempt, whole seconds. 30 s in a `canStop` job, and 5 min in another with `runIn`, unless set |
 | `successExitCodes` | `{ 0 }` | `= new Listing { 2 }` replaces, `{ 2 }` adds |
 | `attempts` | 1 | 1 to 5. Only failures are tried again |
 

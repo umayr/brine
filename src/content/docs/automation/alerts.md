@@ -35,7 +35,7 @@ The destination shows **Not delivered** and why. Brine tries up to 8 times over 
 
 ## Turn off a warning
 
-Under **Needs attention** on **Settings → Alerts**, switch off **No backup**, **Changed outside Brine**, **Disk full** or **Trigger expired**. A destination's disk alert is still sent.
+Under **Needs attention** on **Settings → Alerts**, switch off **No backup**, **Changed outside Brine**, **Disk full**, **Trigger expired** or **Not now for a day**. A destination's **Disk full** and **Not now for a day** alerts are still sent.
 
 For a single message, press [**Hide**](/start/getting-around/#put-a-message-aside) on it.
 
@@ -46,6 +46,7 @@ On at first:
 
 - a deploy failed, or its outcome is unknown;
 - an app broke, and is fine again;
+- an app has said not now for a day;
 - an update was rolled back;
 - a host, or Brine's own engine, is gone for 5 minutes, and is back;
 - a job failed, its outcome is unknown, or a deploy stopped it and it did not start again;
@@ -57,9 +58,9 @@ On at first:
 - a move of a stack waits for you;
 - an automatic deploy is waiting for you.
 
-A disk alert needs [**Metrics history**](/automation/metrics/#see-charts). A destination that you saved keeps its ticks: press **Edit** to tick **A job failed**, **A scheduled job or save was missed** and **A disk is 90% full**.
+A disk alert needs [**Metrics history**](/automation/metrics/#see-charts). A destination that you saved keeps its ticks: press **Edit** to tick **A job failed**, **A scheduled job or save was missed**, **A disk is 90% full**, **A routine asks what to do** and **An app has said not now for a day**.
 
-Off at first: successful deploys, deploys waiting for approval, newer images, later versions and pinned images behind their tag.
+Off at first: successful deploys, deploys waiting for approval, newer images, later versions, pinned images behind their tag and a routine that asks what to do.
 
 To limit a destination to some stacks or groups, use **About**. It then hears nothing about hosts or Brine itself.
 

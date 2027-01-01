@@ -48,6 +48,12 @@ If the marker is missing or wrong, a deploy, start or restart is refused. After 
 
 Turn on **Restart unhealthy apps**. Brine then restarts a service whose health check keeps failing. After the last try, you get an [alert](/automation/alerts/). A service without a health check is never restarted.
 
+## Start first, update last
+
+Open **Settings → Reliability**. Beside **Foundations**, press **Choose stacks**, tick the stacks, then press **Save stacks**. Move them up or down with the arrows.
+
+Where Brine starts apps itself, a foundation starts before every other stack, in its order. Update rules update foundations last, the last in the list first. Only an owner signed in with a browser can change them.
+
 ## Fix "no network"
 
 A service with `network { service = "vpn" }` uses the network of `vpn`. If `vpn` restarts alone, that service shows **no network**.
