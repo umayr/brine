@@ -655,3 +655,45 @@ func TestStopAllWhileAutomaticWorkIsPlanned(t *testing.T) {
 		})
 	}
 }
+
+// Just after Brine starts no agent is connected yet: a Bring back and a person's
+// routine wait for it, and give up once the run is stopped.
+func TestRunsWaitForAHostThatIsNotConnected(t *testing.T) {
+	t.Parallel()
+	comesBack := func(host *syntheticHost) {
+		host.away.Store(true)
+		time.AfterFunc(1500*time.Millisecond, func() { host.away.Store(false) })
+	}
+	t.Run("bring back", func(t *testing.T) {
+		t.Parallel()
+		s, host := maintenanceRig(t)
+		maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+		stopAllContainers(host)
+		asked(host)
+		comesBack(host)
+		maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+		if got := asked(host); strings.Join(got, ",") != "start db db alone,start example" {
+			t.Fatalf("asked %v", got)
+		}
+	})
+	t.Run("a routine", func(t *testing.T) {
+		t.Parallel()
+		s, host := maintenanceRig(t)
+		st := onEdge(t, s, "example")
+		do := routineDoes{s}
+		target := routines.Target{Stack: st.ID, Name: st.Name, Identity: webhookStackID(st)}
+		it := do.Plan(t.Context(), routines.Person{}, target, routines.Item{ID: st.ID, Action: routines.Stop, State: routines.Pending}, routines.Before{})
+		if it.State != routines.Planned {
+			t.Fatalf("%+v", it)
+		}
+		asked(host)
+		host.away.Store(true)
+		if got := do.Apply(t.Context(), routines.Person{}, target, it, routines.Before{}, func(routines.Item) bool { return false }); got.State != routines.NotRun {
+			t.Errorf("a stopped run: %+v", got)
+		}
+		comesBack(host)
+		if got := do.Apply(t.Context(), routines.Person{}, target, it, routines.Before{}, func(routines.Item) bool { return true }); got.State != routines.Succeeded {
+			t.Errorf("%+v", got)
+		}
+	})
+}

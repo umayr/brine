@@ -61,6 +61,9 @@ func (r routineDoes) Maintain(ctx context.Context, who routines.Person, on strin
 		return refusedItem(it, "stack_gone")
 	}
 	it.Stack, it.Host = st.Name, host
+	if !r.awaitHost(on, func() bool { return sent(it) }) {
+		return as(it, routines.NotRun, "")
+	}
 	ctx, cancel := context.WithTimeout(ctx, r.s.Config.DeployTimeout)
 	defer cancel()
 	if start {
