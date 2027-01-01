@@ -947,6 +947,38 @@
 // go on; the service is never stopped for it.
 // A canceled request stops waiting in the same way.
 //
+// # Before a stop and after a start
+//
+// A service's beforeStop and afterStart hooks name jobs that may change things,
+// run in order. A job with runIn is run in a container, as for canStop, and is
+// a [StepExec]; it has five minutes unless the recipe gives it a timeout. One
+// with an image is a job like any other. A job named by several services is run
+// once.
+//
+// beforeStop runs for the requests and services that canStop is asked of, once
+// every service has said yes: after the request is recorded as running, and
+// before anything is stopped, saved or replaced. All of the jobs run first, so
+// the first that fails, takes too long or cannot be run ends the request as
+// failed with [ReasonJobFailed], and every service still runs. What the jobs
+// before it did stays done. The Detail names the job, its service and the last
+// line it printed; the rest is in [Host.FailedOutput]. For a service in
+// [ApplyRequest.StopAnyway] the job runs too, and its failure is recorded and
+// stops nothing. A job whose end is unknown leaves the outcome unknown all the
+// same.
+//
+// afterStart runs after every start of the service's container that Dill makes:
+// created, replaced, started, restarted, started again after a save or a
+// restore, and put back when a failed update goes back. It waits for the
+// service to be ready and for its afterUp jobs. It does not run for a container
+// that ran already and was left alone, nor in [Host.Recover]. A failure leaves
+// what was applied and ends the request as failed, as one of afterUp does: it
+// makes no update go back. In an update that has failed already, the Detail
+// says both.
+//
+// [Plan.Hooks] lists both, with the phases "beforeStop" and "afterStart", of
+// what runs when the plan is made and of what the plan starts. They recreate
+// nothing and are in no label of a container.
+//
 // # Panics
 //
 // A panic in a goroutine Dill starts is recovered and returned as an error with

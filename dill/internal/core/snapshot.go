@@ -142,6 +142,10 @@ type snapshotRun struct {
 	stopped  map[string]*snapshotNeed // services stopped for their save
 	halted   map[string]bool          // those the engine said it stopped
 	kept     map[string]bool          // those that are not to be started again
+	// hooked are the services with an afterStart hook, and resumed those of
+	// them that restart started and saw ready.
+	hooked  map[string]*config.Service
+	resumed []string
 }
 
 // snapshotCandidates are the services whose replacement may need a save.
@@ -583,6 +587,9 @@ func (r *snapshotRun) restart(ctx context.Context) error {
 		}
 		if running(id) {
 			up[name], started[name] = true, true
+			if svc := r.hooked[name]; svc != nil && dag.AwaitHealthy(context.WithoutCancel(ctx), r.engine, id, name, svc) == nil {
+				r.resumed = append(r.resumed, name)
+			}
 		}
 	}
 	r.report(up, started)

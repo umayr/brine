@@ -246,6 +246,12 @@ func needs(cfg *config.DillConfig) []Need {
 			for _, job := range h.Check {
 				add(NeedHook, "check: job "+job)
 			}
+			for _, job := range h.BeforeStop {
+				add(NeedHook, "before stop: job "+job)
+			}
+			for _, job := range h.AfterStart {
+				add(NeedHook, "after start: job "+job)
+			}
 			for phase, hooks := range map[string][]config.Hook{"before up": h.BeforeUp, "after up": h.AfterUp, "before down": h.BeforeDown, "after down": h.AfterDown} {
 				for _, hook := range hooks {
 					add(NeedHook, phase+": job "+hook.Job)

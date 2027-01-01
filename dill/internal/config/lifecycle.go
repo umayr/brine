@@ -280,6 +280,10 @@ func MatchedJobs(h *LifecycleHooks, phase, change string) []string {
 	switch phase {
 	case "canStop": // whatever stops it
 		return slices.Clone(h.CanStop)
+	case "beforeStop":
+		return slices.Clone(h.BeforeStop)
+	case "afterStart":
+		return slices.Clone(h.AfterStart)
 	case "check":
 		if change != "create" && change != "replace" {
 			return nil
@@ -309,8 +313,12 @@ func MatchedJobs(h *LifecycleHooks, phase, change string) []string {
 type LifecycleHooks struct {
 	// CanStop names jobs asked whether the running container may be stopped.
 	// Omitted when unused, as Check is.
-	CanStop  []string `json:"canStop,omitempty"`
-	BeforeUp []Hook   `json:"beforeUp"`
+	CanStop []string `json:"canStop,omitempty"`
+	// BeforeStop and AfterStart name jobs run before the running container is
+	// stopped and after each start of it. Omitted when unused, as Check is.
+	BeforeStop []string `json:"beforeStop,omitempty"`
+	AfterStart []string `json:"afterStart,omitempty"`
+	BeforeUp   []Hook   `json:"beforeUp"`
 	// Check names jobs that check the service and change nothing. Omitted when
 	// unused, so that what an existing recipe encodes to stays as it was.
 	Check      []string `json:"check,omitempty"`
@@ -366,6 +374,9 @@ func validateChecks(cfg *DillConfig) error {
 		}
 		for _, hook := range slices.Concat(s.Hooks.BeforeUp, s.Hooks.AfterUp, s.Hooks.BeforeDown, s.Hooks.AfterDown) {
 			others[hook.Job] = true
+		}
+		for _, job := range slices.Concat(s.Hooks.BeforeStop, s.Hooks.AfterStart) {
+			others[job] = true
 		}
 	}
 	checks := cfg.Checks()
@@ -510,7 +521,7 @@ func validateJob(cfg *DillConfig, name string, j *Job) error {
 			return fmt.Errorf("job %q: unknown afterJobs job %q", name, dep)
 		}
 		if cfg.Jobs[dep].RunIn != "" {
-			return fmt.Errorf("job %q: afterJobs job %q has runIn, so only canStop can name it", name, dep)
+			return fmt.Errorf("job %q: afterJobs job %q has runIn, so only canStop, beforeStop and afterStart can name it", name, dep)
 		}
 	}
 	return nil
@@ -528,14 +539,15 @@ func validateHooks(cfg *DillConfig, service string, h *LifecycleHooks) error {
 	for _, phase := range []struct {
 		name  string
 		hooks []Hook
-	}{{"canStop", canStop}, {"beforeUp", h.BeforeUp}, {"check", check}, {"afterUp", h.AfterUp}, {"beforeDown", h.BeforeDown}, {"afterDown", h.AfterDown}} {
+	}{{"canStop", canStop}, {"beforeStop", named(h.BeforeStop)}, {"beforeUp", h.BeforeUp}, {"check", check}, {"afterUp", h.AfterUp},
+		{"afterStart", named(h.AfterStart)}, {"beforeDown", h.BeforeDown}, {"afterDown", h.AfterDown}} {
 		up := phase.name == "beforeUp" || phase.name == "afterUp"
 		for _, hook := range phase.hooks {
 			switch job := cfg.Jobs[hook.Job]; {
 			case job == nil:
 				return fmt.Errorf("service %q %s: unknown job %q", service, phase.name, hook.Job)
-			case phase.name != "canStop" && job.RunIn != "":
-				return fmt.Errorf("service %q %s: job %q has runIn, so only canStop can name it", service, phase.name, hook.Job)
+			case job.RunIn != "" && !slices.Contains(execPhases, phase.name):
+				return fmt.Errorf("service %q %s: job %q has runIn, so only canStop, beforeStop and afterStart can name it", service, phase.name, hook.Job)
 			case phase.name != "beforeUp" && job.Manual():
 				return fmt.Errorf("service %q %s: manual job %q can only be a beforeUp prerequisite", service, phase.name, hook.Job)
 			case !up && hook.OnChange != "":
@@ -545,7 +557,7 @@ func validateHooks(cfg *DillConfig, service string, h *LifecycleHooks) error {
 			}
 		}
 	}
-	for _, phase := range []string{"canStop", "beforeUp", "check", "afterUp", "beforeDown", "afterDown"} {
+	for _, phase := range []string{"canStop", "beforeStop", "beforeUp", "check", "afterUp", "afterStart", "beforeDown", "afterDown"} {
 		for _, change := range []string{"create", "replace"} {
 			seen := map[string]bool{}
 			for _, job := range MatchedJobs(h, phase, change) {

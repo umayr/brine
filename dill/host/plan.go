@@ -101,10 +101,13 @@ type Change struct {
 	Jobs     []string
 }
 
-// Hook is a job that Up would run, or require to have succeeded, around the
-// services it changes.
+// Hook is a job that a request would run, or require to have succeeded, around
+// the services it changes, stops or starts.
 type Hook struct {
-	Phase    string // "beforeUp", "check" or "afterUp"
+	// Phase is "beforeStop", "beforeUp", "check", "afterUp" or "afterStart" of an
+	// Up, "beforeStop" and "afterStart" of any request that runs them, and
+	// "beforeDown" or "afterDown" of a Down.
+	Phase    string
 	Job      string
 	Services []string
 	// Manual jobs are required and never run by Up. Plan does not check that one

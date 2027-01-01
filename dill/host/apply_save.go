@@ -85,6 +85,10 @@ func (a *applyRun) runSave(ctx context.Context) (Result, error) {
 	if err := a.stopRuns(ctx, found.stop); err != nil {
 		return a.finish(ctx, err)
 	}
+	// All of them before the first service is stopped.
+	if err := a.beforeStop(ctx); err != nil {
+		return a.finish(ctx, err)
+	}
 	err = a.saveEach(ctx, saver, found)
 	a.tidySaved(ctx, engine, err)
 	return a.finish(ctx, err)
@@ -248,7 +252,11 @@ func (a *applyRun) saveOne(ctx context.Context, saver *core.DataSaver, name stri
 		a.putBackEnded(container, stopped, down, failed)
 		goOn = !a.unknown && down == nil && data.res.Reason != ReasonStateUnavailable
 	})
-	return goOn, errors.Join(failed, down)
+	var hooks error
+	if saver.Resumed(name) {
+		hooks = a.around().AfterStart(ctx, []string{name})
+	}
+	return goOn, errors.Join(failed, down, hooks)
 }
 
 // saveEnded notes a save that did not succeed. A save whose end is not known,

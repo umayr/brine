@@ -165,8 +165,10 @@ type applyRun struct {
 	pending *coordination.PendingRequest
 	out     *emitter
 
-	ev       *evaluated
-	asker    *core.Asker         // of the canStop jobs, once one is to be asked
+	ev    *evaluated
+	asker *core.Asker // of the canStop jobs, once one is to be asked
+	// down are the containers that what ask looked at last takes down.
+	down     []string
 	engine   orchestrator.Engine // as Deploy opened it, not recorded
 	engineID string
 	removal  *removing // a stop or down
@@ -209,6 +211,7 @@ type applyRun struct {
 	resolved      map[string]string // image reference to the ID it had after the pulls
 	failure       error             // the first failure of an engine call
 	jobFailed     bool
+	hooking       bool      // a job of beforeStop or afterStart runs
 	checkLate     bool      // a check was stopped because the time ran out
 	readUntil     time.Time // reads are repeated until then
 	timeout       time.Duration
@@ -322,12 +325,14 @@ func (a *applyRun) runUp(ctx context.Context) (Result, error) {
 		Wrap:            a.wrap,
 		AllowPrivileged: r.AllowPrivileged,
 		RecoverPanics:   true,
+		StopAnyway:      a.req.StopAnyway,
+		Hidden:          ev.values,
 		Selection:       asked(r),
 		Replacement:     ev.replacement(),
 		SavedData: core.SavedData{Snapshots: recorder, SkipSnapshots: r.SkipSnapshots, RequestID: a.req.RequestID,
 			Restore: restores(r), Restores: restoreNotes},
 		Observer: core.Observer{Progress: a.progress, Gate: a.gate, Planned: func(p *core.Plan) { a.final = p },
-			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Checked: a.checked, Step: func(point string) {
+			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Checked: a.checked, Hook: a.beginHook, Step: func(point string) {
 				if applyHook != nil {
 					applyHook(point)
 				}
@@ -513,6 +518,10 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 		applyHook("started")
 	}
 	if err := a.stopRuns(ctx, runs); err != nil {
+		return err
+	}
+	// All of them before anything is saved, replaced or stopped.
+	if err := a.beforeStop(ctx); err != nil {
 		return err
 	}
 	// Before any container is changed: what is about to be replaced is named,

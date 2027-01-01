@@ -77,6 +77,9 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 	if err := askBeforeStop(ctx, opts, engine, sn, st.Config, names); err != nil {
 		return err
 	}
+	if err := beforeStop(ctx, opts, engine, sn, st.Config, names); err != nil {
+		return err
+	}
 	order, err := dag.NewRemovalOrder(st.Config, sn)
 	if err != nil {
 		return err
@@ -263,6 +266,9 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		if err := askBeforeStop(ctx, opts, engine, stack, cfg, containers); err != nil {
 			return err
 		}
+		if err := beforeStop(ctx, opts, engine, stack, cfg, containers); err != nil {
+			return err
+		}
 		// Use immutable IDs from the pre-mutation ownership/classification pass.
 		// Whatever fails or cancels the restart, what was stopped is started again.
 		services := map[string]string{}
@@ -295,7 +301,10 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 			return errors.Join(failures...)
 		}
 	}
-	return errors.Join(append(failures, g.Run(ctx, run))...)
+	var started []string
+	run.Started = func(service string) { started = append(started, service) }
+	failures = append(failures, g.Run(ctx, run))
+	return errors.Join(append(failures, hooksAround(opts, engine, stack, cfg).AfterStart(ctx, started))...)
 }
 
 // checkStartStorage looks for the storage of what the command starts, before a
