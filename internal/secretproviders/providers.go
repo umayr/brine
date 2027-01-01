@@ -49,8 +49,6 @@ type policy struct {
 	Providers secrets.Config `json:"providers"`
 }
 
-
-
 func load(path string) (policy, error) {
 	var p policy
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
@@ -121,10 +119,10 @@ func decodeRule(err error) string {
 // Providers serves managed secret bindings from the operator's file and the
 // owner's saved connections together. The saved ones change at once, atomically.
 type Providers struct {
-	fileCfg secrets.Config // the operator's file; zero when there is none
-	fileErr error          // why the file could not be read, when it is there
-	fileSet bool           // the file is present and was read
-	store   *savedStore    // the owner's saved connections; nil without a data dir
+	fileCfg  secrets.Config // the operator's file; zero when there is none
+	fileErr  error          // why the file could not be read, when it is there
+	fileSet  bool           // the file is present and was read
+	store    *savedStore    // the owner's saved connections; nil without a data dir
 	snapshot atomic.Pointer[snapshot]
 }
 
@@ -265,6 +263,24 @@ func (p *Providers) Revision() string {
 
 // FileBroken is why the policy file is there but cannot be read, or nil.
 func (p *Providers) FileBroken() error { return p.fileErr }
+
+// Get returns one saved connection, without its credential, or false when it is
+// not saved (it may be from the file, or not there).
+func (p *Providers) Get(id string) (Saved, bool, error) {
+	if p.store == nil {
+		return Saved{}, false, nil
+	}
+	conns, _, err := p.store.list()
+	if err != nil {
+		return Saved{}, false, err
+	}
+	for _, c := range conns {
+		if c.ID == id {
+			return c, true, nil
+		}
+	}
+	return Saved{}, false, nil
+}
 
 // Credential returns one saved credential, for an edit that keeps it.
 func (p *Providers) Credential(id string) (secrets.Credential, bool, error) {

@@ -278,6 +278,9 @@ var Routes = map[string]Rule{
 	// Variables and settings.
 	"POST /variables":                      {"variables.update", nil},
 	"POST /stacks/{host}/{name}/variables": {"variables.update", []string{"name"}},
+	// Secret providers: the handler notes which connection, never a value.
+	"POST /settings/secrets":        {"secret.provider.save", nil},
+	"POST /settings/secrets/remove": {"secret.provider.remove", nil},
 	// Git credentials: the form is never recorded, only that it was sent.
 	"POST /settings/git":             {"git.credential.save", nil},
 	"POST /settings/git/defaults":    {"git.defaults.save", nil},

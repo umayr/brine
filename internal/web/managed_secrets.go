@@ -24,6 +24,8 @@ type secretPages struct{ *Handler }
 
 func (h *secretPages) routes(r router) {
 	r.short.Get("/settings/secrets", h.secretSettings)
+	r.short.Post("/settings/secrets", h.saveProvider)
+	r.short.Post("/settings/secrets/remove", h.removeProvider)
 	r.short.Get("/web/stacks/{host}/{name}/managed-secrets", h.managedSecrets)
 	r.short.Get("/web/stacks/{host}/{name}/needed-secrets", h.neededSecrets)
 	r.short.Get("/web/stacks/{host}/{name}/variables", h.stackVariablesTab)

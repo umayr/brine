@@ -186,6 +186,9 @@ var auditActions = map[string]string{
 	"settings.network_range": "Change network range",
 	"settings.switch":        "Change setting",
 
+	"secret.provider.remove": "Remove secret provider",
+	"secret.provider.save":   "Save secret provider",
+
 	"snippet.create": "Create building block",
 	"snippet.delete": "Delete building block",
 	"snippet.update": "Save building block",
