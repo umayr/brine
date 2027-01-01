@@ -25,7 +25,7 @@ services {
   ["plain"] { image = "plain:" + read("env:VERSION"); restart = "no" }
 }
 jobs {
-  ["idle"] { runIn = "game"; command { "idle" }; timeout = 1.s }
+  ["idle"] { runIn = "game"; command { "idle" } }
   ["quiet"] { runIn = "web"; command { "quiet" } }
 }
 `
@@ -50,6 +50,12 @@ func (r *upRig) asked() []string {
 	r.engine.mu.Lock()
 	defer r.engine.mu.Unlock()
 	return slices.Clone(r.engine.ran)
+}
+
+// hurried is recipe with one second for the job, for a test of what takes longer.
+func hurried(recipe, job string) string {
+	command := `command { "` + job + `" }`
+	return strings.Replace(recipe, command, command+"; timeout = 1.s", 1)
 }
 
 // writes are the calls since arm(0, "") that change anything. A command run in
@@ -207,8 +213,8 @@ func TestWhatIsMadeOfAnAnswer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			recipe := canStopRecipe
-			if !row.ends.hang {
-				recipe = strings.Replace(recipe, "timeout = 1.s", "timeout = 1.min", 1)
+			if row.ends.hang {
+				recipe = hurried(recipe, "idle")
 			}
 			r := canStopRig(t, recipe)
 			r.answer(map[string]execEnds{"idle": row.ends})
@@ -304,7 +310,7 @@ func TestANoIsRepeated(t *testing.T) {
 // Cancelling stops waiting and changes nothing.
 func TestACanceledAskChangesNothing(t *testing.T) {
 	t.Parallel()
-	r := canStopRig(t, strings.Replace(canStopRecipe, "; timeout = 1.s", "", 1))
+	r := canStopRig(t, canStopRecipe)
 	r.answer(map[string]execEnds{"idle": {hang: true}})
 	request := r.action(host.Stop)
 	apply := host.ApplyRequest{RequestID: newID(), Request: request, Digest: r.planOf(request).Digest}
@@ -479,8 +485,8 @@ jobs {
 // A job with an image runs in a container of its own, which does not stay.
 func TestAnImageJobIsAsked(t *testing.T) {
 	t.Parallel()
-	recipe := strings.Replace(canStopRecipe, `["idle"] { runIn = "game"; command { "idle" }; timeout = 1.s }`,
-		`["idle"] { image = "asker"; command { "idle" }; timeout = 1.s }`, 1)
+	recipe := strings.Replace(canStopRecipe, `["idle"] { runIn = "game"; command { "idle" } }`,
+		`["idle"] { image = "asker"; command { "idle" } }`, 1)
 	for name, row := range map[string]struct {
 		code   int
 		hang   bool
@@ -495,8 +501,8 @@ func TestAnImageJobIsAsked(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			recipe := recipe
-			if !row.hang {
-				recipe = strings.Replace(recipe, "timeout = 1.s", "timeout = 1.min", 1)
+			if row.hang {
+				recipe = hurried(recipe, "idle")
 			}
 			r := canStopRig(t, recipe)
 			r.answer(nil)

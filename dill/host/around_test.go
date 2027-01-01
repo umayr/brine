@@ -28,7 +28,7 @@ services {
 }
 jobs {
   ["idle"] { runIn = "game"; command { "idle" } }
-  ["save"] { runIn = "game"; command { "save" }; timeout = 1.s }
+  ["save"] { runIn = "game"; command { "save" } }
   ["open"] { runIn = "game"; command { "open" } }
   ["drain"] { runIn = "web"; command { "drain" } }
   ["warm"] { runIn = "web"; command { "warm" } }
@@ -254,7 +254,11 @@ func TestABeforeStopThatCannotRun(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r := canStopRig(t, aroundRecipe)
+			recipe := aroundRecipe
+			if row.ends.hang {
+				recipe = hurried(recipe, "save")
+			}
+			r := canStopRig(t, recipe)
 			r.traced(map[string]execEnds{"save": row.ends})
 			res, err := r.send(r.action(host.Stop))
 			failedHook(t, res, err, `beforeStop job "save" failed: `+row.said)
@@ -567,7 +571,7 @@ func TestGoingBackRunsAfterStart(t *testing.T) {
 // stops the request when it fails.
 func TestAnImageJobAroundAStop(t *testing.T) {
 	t.Parallel()
-	recipe := strings.Replace(aroundRecipe, `["save"] { runIn = "game"; command { "save" }; timeout = 1.s }`,
+	recipe := strings.Replace(aroundRecipe, `["save"] { runIn = "game"; command { "save" } }`,
 		`["save"] { image = "saver"; command { "save" } }`, 1)
 	rig := func(t *testing.T, code int) (*upRig, *timeline) {
 		r := canStopRig(t, recipe)
@@ -760,8 +764,8 @@ func TestABeforeStopPastItsLimit(t *testing.T) {
 				t.Run(fmt.Sprintf("%s, %s limit, anyway %v", name, limit, anyway), func(t *testing.T) {
 					t.Parallel()
 					recipe := aroundRecipe
-					if limit == "the request's" {
-						recipe = strings.Replace(recipe, "; timeout = 1.s", "", 1)
+					if limit == "the job's" {
+						recipe = hurried(recipe, "save")
 					}
 					r := canStopRig(t, recipe)
 					log := r.traced(map[string]execEnds{"save": {hang: true}})
@@ -795,7 +799,7 @@ func TestABeforeStopPastItsLimit(t *testing.T) {
 // An afterStart job past its time limit fails as any other does.
 func TestAnAfterStartPastItsLimit(t *testing.T) {
 	t.Parallel()
-	r := canStopRig(t, strings.Replace(aroundRecipe, `command { "open" } }`, `command { "open" }; timeout = 1.s }`, 1))
+	r := canStopRig(t, hurried(aroundRecipe, "open"))
 	r.traced(map[string]execEnds{"open": {hang: true}})
 	res, err := r.send(r.action(host.Restart))
 	failedHook(t, res, err, `afterStart job "open" failed: no answer within 1s`)
