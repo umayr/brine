@@ -173,9 +173,10 @@ func (s *Service) StartJob(ctx context.Context, stack store.StackID, by, job str
 }
 
 // DeployedJob is StartJob for a caller that reads the request's record: see
-// Started.
-func (s *Service) DeployedJob(ctx context.Context, stack store.StackID, by, job string) (hostdeploy.AutomateResult, error) {
-	return s.automate(ctx, stack, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJobStart, Job: job, Deployed: true}, nil)
+// Started. check is hostdeploy.PlanInput.Check: it has the record before
+// anything is sent.
+func (s *Service) DeployedJob(ctx context.Context, stack store.StackID, by, job string, check ...func(*hostdeploy.Record) error) (hostdeploy.AutomateResult, error) {
+	return s.automate(ctx, stack, checked(hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionJobStart, Job: job, Deployed: true}, check), nil)
 }
 
 // Started reads what became of a job start: the run's ID once the host has

@@ -164,10 +164,18 @@ const BackupActor = "stack backup"
 // SaveDataNow saves the data of the stack's services with a snapshot block, with
 // the files of its last deploy: see hostdeploy.ActionSave. It deletes the
 // expired snapshots too, as a scheduled update does, and returns once the save
-// is sent.
-func (s *Service) SaveDataNow(ctx context.Context, stack store.StackID, by string) (hostdeploy.AutomateResult, error) {
+// is sent. check is as DeployedJob's.
+func (s *Service) SaveDataNow(ctx context.Context, stack store.StackID, by string, check ...func(*hostdeploy.Record) error) (hostdeploy.AutomateResult, error) {
 	options := hostdeploy.DeployOptions{RemoveSnapshots: hostdeploy.IfSupported}
-	return s.automate(ctx, stack, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionSave, DeployOptions: options, SentOnly: true}, nil)
+	return s.automate(ctx, stack, checked(hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionSave, DeployOptions: options, SentOnly: true}, check), nil)
+}
+
+// checked is in with the first of check, where there is one.
+func checked(in hostdeploy.PlanInput, check []func(*hostdeploy.Record) error) hostdeploy.PlanInput {
+	if len(check) > 0 {
+		in.Check = check[0]
+	}
+	return in
 }
 
 // TakeDown takes down a stack on this machine before it is deleted. confirm is
