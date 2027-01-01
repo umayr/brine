@@ -30,8 +30,8 @@ type Around struct {
 	Anyway []string
 	// Hidden is what is left out of what a job says.
 	Hidden Hiding
-	// Limit bounds the jobs of a phase together, without the pulls. Zero is no
-	// limit but each job's own.
+	// Limit bounds each job, without the pulls, where its own limit is longer.
+	// Zero is no limit but the job's own.
 	Limit time.Duration
 	// Begin is told before a job runs, and returns what is told how it ended.
 	// An error keeps the job from running. Nil tells nothing.
@@ -123,7 +123,11 @@ func (a *Around) BeforeStop(ctx context.Context, containers []string) error {
 // ready. A start that is seen through after a cancel has them run too.
 func (a *Around) AfterStart(ctx context.Context, services []string) error {
 	if ctx.Err() != nil {
+		// Nothing can cancel these any more, so their limit is a fixed one.
 		ctx = context.WithoutCancel(ctx)
+		after := *a
+		after.Limit = time.Duration(config.ExecTimeout) * time.Second
+		a = &after
 	}
 	services = slices.Clone(services)
 	slices.Sort(services)
@@ -155,11 +159,9 @@ func (a *Around) run(ctx context.Context, phase string, services []string) error
 	if len(runs) == 0 {
 		return nil
 	}
-	if a.Limit > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = dag.NewClock(ctx, a.Limit)
-		defer cancel()
-	}
+	// Each job has its own limit, and one that takes all of it leaves the
+	// deployment and the other jobs theirs.
+	defer dag.Hold(ctx)()
 	var jobs *jobRun // of those with an image, ready before the first of them
 	for _, h := range runs {
 		if err := ctx.Err(); err != nil {
@@ -176,18 +178,23 @@ func (a *Around) run(ctx context.Context, phase string, services []string) error
 		if j := a.Config.Jobs[h.Job]; j.RunIn != "" {
 			end = a.exec(ctx, h.Job, j)
 		} else {
+			bounded, stop := ctx, func() {}
+			if a.Limit > 0 {
+				bounded, stop = dag.NewClock(ctx, a.Limit)
+			}
 			if jobs == nil {
-				jobs, end.Err = readyJobs(ctx, a.Engine, a.Stack, a.filesNamed(), images, "", false)
+				jobs, end.Err = readyJobs(bounded, a.Engine, a.Stack, a.filesNamed(), images, "", false)
 			}
 			if end.Err == nil {
-				end.Err = jobs.run(ctx, []string{h.Job})
+				end.Err = jobs.run(bounded, []string{h.Job})
 			}
+			stop()
 		}
 		if end.Err != nil {
 			end.Err = &HookError{h.Phase, h.Job, h.Service, end.Err}
 		}
 		ended(end)
-		// One that may still be running is never passed over.
+		// Going ahead passes a failure, not an unknown end or a cancel.
 		if end.Err != nil && (!h.Anyway || errors.Is(end.Err, ErrUnknownEnd) || ctx.Err() != nil) {
 			return end.Err
 		}
@@ -206,27 +213,28 @@ func (a *Around) filesNamed() *Config {
 }
 
 // exec runs a job in its service. Of what it printed, only the last line is in
-// the error.
+// the error. One past its time limit has failed, though it may still run; only
+// an end that the engine does not tell is unknown.
 func (a *Around) exec(ctx context.Context, name string, j *config.Job) HookEnd {
-	result, err := execJob(ctx, a.Engine, a.Stack, a.Config, j, jobLimit(j, config.ExecTimeout))
+	limit := jobLimit(j, config.ExecTimeout)
+	if a.Limit > 0 {
+		limit = min(limit, a.Limit)
+	}
+	result, err := execJob(ctx, a.Engine, a.Stack, a.Config, j, limit)
 	if err == nil && result.ExitCode == 0 {
 		return HookEnd{}
 	}
 	end := HookEnd{Output: result.Output, Cut: result.Cut}
 	var said string
-	// A command that may still run, or whose end the engine lost, is neither
-	// failed nor done.
-	if errors.As(err, new(*orchestrator.UnendedError)) || err == nil && result.ExitCode < 0 {
-		why := "the engine lost how it ended"
-		if err != nil {
-			why = a.Hidden.reason(a.Stack, a.Config, cmp.Or(ctx.Err(), err).Error())
-		}
-		end.Err = fmt.Errorf("job %q %w: %s", name, ErrUnknownEnd, why)
-		return end
-	}
 	switch {
+	case err == nil && result.ExitCode < 0:
+		end.Err = fmt.Errorf("job %q %w: the engine lost how it ended", name, ErrUnknownEnd)
+		return end
 	case ctx.Err() != nil:
 		end.Err = fmt.Errorf("job %q did not end: %w", name, ctx.Err())
+		return end
+	case errors.As(err, new(*orchestrator.UnendedError)):
+		end.Err = fmt.Errorf("job %q %w: %s", name, ErrUnknownEnd, a.Hidden.reason(a.Stack, a.Config, err.Error()))
 		return end
 	case err != nil:
 		said = a.Hidden.reason(a.Stack, a.Config, err.Error())

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
@@ -98,6 +99,7 @@ func (a *applyRun) beginHook(h core.HookRun) (func(core.HookEnd), error) {
 	if refused != nil {
 		return nil, refused
 	}
+	began := time.Now()
 	return func(end core.HookEnd) {
 		if end.Err != nil && it.exec {
 			values, whole := a.secretValues()
@@ -110,6 +112,9 @@ func (a *applyRun) beginHook(h core.HookRun) (func(core.HookEnd), error) {
 		}
 		a.with(func() {
 			a.hooking = false
+			// As the deployment's time limit does not count a hook's job,
+			// neither does the time in which its reads are repeated.
+			a.readUntil = a.readUntil.Add(time.Since(began))
 			switch {
 			case errors.Is(end.Err, core.ErrUnknownEnd):
 				// The engine's own recording may have said so of an image job.

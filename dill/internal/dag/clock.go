@@ -46,9 +46,18 @@ func Pull(ctx context.Context, engine orchestrator.Engine, image, platform strin
 	return err
 }
 
+// Hold has the Clock that ctx is under, if any, stand still until the returned
+// function is called: what runs meanwhile has a limit of its own.
+func Hold(ctx context.Context) func() {
+	if c, ok := ctx.Value(clockKey{}).(*Clock); ok {
+		return c.Pause()
+	}
+	return func() {}
+}
+
 // Clock is a context that ends with its caller's, or once a deployment has used
 // its time. The time stands still while something with a limit of its own runs:
-// an image pull or a restore.
+// an image pull, a restore, or the jobs of a beforeStop or afterStart hook.
 type Clock struct {
 	context.Context // the caller's
 	done            chan struct{}

@@ -3,13 +3,16 @@
 package host_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/dill/host"
 )
@@ -247,6 +250,7 @@ func TestABeforeStopThatCannotRun(t *testing.T) {
 		said string
 	}{
 		"not there": {execEnds{code: 127}, "exit 127 with no output"},
+		"too long":  {execEnds{hang: true}, "no answer within 1s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -284,8 +288,6 @@ func TestAHookWithNoKnownEnd(t *testing.T) {
 		anyway []string
 	}{
 		"beforeStop, answer lost":                {job: "save", lost: true, action: host.Stop, anyway: []string{"game"}},
-		"beforeStop, too long":                   {job: "save", ends: execEnds{hang: true}, action: host.Stop},
-		"beforeStop, too long, anyway":           {job: "save", ends: execEnds{hang: true}, action: host.Stop, anyway: []string{"game"}},
 		"beforeStop, the engine lost its end":    {job: "save", ends: execEnds{code: -1}, action: host.Stop, anyway: []string{"game"}},
 		"afterStart, answer lost":                {job: "open", lost: true, action: host.Restart},
 		"afterStart, the engine lost how it did": {job: "open", ends: execEnds{code: -1}, action: host.Restart},
@@ -735,4 +737,112 @@ func TestHooksOfARenamedService(t *testing.T) {
 			t.Fatal(*in)
 		}
 	})
+}
+
+// A command past its time limit has failed. Without StopAnyway the request ends
+// with everything running, and with it the request goes on, to the other
+// services' jobs too, whether the limit is the job's or the request's.
+func TestABeforeStopPastItsLimit(t *testing.T) {
+	t.Parallel()
+	for name, row := range map[string]struct {
+		request func(*upRig) host.Request
+		ofJob   bool // a stop takes no limit of its own
+	}{
+		"stop":    {func(r *upRig) host.Request { return r.action(host.Stop) }, true},
+		"restart": {func(r *upRig) host.Request { return r.action(host.Restart) }, false},
+		"up":      {func(r *upRig) host.Request { r.vars["VERSION"] = "2"; return r.request() }, false},
+	} {
+		for limit, said := range map[string]string{"the job's": "no answer within 1s", "the request's": "no answer within 3s"} {
+			if limit == "the request's" && row.ofJob {
+				continue
+			}
+			for _, anyway := range [][]string{nil, {"game"}} {
+				t.Run(fmt.Sprintf("%s, %s limit, anyway %v", name, limit, anyway), func(t *testing.T) {
+					t.Parallel()
+					recipe := aroundRecipe
+					if limit == "the request's" {
+						recipe = strings.Replace(recipe, "; timeout = 1.s", "", 1)
+					}
+					r := canStopRig(t, recipe)
+					log := r.traced(map[string]execEnds{"save": {hang: true}})
+					if limit == "the request's" {
+						r.timeout = 3 * time.Second
+					}
+					res, err := r.send(row.request(r), anyway...)
+					all := log.take()
+					if anyway == nil {
+						failedHook(t, res, err, `beforeStop job "save" failed: `+said)
+						if w := r.writes(); len(w) != 0 || r.container("game").status != "running" {
+							t.Fatal("changed: ", w)
+						}
+						return
+					}
+					succeeded(t, res, err)
+					if !slices.Contains(all, "drain") {
+						t.Fatal(all)
+					}
+					for _, want := range []string{"drain:done", "save:failed"} {
+						if got := jobResources(res); !slices.Contains(got, want) {
+							t.Fatal(got)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// An afterStart job past its time limit fails as any other does.
+func TestAnAfterStartPastItsLimit(t *testing.T) {
+	t.Parallel()
+	r := canStopRig(t, strings.Replace(aroundRecipe, `command { "open" } }`, `command { "open" }; timeout = 1.s }`, 1))
+	r.traced(map[string]execEnds{"open": {hang: true}})
+	res, err := r.send(r.action(host.Restart))
+	failedHook(t, res, err, `afterStart job "open" failed: no answer within 1s`)
+	if got := jobResources(res); !slices.Contains(got, "open:failed") || r.container("game").status != "running" {
+		t.Fatal(got)
+	}
+}
+
+// A request canceled while a command runs ends as canceled, not as unknown.
+func TestACanceledHook(t *testing.T) {
+	t.Parallel()
+	for name, row := range map[string]struct {
+		job    string
+		action host.Action
+		anyway []string
+	}{
+		"beforeStop":         {"save", host.Stop, nil},
+		"beforeStop, anyway": {"save", host.Stop, []string{"game"}},
+		"afterStart":         {"open", host.Restart, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := canStopRig(t, aroundRecipe)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r.set(func(e *upEngine) {
+				e.execs = func(_ *upContainer, command []string) execEnds {
+					if command[0] != row.job {
+						return execEnds{}
+					}
+					cancel()
+					return execEnds{hang: true}
+				}
+			})
+			request := r.action(row.action)
+			plan := r.planOf(request)
+			r.engine.arm(0, "")
+			res, err := r.h.Apply(ctx, host.ApplyRequest{RequestID: newID(), Request: request, Digest: plan.Digest, StopAnyway: row.anyway}, nil)
+			if res.Outcome != host.OutcomeCancelled {
+				t.Fatal(err, detailOf(err), res.Outcome)
+			}
+			if got := jobResources(res); slices.Contains(got, row.job+":unknown") || slices.Contains(got, row.job+":done") {
+				t.Fatal(got)
+			}
+			if w := r.writes(); row.job == "save" && len(w) != 0 {
+				t.Fatal("changed: ", w)
+			}
+		})
+	}
 }

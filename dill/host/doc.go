@@ -955,6 +955,11 @@
 // with an image is a job like any other. A job named by several services is run
 // once.
 //
+// A job of either hook with runIn that takes longer than its timeout, or than
+// the request's where that is shorter, has failed. The limit ends no command in
+// a container: it may still run there, so a second try can run beside it. The
+// time the jobs take is not counted in the deployment's time limit.
+//
 // beforeStop runs for the requests and services that canStop is asked of, once
 // every service has said yes: after the request is recorded as running, and
 // before anything is stopped, saved or replaced. All of the jobs run first, so
@@ -965,11 +970,12 @@
 // [ApplyRequest.StopAnyway] the job runs too, and its failure is recorded and
 // stops nothing.
 //
-// A job of either hook whose end is not known leaves the outcome unknown,
-// StopAnyway or not, since it may still run: the engine's answer was lost, the
-// request was canceled, or a job with runIn took longer than its timeout, which
-// ends no command in a container. For canStop such a job is a check that
-// failed, as nothing has been changed then.
+// Only what the engine does not tell is unknown: a job of either hook whose
+// answer was lost, or whose exit code the engine lost, leaves the outcome
+// unknown, StopAnyway or not. For canStop such a job is a check that failed, as
+// nothing has been changed then. A request canceled while a job runs ends as
+// canceled requests do. What is started after a cancel still has its afterStart
+// jobs run, each with five minutes at most.
 //
 // afterStart runs after every start of the service's container that Dill makes:
 // created, replaced, started, restarted, started again after a save or a
