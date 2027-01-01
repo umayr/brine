@@ -20,6 +20,9 @@
   "agent_source": true,
   "applied_by_person": true,
   "scheduled": true,
+  "not_stopped": [
+    "NotStopped"
+  ],
   "bindings_revision": 1,
   "action": "Action",
   "fallback": "Fallback",

@@ -134,6 +134,7 @@ func (h *Handler) stopList(r *http.Request, host string) (plan stopPlan, err err
 			m := routines.Target{Stack: st.ID, Name: st.Name, Identity: webhooks.StackID(st.ID, st.CreatedAt)}
 			if !all {
 				m.Services = running
+				m.Waiting, _ = h.Deploys.Waits(&st)
 			}
 			plan.Stops = append(plan.Stops, m)
 		}
@@ -285,6 +286,9 @@ func (h *Handler) keeping(host string, stops []routines.Target) error {
 			slices.Sort(both)
 			stops[i].Services = slices.Compact(both)
 		}
+		waiting := slices.Concat(was.Waiting, now.Waiting)
+		slices.Sort(waiting)
+		stops[i].Waiting = slices.Compact(waiting)
 	}
 	return nil
 }

@@ -48,8 +48,8 @@ func (s *Service) planStep(ctx context.Context, id store.StackID, by string, act
 
 // PlanStart plans a start of a stack, or of the services named and no others,
 // and saves it to be applied by ApplyStep.
-func (s *Service) PlanStart(ctx context.Context, id store.StackID, by string, services []string) (*hostdeploy.Record, error) {
-	in, _, err := s.input(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionStart, Services: services, NoDeps: len(services) > 0})
+func (s *Service) PlanStart(ctx context.Context, id store.StackID, by string, services, notStopped []string) (*hostdeploy.Record, error) {
+	in, _, err := s.input(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionStart, Services: services, NoDeps: len(services) > 0, NotStopped: notStopped})
 	if err != nil {
 		return nil, err
 	}

@@ -37,6 +37,9 @@ type PlanInput struct {
 	Variables  map[string]string
 	Source     Source
 	Timeout    time.Duration
+	// NotStopped are services that a start does not name and that nobody
+	// stopped: they were down for their storage.
+	NotStopped []string
 	// Action is up when empty.
 	Action Action
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
@@ -424,7 +427,7 @@ func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 		}
 	}
 	rec.AgentSource = p.AgentSourceHeld(in.Stack) != nil
-	rec.Scheduled = in.Scheduled
+	rec.Scheduled, rec.NotStopped = in.Scheduled, in.NotStopped
 	if rec.Request, err = protojson.Marshal(p.req); err != nil {
 		return nil, err
 	}

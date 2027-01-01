@@ -81,6 +81,9 @@ type Target struct {
 	Job string `json:"job,omitempty"`
 	// Services are those that ran when Stop all was pressed, none where all did.
 	Services []string `json:"services,omitempty"`
+	// Waiting are those that were down for their storage then, which nobody
+	// stopped.
+	Waiting []string `json:"waiting,omitempty"`
 	// Since names the request that Stop all stopped the stack with, or that
 	// Bring back last failed to start it with. SinceAt is when that ended, for
 	// once the request's record is gone.

@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/store"
@@ -696,4 +697,38 @@ func TestRunsWaitForAHostThatIsNotConnected(t *testing.T) {
 			t.Errorf("%+v", got)
 		}
 	})
+}
+
+// What waited for its storage at Stop all was stopped by nobody, so that it is
+// still started once the storage is back.
+func TestBringBackLeavesWhatWaitsForStorageToStart(t *testing.T) {
+	t.Parallel()
+	s, d, host, tr := hostAutomationRig(t)
+	if got := run(d, tr, "first"); got.Outcome != "success" {
+		t.Fatalf("deploy: %+v", got)
+	}
+	now := time.Now()
+	s.keeper.now = func() time.Time { return now }
+	list := []engine.ContainerInfo{
+		{ID: "web", Name: "example-web", Stack: "example", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "example", "dill.service": "web"}},
+		{ID: "db", Name: "example-db", Stack: "example", State: "running", Labels: map[string]string{"dill.managed": "true", "dill.stack": "example", "dill.service": "db"}},
+	}
+	sample := func(storage agentapi.StorageState) {
+		t.Helper()
+		host.storage = &agentapi.CheckStorageResponse{Waiting: []string{"web"}, Storage: []*agentapi.HeldStorage{{Services: []string{"web"}, State: storage}}}
+		testutil.OK(t, s.observeRuntime(t.Context(), runtimeSample{target: webhooks.Resource{ID: hostTargetID("h1"), Name: "edge", Kind: "host"}, listed: list,
+			inspected: map[string]*engine.ContainerInfo{"web": &list[0], "db": &list[1]}, deploys: func(*store.Stack) bool { return true }}))
+		s.keeper.workers.Wait()
+		now = now.Add(time.Minute)
+	}
+	sample(agentapi.StorageState_STORAGE_STATE_MISSING)
+	host.existing = []*agentapi.Container{stackContainer("example", "web", "exited"), stackContainer("example", "db", "running")}
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	asked(host)
+	sample(agentapi.StorageState_STORAGE_STATE_PRESENT)
+	if got := asked(host); strings.Join(got, ",") != "start example web alone" {
+		t.Fatalf("asked %v", got)
+	}
 }

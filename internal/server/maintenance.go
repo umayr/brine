@@ -113,7 +113,7 @@ func (r routineDoes) stopOrStart(ctx context.Context, who routines.Person, st *s
 	var rec *hostdeploy.Record
 	var err error
 	if action == hostdeploy.ActionStart {
-		rec, err = r.s.deploys.PlanStart(beside, st.ID, who.Name, m.Services)
+		rec, err = r.s.deploys.PlanStart(beside, st.ID, who.Name, m.Services, m.Waiting)
 	} else {
 		var review deploys.UpdateReview
 		review, err = r.s.deploys.PlanStep(beside, st.ID, who.Name, action)
