@@ -1,6 +1,7 @@
 {
   "hosts": [
     "agents.spec.js",
+    "host-maintenance.spec.js",
     "hosts-attention.spec.js",
     "hosts-containers.spec.js",
     "hosts-history.spec.js",
