@@ -3,6 +3,7 @@ package deploys
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -97,5 +98,23 @@ func TestGitAutoDeployLeavesAStackStoppedForMaintenance(t *testing.T) {
 	stopped = false
 	if out, err := r.AutoDeployGit(t.Context(), "g"); err != nil || !out.Deploy.Sent {
 		t.Fatalf("%+v %v", out, err)
+	}
+}
+
+// A Stop all that comes while a commit is pulled and planned keeps it from
+// being sent.
+func TestStopAllWhileACommitIsPlannedSendsNothing(t *testing.T) {
+	r := newRig(t)
+	push := r.gitRepo(t)
+	asks := 0
+	r.Maintained = func(*store.Stack) bool { asks++; return asks > 1 }
+	push("amends \"x\"\n// newer\n")
+	if out, err := r.AutoDeployGit(t.Context(), "g"); !errors.Is(err, ErrMaintained) || out.Deploy.Sent || r.host.Applies != 0 {
+		t.Fatalf("%+v %v, applies %d", out, err, r.host.Applies)
+	}
+	records, err := r.Records("g")
+	testutil.OK(t, err)
+	if slices.ContainsFunc(records, func(r *hostdeploy.Record) bool { return r.State == hostdeploy.StateReviewed }) {
+		t.Error("a plan is left open")
 	}
 }

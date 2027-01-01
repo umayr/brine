@@ -311,6 +311,8 @@ func (s *Service) sendDue(ctx context.Context, d due) (ending, string) {
 		// The plan names the jobs that run before this one.
 		Check: func(rec *hostdeploy.Record) error {
 			switch {
+			case s.maintained(d.stack): // Stop all came since tryDue asked
+				return ErrMaintained
 			case !s.stillDue(d):
 				return notDue
 			case s.waitsForRun(d.stack.ID, chainOf(rec, d.job)...):
@@ -327,6 +329,8 @@ func (s *Service) sendDue(ctx context.Context, d due) (ending, string) {
 	switch {
 	case failed == nil:
 		end = endStarted
+	case errors.Is(err, ErrMaintained):
+		end, why = endSkipped, whyMaintenance
 	case errors.Is(err, notDue):
 		end = endGone
 	case errors.Is(err, heldBack):

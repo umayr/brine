@@ -477,11 +477,23 @@ func named(it *routines.Item, stopped *bool, sent func(routines.Item) bool) func
 func (r routineDoes) startJob(ctx context.Context, by string, scheduled bool, st *store.Stack, job string, it routines.Item, sent func(routines.Item) bool) routines.Item {
 	stopped := false
 	name := named(&it, &stopped, sent)
+	if scheduled {
+		tell := name
+		name = func(rec *hostdeploy.Record) error {
+			// Stop all may have come since Schedule asked.
+			if r.s.maintained(st) {
+				return deploys.ErrMaintained
+			}
+			return tell(rec)
+		}
+	}
 	id, err := deploys.Started(send(ctx, scheduled, func() (hostdeploy.AutomateResult, error) { return r.s.deploys.DeployedJob(ctx, st.ID, by, job, name) }))
 	switch {
 	case stopped:
 		it.RequestID = ""
 		return as(it, routines.NotRun, "")
+	case errors.Is(err, deploys.ErrMaintained):
+		return as(it, routines.Skipped, webhooks.ReasonMaintenance)
 	// With ErrHostSilent there may be such a run, which the host is asked for.
 	case err != nil && !errors.Is(err, deploys.ErrHostSilent):
 		it.RequestID = ""

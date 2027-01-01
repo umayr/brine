@@ -70,6 +70,8 @@ type syntheticHost struct {
 	detail   string
 	applies  int
 	plans    int
+	// planned, when set, runs as a plan is asked for.
+	planned func()
 	// gate, when set, holds Apply's answer until it is closed.
 	gate chan struct{}
 	mu   sync.Mutex
@@ -266,6 +268,9 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	h.mu.Lock()
 	h.plans++
 	h.mu.Unlock()
+	if h.planned != nil {
+		h.planned()
+	}
 	if h.unevaluable && in.GetRequest().GetRecipe() != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil
 	}

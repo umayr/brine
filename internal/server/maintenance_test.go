@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -582,5 +583,75 @@ func TestWhatCannotBeReadIsMaintained(t *testing.T) {
 	testutil.OK(t, os.WriteFile(files[0], []byte("{"), 0o600))
 	if !s.maintained(st) {
 		t.Error("not maintained")
+	}
+}
+
+// stopAllDuringThePlan has Stop all come for the stack while its next plan is
+// made: kept, and its stop not yet sent.
+func stopAllDuringThePlan(t *testing.T, s *Server, host *syntheticHost, st *store.Stack) {
+	t.Helper()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var once sync.Once
+	host.planned = func() {
+		once.Do(func() {
+			_, err := s.routines.Maintain(t.Context(), "h1", routines.Stop,
+				[]routines.Target{{Stack: st.ID, Name: st.Name, Identity: webhookStackID(st)}},
+				routines.Person{}, func() bool { <-release; return false })
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// A trigger and a routine's job that were admitted before Stop all send nothing
+// after it, and leave no plan open.
+func TestStopAllWhileAutomaticWorkIsPlanned(t *testing.T) {
+	t.Parallel()
+	for name, work := range map[string]func(*testing.T, *Server, *syntheticHost, *store.Stack){
+		"a trigger": func(t *testing.T, s *Server, host *syntheticHost, st *store.Stack) {
+			stopAllDuringThePlan(t, s, host, st)
+			d := s.webhookDispatcher.(*webhookDispatcher)
+			got := run(d, webhooks.Trigger{Name: "nightly", StackID: webhookStackID(st), TargetID: hostTargetID("h1"), Action: "deploy", Enabled: true}, "late")
+			if got.Status != webhooks.StatusRejected || got.Reason != webhooks.ReasonMaintenance {
+				t.Errorf("%+v", got)
+			}
+		},
+		"a routine's job": func(t *testing.T, s *Server, host *syntheticHost, st *store.Stack) {
+			stopAllDuringThePlan(t, s, host, st)
+			got := routineDoes{s}.startJob(t.Context(), "schedule", true, st, "sync", routines.Item{ID: st.ID, Action: routines.Job, Job: "sync"},
+				func(routines.Item) bool { return true })
+			if got.State != routines.Skipped || got.Reason != webhooks.ReasonMaintenance || got.RequestID != "" {
+				t.Errorf("%+v", got)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, host := maintenanceRig(t)
+			st := onEdge(t, s, "example")
+			running := host.existing
+			host.existing = nil
+			_, err := s.deploys.Run(t.Context(), st.ID, "admin", hostdeploy.ActionUp, "", nil)
+			testutil.OK(t, err)
+			// The host keeps the files of the deploy, which a job is started from.
+			records, err := s.deploys.Records(st.ID)
+			testutil.OK(t, err)
+			host.snapshots = []*agentapi.Snapshot{{SnapshotId: records[0].SnapshotID, Stack: st.Name, Digest: records[0].ArchiveDigest}}
+			_, err = s.deploys.Run(t.Context(), st.ID, "admin", hostdeploy.ActionStop, "", nil)
+			testutil.OK(t, err)
+			host.existing = running
+			asked(host)
+			work(t, s, host, st)
+			if got := asked(host); len(got) != 0 {
+				t.Errorf("sent %v", got)
+			}
+			records, err = s.deploys.Records(st.ID)
+			testutil.OK(t, err)
+			if slices.ContainsFunc(records, func(r *hostdeploy.Record) bool { return r.State == hostdeploy.StateReviewed }) {
+				t.Error("a plan is left open")
+			}
+		})
 	}
 }
