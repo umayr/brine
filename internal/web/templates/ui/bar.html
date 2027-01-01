@@ -3,20 +3,18 @@
      docs/ui-components.md); the places then give way to it. A wide page shows neither this bar nor its sheet. */ -}}
 {{define "ui/more-pages"}}{{$at := .Of.Page}}{{$class := .Class}}
 {{- if and .Of.AuthEnabled (.Of.Opens "/activity")}}<a{{with $class}} class="{{.}}"{{end}} href="/activity"{{if eq $at "activity"}} aria-current="page"{{end}}>Activity</a>{{end}}
-{{- if .Of.CanOwn}}<a{{with $class}} class="{{.}}"{{end}} href="/recipes"{{if eq $at "recipes"}} aria-current="page"{{end}}>Building blocks</a>
-<a{{with $class}} class="{{.}}"{{end}} href="/repositories"{{if eq $at "repositories"}} aria-current="page"{{end}}>Repositories</a>{{end}}
 {{if .Of.Opens "/runs"}}<a{{with $class}} class="{{.}}"{{end}} href="/runs"{{if eq $at "runs"}} aria-current="page"{{end}}>Runs</a>{{end}}{{end}}
 {{define "ui/bar"}}<nav class="ui-bar ui-bar-nav" aria-label="Main navigation">
   <a href="{{.At "/"}}" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
-  <a href="{{.At "/stacks"}}" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
+  <a href="{{.At "/stacks"}}" {{if or (eq .Page "stacks") (eq .Page "recipes")}}aria-current="page"{{end}}>Stacks</a>
   {{if .Opens "/containers"}}<a href="{{.At "/containers"}}" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>{{end}}
   {{if .Opens "/hosts"}}<a href="{{.At "/hosts"}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>{{end}}
-  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Section "resources") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "repositories") (eq .Page "runs")}} aria-current="true"{{end}}>More</button>
+  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Section "resources") (eq .Page "settings") (eq .Page "variables") (eq .Page "repositories") (eq .Page "activity") (eq .Page "runs")}} aria-current="true"{{end}}>More</button>
 </nav>
 <dialog id="places-sheet" class="ui-sheet" aria-label="More pages">
   <div class="ui-sheet-in" tabindex="-1" autofocus>
     {{if .Opens "/resources"}}<a class="ui-sheet-row" href="{{.At "/resources"}}" {{if eq .Section "resources"}}aria-current="page"{{end}}>Resources</a>{{end}}
-    <a class="ui-sheet-row" href="/settings" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
+    <a class="ui-sheet-row" href="/settings" {{if or (eq .Page "settings") (eq .Page "variables") (eq .Page "repositories")}}aria-current="page"{{end}}>Settings</a>
     {{template "ui/more-pages" (dict "Of" . "Class" "ui-sheet-row")}}
     <hr>
     {{template "ui/dark-mode" "ui-sheet-row"}}

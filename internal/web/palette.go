@@ -71,7 +71,6 @@ func (h *homePages) palettePages() []palettePage {
 	}
 	pages = append(pages,
 		palettePage{Label: "New stack", Href: "/stacks/new", Group: "page", Also: "app catalog compose"},
-		palettePage{Label: "Repositories", Href: "/repositories", Group: "page"},
 		palettePage{Label: "Building blocks", Href: "/recipes", Group: "page", Also: "recipes snippets"},
 		palettePage{Label: "Runs", Href: "/runs", Group: "page"},
 		palettePage{Label: "Settings", Href: "/settings", Group: "settings", Keys: []string{"g", ","}},
