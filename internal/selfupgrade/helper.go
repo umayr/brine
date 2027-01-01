@@ -99,7 +99,12 @@ func finish(ctx context.Context, e Engine, dir string, logf func(format string, 
 				return err
 			}
 			logf("upgraded to %s", j.Version)
-			return removeJournal(dir)
+			if err := removeJournal(dir); err != nil {
+				return err
+			}
+			// Without a journal: cut off here, the next upgrade does the rest.
+			tidy(ctx, e, j, old.Config.Image, logf)
+			return nil
 		}
 		// Someone removed the new one: the old one is what there is.
 		j.Verdict, j.Failure = failed, agentapi.UpgradeCode_UPGRADE_CODE_ENGINE_FAILED
