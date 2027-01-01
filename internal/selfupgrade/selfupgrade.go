@@ -33,6 +33,11 @@
 // helper, which the engine restarts, is what goes on. Were it unable to run from
 // then on, a person would have to start O.
 //
+// Once O is gone and with it the journal, the helper removes releases of the
+// image's repository that are earlier than O's, and that no container uses: the
+// new image and O's stay, as the way back. It is no part of the upgrade, so what
+// fails is only logged.
+//
 // The old agent writes the journal and the helper's command line, and a later
 // release reads them: add to them, never change them.
 package selfupgrade
@@ -56,6 +61,7 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/distribution/reference"
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
@@ -107,6 +113,9 @@ type Engine interface {
 	ContainerRemove(context.Context, string, container.RemoveOptions) error
 	ImageInspect(context.Context, string, ...client.ImageInspectOption) (image.InspectResponse, error)
 	ImagePull(context.Context, string, image.PullOptions) (io.ReadCloser, error)
+	ImageList(context.Context, image.ListOptions) ([]image.Summary, error)
+	ImageRemove(context.Context, string, image.RemoveOptions) ([]image.DeleteResponse, error)
+	DiskUsage(context.Context, types.DiskUsageOptions) (types.DiskUsage, error)
 }
 
 type journal struct {
