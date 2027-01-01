@@ -69,6 +69,10 @@ type Service struct {
 
 	// left are the runs that were running when Brine stopped, for Resume.
 	left []string
+	// unsaved is a change of a run that could not be written, retrying whether
+	// that is being tried again, and pause how long until the first time.
+	unsaved, retrying bool
+	pause             time.Duration
 
 	// life ends when Brine stops: nothing more is sent after that.
 	life context.Context
@@ -81,7 +85,7 @@ type Service struct {
 // still does. A file that cannot be read is reported by every call, never taken
 // for no routines.
 func Open(path string, does Does) *Service {
-	s := &Service{path: path, does: does, now: time.Now}
+	s := &Service{path: path, does: does, now: time.Now, pause: time.Second}
 	s.life, s.stop = context.WithCancel(context.Background())
 	data, err := os.ReadFile(path)
 	switch {
@@ -113,11 +117,15 @@ func (s *Service) Fix(file func() []Routine) {
 	s.file = file
 }
 
-// Stop starts nothing further. What is in flight is left to Brine's drain.
+// Stop starts nothing further. What is in flight is left to Brine's drain. What
+// could not be written is tried once more.
 func (s *Service) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stop()
+	if s.unsaved {
+		_ = s.write()
+	}
 }
 
 // Wait is for tests: it returns when nothing is being worked on.
@@ -132,7 +140,37 @@ func (s *Service) write() error {
 	if err != nil || ownerfile.Replace(s.path, data) != nil {
 		return errStorage
 	}
+	s.unsaved = false
 	return nil
+}
+
+// rewrite writes what could not be written until it is, so that a restart does
+// not go on with a run that has ended. Callers hold s.mu.
+func (s *Service) rewrite() {
+	s.unsaved = true
+	if s.retrying {
+		return
+	}
+	s.retrying = true
+	go func() {
+		for pause := s.pause; ; pause = min(2*pause, time.Minute) {
+			select {
+			case <-s.life.Done():
+				return // Stop writes
+			case <-time.After(pause):
+			}
+			s.mu.Lock()
+			if s.unsaved && s.life.Err() == nil {
+				_ = s.write()
+			}
+			again := s.unsaved
+			s.retrying = again
+			s.mu.Unlock()
+			if !again {
+				return
+			}
+		}
+	}()
 }
 
 // keep saves all as the routines there are, or leaves them as they were.
@@ -425,7 +463,8 @@ func (s *Service) kept(id string) *saved {
 }
 
 // set changes one run and saves it, reporting whether it was saved. What became
-// of a run is written down also where its routine is hidden by now.
+// of a run is written down also where its routine is hidden by now, and later
+// where it cannot be written now.
 func (s *Service) set(id, run string, change func(*Run)) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -438,7 +477,11 @@ func (s *Service) set(id, run string, change func(*Run)) bool {
 		return false
 	}
 	change(found)
-	return s.write() == nil
+	if s.write() != nil {
+		s.rewrite()
+		return false
+	}
+	return true
 }
 
 func (r *saved) run(id string) *Run {

@@ -877,3 +877,43 @@ func TestARunOfAHiddenRoutineIsInterrupted(t *testing.T) {
 		s.Wait()
 	}
 }
+
+// A run that ended while nothing could be written is not gone on with after a
+// restart: its end is written once it can be, or as Brine stops.
+func TestTheEndOfARunIsWrittenOnceItCanBe(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		pause time.Duration
+		stop  bool
+	}{"it is tried again": {time.Millisecond, false}, "as Brine stops": {time.Hour, true}} {
+		f := &fake{}
+		s, path := open(t, f)
+		s.pause = c.pause
+		r := save(t, s, step(Restart, GoOn, "a", "b"))
+		run := planned(t, s, r.ID)
+		dir := filepath.Dir(path)
+		f.during = func() { f.during = nil; must(t, os.Rename(dir, dir+".gone")) }
+		must(t, s.Start(context.Background(), r.ID, run.ID, alice, yes))
+		s.Wait()
+		must(t, os.Rename(dir+".gone", dir))
+		if c.stop {
+			s.Stop()
+		}
+		ended := func() bool {
+			data, err := os.ReadFile(path)
+			must(t, err)
+			return !bytes.Contains(data, []byte(`"state":"running"`))
+		}
+		for deadline := time.Now().Add(5 * time.Second); !ended(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the end is not written", name)
+			}
+		}
+		again := Open(path, f)
+		t.Cleanup(func() { again.Stop(); again.Wait() })
+		again.Resume(context.Background())
+		if got := latest(t, again, r.ID); got.State != Failed || got.Reason != "not_recorded" || len(f.sent) != 1 {
+			t.Errorf("%s: %s %s sent %v", name, got.State, got.Reason, f.sent)
+		}
+	}
+}
