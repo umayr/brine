@@ -46,7 +46,7 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	defer a.release()
 	// A job that is asked reads its secrets as a hook's does. A broker's files
 	// are never read, so such a job is a check that failed.
-	asks := !r.AllowBrokerRemoval && a.asksWithSecrets()
+	asks := !r.AllowBrokerRemoval && a.stopReadsSecrets()
 	if asks || r.Action == Down && ev.cfg != nil && len(ev.cfg.Jobs) > 0 {
 		unlock, err := h.state.LockSecrets(a.stack)
 		if err != nil {
@@ -112,6 +112,7 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	if err := a.stopRuns(ctx, runs); err != nil {
 		return a.finish(ctx, err)
 	}
+	found.Stopping = a.beforeStop
 	err = found.Run(ctx, engine, a.wrap(engine), removalSteps{a})
 	// No later Up may come to remove the tags of saves that are over.
 	if err == nil {

@@ -49,26 +49,29 @@ func planAsks(ctx context.Context, engine orchestrator.Engine, stack string, pla
 	return err
 }
 
-// asksWithSecrets reports whether a job is to be asked that reads a secret.
-func (a *applyRun) asksWithSecrets() bool {
+// stopReadsSecrets reports whether a job that a stop would run reads a secret:
+// one of canStop, or of beforeStop, which StopAnyway does not skip.
+func (a *applyRun) stopReadsSecrets() bool {
 	cfg := a.ev.cfg
 	if cfg == nil {
 		return false
 	}
-	var services []string
+	var services, asked []string
 	for name := range cfg.Services {
+		services = append(services, name)
 		if !slices.Contains(a.req.StopAnyway, name) {
-			services = append(services, name)
+			asked = append(asked, name)
 		}
 	}
-	return cfg.CanStopSecrets(services)
+	return cfg.HookSecrets("canStop", asked) || cfg.HookSecrets("beforeStop", services)
 }
 
 // ask asks the services that what is planned takes down, and declines the
-// request when one says no. A yes of just now is not asked for again.
+// request when one says no. A yes of just now is not asked for again. What is
+// taken down is kept for their beforeStop jobs.
 func (a *applyRun) ask(ctx context.Context, plan Plan, bindRoot string) error {
 	cfg := a.ev.cfg
-	if cfg == nil || len(cfg.Asked()) == 0 {
+	if cfg == nil || !cfg.HasHook("canStop") && !cfg.HasHook("beforeStop") {
 		return nil
 	}
 	var does touched
@@ -78,10 +81,14 @@ func (a *applyRun) ask(ctx context.Context, plan Plan, bindRoot string) error {
 	}); err != nil {
 		return err
 	}
+	a.down = does.takesDown()
+	if !cfg.HasHook("canStop") {
+		return nil
+	}
 	if a.asker == nil {
 		a.asker = &core.Asker{Engine: a.engine, Stack: a.stack, Config: a.asking(), Anyway: a.req.StopAnyway, Hidden: a.ev.values}
 	}
-	err := a.asker.Ask(ctx, does.takesDown())
+	err := a.asker.Ask(ctx, a.down)
 	no, ok := errors.AsType[*core.NotNowError](err)
 	if !ok {
 		return err

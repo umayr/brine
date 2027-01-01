@@ -17,7 +17,8 @@ func (r *jobRun) running(names []string, visit func(string, *config.Job) error) 
 	var walk func(string) error
 	walk = func(n string) error {
 		j := r.cfg.Jobs[n]
-		if seen[n] || j == nil || (j.Manual() && n != r.named) {
+		// A job with runIn has no container, and so nothing to make ready.
+		if seen[n] || j == nil || j.RunIn != "" || (j.Manual() && n != r.named) {
 			return nil
 		}
 		seen[n] = true
@@ -95,7 +96,7 @@ func validateJobCapabilities(cfg *config.DillConfig, name string) error {
 func hookedCapabilities(cfg *config.DillConfig, services map[string]*config.Service) error {
 	var names []string
 	for _, s := range services {
-		for _, phase := range []string{"beforeUp", "check", "afterUp"} {
+		for _, phase := range []string{"beforeStop", "beforeUp", "check", "afterUp", "afterStart"} {
 			for _, change := range []string{"create", "replace"} {
 				names = append(names, config.MatchedJobs(s.Hooks, phase, change)...)
 			}

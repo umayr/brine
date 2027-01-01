@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -31,7 +32,7 @@ var (
 // deployment.
 func NewDataSaver(engine orchestrator.Engine, cfg *Config, stack, requestID string, recorder SnapshotRecorder) *DataSaver {
 	return &DataSaver{services: cfg.Services,
-		run: &snapshotRun{engine: engine, stack: stack, files: cfg.Files, recorder: recorder, request: requestID,
+		run: &snapshotRun{engine: engine, stack: stack, files: cfg.Files, recorder: recorder, request: requestID, hooked: withAfterStart(cfg),
 			needs: map[string]*snapshotNeed{}}}
 }
 
@@ -116,6 +117,10 @@ func (s *DataSaver) Save(ctx context.Context, name string, limit time.Duration, 
 	s.run.needs[name] = need
 	return alone(s.run.save(ctx, name))
 }
+
+// Resumed reports that [DataSaver.PutBack] started the service, which has an
+// afterStart hook, and saw it ready.
+func (s *DataSaver) Resumed(name string) bool { return slices.Contains(s.run.resumed, name) }
 
 // alone says of a failure that no replacement was waiting for the save.
 func alone(err error) error {

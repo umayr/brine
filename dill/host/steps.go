@@ -20,6 +20,7 @@ const (
 	StepSaving     StepKind = "saving"     // a service's data
 	StepRestoring  StepKind = "restoring"  // a service's data, from a snapshot
 	StepJob        StepKind = "job"        // running a job, or a one-shot service to its end
+	StepExec       StepKind = "exec"       // running a job with runIn, a command in a service
 	StepReplacing  StepKind = "replacing"  // from stopping the old container to starting the new
 	StepStarting   StepKind = "starting"   // a container that was not running
 	StepRestarting StepKind = "restarting" // stopping a container and starting it again
@@ -169,6 +170,8 @@ func stepOf(it *item) StepKind {
 	switch verb := it.res.Verb; it.res.Resource.Kind {
 	case JobRun:
 		switch {
+		case verb == VerbRun && it.exec:
+			return StepExec
 		case verb == VerbRun && it.check:
 			return StepCheck
 		case verb == VerbRun:

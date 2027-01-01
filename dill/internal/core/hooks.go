@@ -32,7 +32,7 @@ func RunHookJobs(ctx context.Context, engine orchestrator.Engine, stack string, 
 // attempt when the last one never reached a known exit and is not running.
 func RunJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, name string, retry bool) error {
 	if cfg != nil && cfg.Jobs[name] != nil && cfg.Jobs[name].RunIn != "" {
-		return fmt.Errorf("job %q has runIn, so only canStop runs it", name)
+		return fmt.Errorf("job %q has runIn, so only a hook of a service runs it", name)
 	}
 	return runJobs(ctx, engine, stack, cfg, []string{name}, name, retry)
 }
@@ -239,6 +239,9 @@ func (r *jobRun) preflight(ctx context.Context, names []string) error {
 		j := r.cfg.Jobs[n]
 		if j == nil {
 			return fmt.Errorf("unknown job %q", n)
+		}
+		if j.RunIn != "" {
+			return nil // it has no container to be in the way
 		}
 		if j.Manual() {
 			return r.requireSuccess(ctx, n, j)

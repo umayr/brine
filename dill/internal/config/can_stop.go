@@ -8,20 +8,40 @@ import (
 	"strings"
 )
 
-// CanStopTimeout is how long a canStop job without a timeout may take.
-const CanStopTimeout GracePeriod = 30
+// CanStopTimeout is how long a canStop job without a timeout may take, and
+// ExecTimeout one with runIn of beforeStop or afterStart.
+const (
+	CanStopTimeout GracePeriod = 30
+	ExecTimeout    GracePeriod = 300
+)
+
+// execPhases are the hooks that can name a job with runIn.
+var execPhases = []string{"canStop", "beforeStop", "afterStart"}
+
+// HookJobs are the jobs of a hook of execPhases of a service, in order.
+func (c *DillConfig) HookJobs(service, phase string) []string {
+	if s := c.Services[service]; s != nil {
+		return MatchedJobs(s.Hooks, phase, "")
+	}
+	return nil
+}
+
+// HasHook reports whether a service has jobs in that hook.
+func (c *DillConfig) HasHook(phase string) bool {
+	for name := range c.Services {
+		if len(c.HookJobs(name, phase)) > 0 {
+			return true
+		}
+	}
+	return false
+}
 
 // ValidName reports whether name can be that of a service or a job.
 func ValidName(name string) bool { return len(name) <= 255 && resourceName.MatchString(name) }
 
 // CanStop are the jobs of a service's canStop hook, in the order they are
 // asked.
-func (c *DillConfig) CanStop(service string) []string {
-	if s := c.Services[service]; s != nil && s.Hooks != nil {
-		return s.Hooks.CanStop
-	}
-	return nil
-}
+func (c *DillConfig) CanStop(service string) []string { return c.HookJobs(service, "canStop") }
 
 // Asked are the jobs that a canStop hook names. Such a job is in no other hook.
 func (c *DillConfig) Asked() map[string]bool {
@@ -34,11 +54,11 @@ func (c *DillConfig) Asked() map[string]bool {
 	return out
 }
 
-// CanStopSecrets reports whether asking one of these services runs a job that
+// HookSecrets reports whether that hook of one of these services runs a job that
 // reads a secret.
-func (c *DillConfig) CanStopSecrets(services []string) bool {
+func (c *DillConfig) HookSecrets(phase string, services []string) bool {
 	return slices.ContainsFunc(services, func(service string) bool {
-		return slices.ContainsFunc(c.WithAfterJobs(c.CanStop(service)), func(job string) bool {
+		return slices.ContainsFunc(c.WithAfterJobs(c.HookJobs(service, phase)), func(job string) bool {
 			j := c.Jobs[job]
 			return j != nil && len(j.Secrets) > 0
 		})
@@ -78,10 +98,17 @@ func validateRunIn(cfg *DillConfig, name string, j *Job) error {
 
 // validateRunInNamed refuses a job with runIn that nothing would ever run.
 func validateRunInNamed(cfg *DillConfig) error {
-	asked := cfg.Asked()
+	named := map[string]bool{}
+	for service := range cfg.Services {
+		for _, phase := range execPhases {
+			for _, job := range cfg.HookJobs(service, phase) {
+				named[job] = true
+			}
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Jobs)) {
-		if cfg.Jobs[name].RunIn != "" && !asked[name] {
-			return fmt.Errorf("job %q has runIn, so a canStop hook has to name it", name)
+		if cfg.Jobs[name].RunIn != "" && !named[name] {
+			return fmt.Errorf("job %q has runIn, so a beforeStop, afterStart or canStop hook has to name it", name)
 		}
 	}
 	return nil

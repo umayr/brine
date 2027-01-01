@@ -79,26 +79,26 @@ type Asker struct {
 	yes map[string]time.Time // by container ID
 }
 
-type asking struct {
+type hooked struct {
 	service, id string
 	paused      bool
 }
 
 // running are those of the containers, by name or ID, that run or are paused
-// and whose service has a canStop hook, in the order of the services. One that
-// is restarting, as a stopped Podman one with a restart pending, is between two
-// crashes: nobody uses it. A container that is not a service's of Dill has no
-// label to say whose it is, and is not asked about.
-func (a *Asker) running(ctx context.Context, containers []string) ([]asking, error) {
-	if a.Config == nil || len(a.Config.Asked()) == 0 {
+// and whose service has a hook of that phase, canStop or beforeStop, in the
+// order of the services. One that is restarting, as a stopped Podman one with a
+// restart pending, is between two crashes: nobody uses it. A container that is
+// not a service's of Dill has no label to say whose it is, and is passed over.
+func running(ctx context.Context, engine orchestrator.Engine, cfg *Config, containers []string, phase string) ([]hooked, error) {
+	if cfg == nil || !cfg.HasHook(phase) {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, lookLimit)
 	defer cancel()
-	var out []asking
+	var out []hooked
 	seen := map[string]bool{}
 	for _, name := range containers {
-		live, err := a.Engine.InspectConfig(ctx, name)
+		live, err := engine.InspectConfig(ctx, name)
 		if errors.Is(err, orchestrator.ErrNotFound) {
 			continue
 		}
@@ -106,11 +106,11 @@ func (a *Asker) running(ctx context.Context, containers []string) ([]asking, err
 			return nil, err
 		}
 		service := live.SystemLabels["dill.service"]
-		if len(a.Config.CanStop(service)) == 0 || seen[live.ID] {
+		if len(cfg.HookJobs(service, phase)) == 0 || seen[live.ID] {
 			continue
 		}
 		seen[live.ID] = true
-		status, err := a.Engine.ServiceStatus(ctx, live.ID)
+		status, err := engine.ServiceStatus(ctx, live.ID)
 		if errors.Is(err, orchestrator.ErrNotFound) {
 			continue
 		}
@@ -123,17 +123,17 @@ func (a *Asker) running(ctx context.Context, containers []string) ([]asking, err
 		if status.State != "running" && status.State != "paused" {
 			continue
 		}
-		out = append(out, asking{service, live.ID, status.State == "paused"})
+		out = append(out, hooked{service, live.ID, status.State == "paused"})
 	}
-	slices.SortStableFunc(out, func(x, y asking) int { return strings.Compare(x.service, y.service) })
+	slices.SortStableFunc(out, func(x, y hooked) int { return strings.Compare(x.service, y.service) })
 	return out, nil
 }
 
 // Asked lists who [Asker.Ask] would ask. It runs nothing.
 func (a *Asker) Asked(ctx context.Context, containers []string) ([]Asked, error) {
-	running, err := a.running(ctx, containers)
+	up, err := running(ctx, a.Engine, a.Config, containers, "canStop")
 	var out []Asked
-	for _, r := range running {
+	for _, r := range up {
 		if !slices.Contains(a.Anyway, r.service) {
 			out = append(out, Asked{r.service, slices.Clone(a.Config.CanStop(r.service))})
 		}
@@ -146,13 +146,13 @@ func (a *Asker) Asked(ctx context.Context, containers []string) ([]Asked, error)
 // jobs in order up to the first no. When any says no the error is a
 // [*NotNowError] with all that did.
 func (a *Asker) Ask(ctx context.Context, containers []string) error {
-	running, err := a.running(ctx, containers)
+	up, err := running(ctx, a.Engine, a.Config, containers, "canStop")
 	if err != nil {
 		return err
 	}
 	var no []NotNow
 	answers := map[string]*NotNow{} // by job; nil is yes
-	for _, r := range running {
+	for _, r := range up {
 		if slices.Contains(a.Anyway, r.service) || time.Since(a.yes[r.id]) < yesLasts {
 			continue
 		}
@@ -199,37 +199,47 @@ func (a *Asker) ask(ctx context.Context, name string) *NotNow {
 	return a.run(ctx, name)
 }
 
-func canStopLimit(j *config.Job) time.Duration {
-	if j.Timeout == nil {
-		return time.Duration(config.CanStopTimeout) * time.Second
+func canStopLimit(j *config.Job) time.Duration { return jobLimit(j, config.CanStopTimeout) }
+
+func jobLimit(j *config.Job, without config.GracePeriod) time.Duration {
+	if j.Timeout != nil {
+		without = *j.Timeout
 	}
-	return time.Duration(*j.Timeout) * time.Second
+	return time.Duration(without) * time.Second
 }
 
-// exec asks a job that runs in a service, in the container that is there now.
-func (a *Asker) exec(ctx context.Context, j *config.Job) *NotNow {
-	name := a.Config.Services[j.RunIn].EffectiveContainerName(a.Stack, j.RunIn)
-	limit := canStopLimit(j)
+// execJob runs a job with runIn in the container of its service that is there
+// now.
+func execJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg *Config, j *config.Job, limit time.Duration) (orchestrator.ExecResult, error) {
+	none := orchestrator.ExecResult{}
+	name := cfg.Services[j.RunIn].EffectiveContainerName(stack, j.RunIn)
 	bounded, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	live, err := a.Engine.InspectConfig(bounded, name)
+	live, err := engine.InspectConfig(bounded, name)
 	if errors.Is(err, orchestrator.ErrNotFound) {
-		return a.failed(fmt.Sprintf("service %q has no container", j.RunIn))
+		return none, fmt.Errorf("service %q has no container", j.RunIn)
 	}
 	if err == nil {
-		err = orchestrator.CheckOwnership(name, a.Stack, j.RunIn, live)
+		err = orchestrator.CheckOwnership(name, stack, j.RunIn, live)
 	}
 	if err != nil {
-		return a.failed(err.Error())
+		return none, err
 	}
-	result, err := a.Engine.Exec(bounded, live.ID, j.Command, j.User)
+	result, err := engine.Exec(bounded, live.ID, j.Command, j.User)
+	if err != nil && bounded.Err() != nil {
+		return none, fmt.Errorf("no answer within %s", limit)
+	}
+	return result, err
+}
+
+// exec asks a job that runs in a service.
+func (a *Asker) exec(ctx context.Context, j *config.Job) *NotNow {
+	result, err := execJob(ctx, a.Engine, a.Stack, a.Config, j, canStopLimit(j))
 	switch {
-	case err == nil && result.ExitCode == 0:
-		return nil
-	case err != nil && bounded.Err() != nil:
-		return a.failed(fmt.Sprintf("no answer within %s", limit))
 	case err != nil:
 		return a.failed(err.Error())
+	case result.ExitCode == 0:
+		return nil
 	}
 	return a.refusal(result.ExitCode, result.Output, result.Cut)
 }
@@ -299,12 +309,15 @@ func (a *Asker) failed(why string) *NotNow {
 	return &NotNow{CheckFailed: true, Said: lastLine([]byte(why), false, a.hidden())}
 }
 
-func (a *Asker) hidden() []string {
-	data, err := json.Marshal(a.Config)
+func (a *Asker) hidden() []string { return hiddenValues(a.Config, a.Hidden) }
+
+// hiddenValues are the values left out of what a job says.
+func hiddenValues(cfg *Config, beside []string) []string {
+	data, err := json.Marshal(cfg)
 	if err != nil {
-		return a.Hidden
+		return beside
 	}
-	return slices.Concat(a.Hidden, config.KnownValues(nil, data))
+	return slices.Concat(beside, config.KnownValues(nil, data))
 }
 
 // lastLine is the last line of the output that is not blank, fit to be shown:

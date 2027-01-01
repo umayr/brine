@@ -179,11 +179,11 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	}
 	err = core.Deploy(held.recordedJobs(ctx, resolveStackNameWithOptions(cfg, opts)), cfg, core.DeployOptions{
 		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: deployOpen,
-		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun, Ask: !opts.stopAnyway,
+		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun, Ask: !opts.stopAnyway, StopAnyway: stoppedAnyway(opts, cfg),
 		Selection:   core.Selection{Services: names, NoDeps: noDeps, NoPrune: opts.NoPrune},
 		Replacement: core.Replacement{PullPolicy: pullPolicy, ForceRecreate: opts.ForceRecreate, Rollback: opts.rollback, TakeOver: replaced, Made: made},
 		SavedData:   core.SavedData{SkipSnapshots: opts.skipSnapshots},
-		Observer: core.Observer{Progress: opts.progress(), PullSink: newMakePullSink(isTTY, &pullMu), Planned: func(p *core.Plan) {
+		Observer: core.Observer{Progress: opts.progress(), Hook: printedHook(opts), PullSink: newMakePullSink(isTTY, &pullMu), Planned: func(p *core.Plan) {
 			if opts.DryRun {
 				p.Engine = taken
 				plan.Render(p, opts.output())

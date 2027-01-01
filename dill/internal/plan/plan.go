@@ -94,26 +94,20 @@ func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
 			p.Snapshots = append(p.Snapshots, ch.Service)
 		}
 	}
-	for _, phase := range []string{"beforeUp", "check", "afterUp"} {
-		ids := map[string]int{}
+	for _, phase := range []string{"beforeStop", "beforeUp", "check", "afterUp", "afterStart"} {
 		for _, ch := range p.Changes {
 			svc := cfg.Services[ch.Service]
 			if svc == nil {
 				continue
 			}
 			jobs := config.MatchedJobs(svc.Hooks, phase, ch.Kind.HookChange())
-			if phase == "check" {
+			switch stops := ch.Kind == KindRecreate || ch.Kind == KindRestart; {
+			case phase == "beforeStop" && !stops, phase == "afterStart" && !stops && ch.Kind != KindCreate:
+				continue
+			case phase == "check":
 				jobs = cfg.WithAfterJobs(jobs) // all checks, and all run
 			}
-			for _, j := range jobs {
-				i, ok := ids[j]
-				if !ok {
-					i = len(p.Hooks)
-					ids[j] = i
-					p.Hooks = append(p.Hooks, HookStep{Phase: phase, Job: j, Manual: cfg.Jobs[j] != nil && cfg.Jobs[j].Manual()})
-				}
-				p.Hooks[i].Services = append(p.Hooks[i].Services, ch.Service)
-			}
+			p.AddHook(cfg, phase, ch.Service, jobs...)
 		}
 	}
 	// A network that only a job joins is listed when the plan runs the job.
@@ -150,6 +144,35 @@ func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
 		}
 	}
 	sort.Slice(p.Volumes, func(i, j int) bool { return p.Volumes[i].Name < p.Volumes[j].Name })
+}
+
+// AddHook lists the jobs of a service's hook, each job once in a phase.
+func (p *Plan) AddHook(cfg *config.DillConfig, phase, service string, jobs ...string) {
+	for _, j := range jobs {
+		i := slices.IndexFunc(p.Hooks, func(h HookStep) bool { return h.Phase == phase && h.Job == j })
+		if i < 0 {
+			i = len(p.Hooks)
+			p.Hooks = append(p.Hooks, HookStep{Phase: phase, Job: j, Manual: cfg.Jobs[j] != nil && cfg.Jobs[j].Manual()})
+		}
+		if !slices.Contains(p.Hooks[i].Services, service) {
+			p.Hooks[i].Services = append(p.Hooks[i].Services, service)
+		}
+	}
+}
+
+// OnlyStopping keeps in the beforeStop hooks the services that run, which are
+// those the hooks are run for.
+func (p *Plan) OnlyStopping(running []string) {
+	var out []HookStep
+	for _, h := range p.Hooks {
+		if h.Phase == "beforeStop" {
+			h.Services = slices.DeleteFunc(slices.Clone(h.Services), func(s string) bool { return !slices.Contains(running, s) })
+		}
+		if len(h.Services) > 0 {
+			out = append(out, h)
+		}
+	}
+	p.Hooks = out
 }
 
 type VolumeAction struct {

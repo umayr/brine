@@ -129,6 +129,10 @@ func (h *Host) runsInWay(ctx context.Context, engine orchestrator.Engine, engine
 
 // planRuns puts the runs in the way into a plan, and who will be asked.
 func (h *Host) planRuns(ctx context.Context, engine orchestrator.Engine, engineID, stack string, plan *Plan, cfg *config.DillConfig, bindRoot string) (err error) {
+	// First: a run of a job that a hook of these runs is in the way too.
+	if err = planHooks(ctx, engine, stack, plan, cfg, bindRoot); err != nil {
+		return err
+	}
 	if plan.Runs, err = h.runsInWay(ctx, engine, engineID, stack, *plan, cfg, bindRoot); err != nil {
 		return err
 	}

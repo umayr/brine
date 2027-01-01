@@ -134,13 +134,22 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 	return nil
 }
 
-// planAsks lists in a plan the services that an up of it would ask.
+// planAsks lists in a plan the services that an up of it would ask, and has its
+// beforeStop and afterStart hooks list what an up would run them for.
 func planAsks(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, result *plan.Plan) error {
 	var containers []string
 	for _, ch := range result.Changes {
 		if ch.Kind == plan.KindRecreate || ch.Kind == plan.KindRestart {
 			containers = append(containers, cfg.Services[ch.Service].EffectiveContainerName(stack, ch.Service))
 		}
+	}
+	stopping, err := (&core.Around{Engine: engine, Stack: stack, Config: cfg}).Stopping(ctx, containers)
+	if err != nil {
+		return err
+	}
+	result.OnlyStopping(stopping)
+	if err := core.AddStarts(ctx, engine, stack, cfg, result); err != nil {
+		return err
 	}
 	asked, err := (&core.Asker{Engine: engine, Stack: stack, Config: cfg}).Asked(ctx, containers)
 	for _, a := range asked {

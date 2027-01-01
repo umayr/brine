@@ -73,6 +73,9 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 		if err := askBeforeStop(ctx, opts, engine, sn, st.Config, removalIDs(removal)); err != nil {
 			return err
 		}
+		removal.Stopping = func(ctx context.Context) error {
+			return beforeStop(ctx, opts, engine, sn, st.Config, removalIDs(removal))
+		}
 		err := removal.Run(ctx, engine, engine, &printedRemoval{opts: opts, stack: sn})
 		if len(args) == 0 {
 			reportKeptNetworks(ctx, opts, engine, sn)
@@ -216,6 +219,9 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	}
 	if err := askBeforeStop(ctx, opts, engine, sn, cfg, removalIDs(removal)); err != nil {
 		return err
+	}
+	removal.Stopping = func(ctx context.Context) error {
+		return beforeStop(ctx, opts, engine, sn, cfg, removalIDs(removal))
 	}
 	steps := &printedRemoval{opts: opts, stack: sn}
 	if *deleteVolumes && held.state != nil {
