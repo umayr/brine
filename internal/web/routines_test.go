@@ -220,14 +220,20 @@ func boundContext(t *testing.T) (ctx context.Context) {
 	routes := chi.NewRouter()
 	routes.Get("/api/stacks", func(http.ResponseWriter, *http.Request) {})
 	a.SetRoutes(routes)
-	// The token store takes no directory that is reached through a link.
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	// The token store takes no directory that is reached through a link, nor one
+	// under a folder that others can write to, as /tmp.
+	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if home, err = filepath.EvalSymlinks(home); err != nil {
 		t.Fatal(err)
 	}
+	dir, err := os.MkdirTemp(home, ".brine-web-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
 	if err := a.EnablePeople(dir); err != nil {
 		t.Fatal(err)
 	}
