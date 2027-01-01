@@ -45,6 +45,7 @@ func TestNewStackPageUsesCurrentDill(t *testing.T) {
 	data := &newStackData{
 		pageData:   pageData{Page: "stacks"},
 		DefaultPkl: defaultStackPkl("docker"),
+		Ways:       newWays("", nil),
 	}
 	testutil.OK(t, ts["stacks/new.html"].Execute(&body, data))
 	if got := strings.Count(body.String(), pkl.SchemaURI); got != 2 {

@@ -38,13 +38,12 @@ type newStackData struct {
 	// Engine is why this machine's engine cannot be reached, or nil.
 	Engine *engineHelp
 	// NoApps leaves the apps and the other ways out: nothing could run them.
-	NoApps     bool
-	Apps       []appTile
-	Unread     []apiCatalogProblem
-	Bring      []bringHost
-	BringCount int
-	// Way is the way the address asks for: "git", or "".
-	Way        string
+	NoApps bool
+	Apps   []appTile
+	Unread []apiCatalogProblem
+	Bring  []bringHost
+	// Ways are the page's tabs.
+	Ways       []newWay
 	DefaultPkl string
 	// Hosts are the paired ones a new stack can be on beside this machine.
 	Hosts []catalogHostChoice
@@ -56,6 +55,29 @@ type newStackData struct {
 	// Git auto-deploy runs for them.
 	LocalDeploys bool
 	Defaults     gitDefaults
+}
+
+// newWay is a way to make a stack: a tab, and the panel with the ID new-NAME.
+type newWay struct {
+	Name, Label string
+	Count       int
+	Open        bool
+}
+
+// newWays are the ways a page offers, with the one that source names open, or
+// the first.
+func newWays(source string, running []bringHost) []newWay {
+	ways := []newWay{{Name: "catalog", Label: "Apps"}, {Name: "compose", Label: "Compose"}, {Name: "git", Label: "Git"}, {Name: "pkl", Label: "Pkl"}}
+	if len(running) > 0 {
+		count := 0
+		for _, on := range running {
+			count += len(on.Projects)
+		}
+		ways = append(ways, newWay{Name: "running", Label: "Running", Count: count})
+	}
+	open := max(0, slices.IndexFunc(ways, func(w newWay) bool { return w.Name == source }))
+	ways[open].Open = true
+	return ways
 }
 
 // appTile is one app of the page. Form is where its form is read from when it
@@ -91,9 +113,6 @@ func (h *stackPages) stackNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, _ := h.newStack(r, h.head(r, "stacks").under("/stacks"))
-	if r.URL.Query().Get("source") == "git" {
-		d.Way = "git"
-	}
 	h.render(w, "stacks/new.html", d)
 }
 
@@ -143,9 +162,7 @@ func (h *stackPages) newStack(r *http.Request, head pageData) (*newStackData, *h
 		d.Engine = h.engineHelp(r.Context())
 	}
 	d.Bring = h.running(r, live)
-	for _, on := range d.Bring {
-		d.BringCount += len(on.Projects)
-	}
+	d.Ways = newWays(r.URL.Query().Get("source"), d.Bring)
 	return d, withLive(r, live)
 }
 
