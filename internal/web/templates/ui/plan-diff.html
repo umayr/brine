@@ -31,8 +31,10 @@
     {{- range .Hooks}}
     <div class="ui-diff-svc" data-plan-hook="{{.Phase}}">
       <div class="ui-diff-head">
+        {{- if .When}}
+        <span class="ui-diff-name">{{.When}}: {{.Job}}</span>{{else}}
         <span class="ui-status ui-status-neutral">{{if .First}}run first{{else if .Check}}check{{else}}run after{{end}}</span>
-        <span class="ui-diff-name">job {{.Job}}</span>{{if .Manual}}<span class="ui-cell-sub">manual</span>{{end}}
+        <span class="ui-diff-name">job {{.Job}}</span>{{if .Manual}}<span class="ui-cell-sub">manual</span>{{end}}{{end}}
       </div>
     </div>{{end}}
     {{- range .Asks}}

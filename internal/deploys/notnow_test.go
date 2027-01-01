@@ -2,10 +2,12 @@ package deploys
 
 import (
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // saysNo has the host decline every request as a game that says not now would,
@@ -64,6 +66,37 @@ func TestAGitDeployToldNotNowWaits(t *testing.T) {
 	}
 }
 
+// A person who cancels what waits ends the "not now" that stood over it.
+func TestACancelledWaitEndsTheStandingNotNow(t *testing.T) {
+	r, _, _ := waitRig(t)
+	push := r.gitRepo(t)
+	push("amends \"y\"\n")
+	saysNo(r)
+	if out, err := r.AutoDeployGit(t.Context(), "g"); err != nil || out.Held == nil {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	st, err := r.stacks.Get("g")
+	testutil.OK(t, err)
+	since := func() time.Time {
+		t.Helper()
+		on, _ := r.Host(st)
+		records, err := r.Records(st.ID)
+		testutil.OK(t, err)
+		standing := hostdeploy.NotNowStanding(records, on)
+		if standing == nil {
+			t.Fatal("no standing not now")
+		}
+		return standing.NotNowSince
+	}
+	if since().IsZero() {
+		t.Fatal("not told since when")
+	}
+	testutil.OK(t, r.CancelWait(t.Context(), st, "admin"))
+	if got := since(); !got.IsZero() {
+		t.Fatal("still stands, since ", got)
+	}
+}
+
 // A save that is told not now until the limit is missed, not left out.
 func TestASaveToldNotNowIsMissed(t *testing.T) {
 	t.Parallel()
@@ -80,4 +113,19 @@ func TestASaveToldNotNowIsMissed(t *testing.T) {
 	}
 	sv.missed(t, "db", whyNotNow)
 	sv.missed(t, "files", whyNotNow)
+}
+
+// A save told not now that hears a yes within its window is made, and not missed.
+func TestASaveToldNotNowIsMadeOnceTheAppSaysYes(t *testing.T) {
+	t.Parallel()
+	sv := saving(t, monday, dbAndFiles())
+	yes := saysNo(sv.rig)
+	sv.to(t, "2031-03-10T10:15:00Z")
+	asked := len(sv.saves)
+	yes()
+	sv.to(t, "2031-03-10T10:21:00Z")
+	if asked != 1 || len(sv.saves) != 2 || len(sv.host.Applied.GetStopAnyway()) != 0 {
+		t.Fatalf("asked %d, saves %v", asked, sv.saves)
+	}
+	sv.notMissed(t, "after the yes")
 }

@@ -30,7 +30,8 @@ const (
 
 // The game of arcade says not now to whatever stops it, until
 // GET /fixture/held?stack=arcade&running=false. An automatic deploy of lobby
-// already waits for such a yes.
+// already waits for such a yes. Its beforeStop job saves the world, and fails
+// after GET /fixture/held?stack=arcade&hook=fails.
 const (
 	arcadeStack = "arcade"
 	lobbyStack  = "lobby"
@@ -48,6 +49,10 @@ const gameSays = "2 people are playing <b>ranked</b> on a-server-with-a-very-lon
 type heldRuns struct {
 	mu   sync.Mutex
 	over map[string]bool
+	// hookFails has arcade's beforeStop job fail, and failed is the last
+	// request it ended.
+	hookFails bool
+	failed    string
 }
 
 type heldRun struct {
@@ -77,8 +82,37 @@ func (h *heldRuns) running(stack string) (heldRun, bool) {
 func (h *heldRuns) set(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.over[r.URL.Query().Get("stack")] = r.URL.Query().Get("running") != "true"
+	if hook := r.URL.Query().Get("hook"); hook != "" {
+		h.hookFails = hook == "fails"
+	} else {
+		h.over[r.URL.Query().Get("stack")] = r.URL.Query().Get("running") != "true"
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+var saveWorld = &agentapi.DeployResource{Kind: "job", Name: "save-world"}
+
+// failsHook reports that the beforeStop job of the request fails, and keeps it.
+func (h *heldRuns) failsHook(request string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.hookFails {
+		h.failed = request
+	}
+	return h.hookFails
+}
+
+// output is what arcade's failed job printed, or nil for another request.
+func (h *heldRuns) output(request string) *agentapi.FailedOutputResponse {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if request != h.failed {
+		return nil
+	}
+	return &agentapi.FailedOutputResponse{Outputs: []*agentapi.FailedOutput{{Resource: saveWorld, Lines: []string{"saving the world", "disk full"}}}}
 }
 
 // asks is the plan of a request on arcade.
@@ -94,6 +128,8 @@ func (h *heldRuns) asks(req *agentapi.DeployRequest) *agentapi.PlanResponse {
 		Asks:      []*agentapi.PlannedAsk{{Service: "game", Jobs: []string{"nobody-playing"}}},
 		Images:    &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Services: []string{"game"}, Snapshots: []string{"game"}}}},
 		Snapshots: []*agentapi.PlannedSnapshot{{Service: "game", Action: "save"}},
+		Hooks: []*agentapi.PlannedHook{{Phase: "beforeStop", Job: "save-world", Services: []string{"game"}},
+			{Phase: "afterStart", Job: "open-doors", Services: []string{"game"}}},
 	}}}
 }
 
@@ -103,6 +139,12 @@ func (h *heldRuns) answers(in *agentapi.ApplyRequest, stream grpc.ServerStreamin
 	if _, saysNo := h.running(arcadeStack); saysNo && !slices.Contains(in.GetStopAnyway(), "game") {
 		result.Outcome, result.Reason = "declined", "not_now"
 		result.NotNow = []*agentapi.NotNow{{Service: "game", Job: "nobody-playing", Said: gameSays}}
+	} else if h.failsHook(in.GetRequestId()) && !slices.Contains(in.GetStopAnyway(), "game") {
+		result.Outcome, result.Reason = "failed", "job_failed"
+		result.Detail = `service "game": beforeStop job "save-world" failed: disk full`
+		result.Resources = []*agentapi.ResourceResult{{Resource: saveWorld, Verb: "run", State: "failed"}}
+		result.Steps = []*agentapi.DeployStep{{Kind: "exec", State: "failed", Cause: "job_failed", Resource: saveWorld,
+			Start: timestamppb.Now(), End: timestamppb.Now()}}
 	}
 	return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: result}})
 }

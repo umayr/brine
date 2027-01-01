@@ -216,6 +216,12 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 	if held := rec.NotNowDeclined(); held != nil && !hostdeploy.IsJob(rec.ActionName()) {
 		v.askedFirst(rec, held.Asked)
 	}
+	// A failure, not a wait: only the person who sent it is offered to go ahead.
+	if rec.PlannedBy != hostdeploy.AutomaticPlanner {
+		if failed := rec.FailedBeforeStop(); failed != nil {
+			v.NotNow = newNotNowAsked(failed, anywayVerb(rec))
+		}
+	}
 	if (v.Level == levelWrong || v.Level == levelWaiting) && rec.Outcome != hostdeploy.OutcomeSucceeded {
 		v.Brief = v.mainReason(rec)
 	}

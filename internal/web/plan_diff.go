@@ -98,6 +98,9 @@ func (h hostHook) First() bool { return strings.HasPrefix(h.Phase, "before") }
 // Check is whether the job checks the service before the old containers go.
 func (h hostHook) Check() bool { return h.Phase == "check" }
 
+// When is said in place of the status of a job around a stop or a start.
+func (h hostHook) When() string { return hostdeploy.HookWhen(h.Phase) }
+
 type planDiff struct {
 	// ID starts the IDs of its parts.
 	ID      string

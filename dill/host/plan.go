@@ -114,6 +114,8 @@ type Hook struct {
 	// has succeeded; Apply declines with [ReasonJobRequired] before any change
 	// if it has not.
 	Manual bool
+	// Exec jobs run in a service's container, so they have no image.
+	Exec bool
 }
 
 // Plan is what a request would do now.

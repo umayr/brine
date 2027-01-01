@@ -692,6 +692,10 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 			in.Deploys, unreadRecords = h.readDeploys(ctx, stacks)
 			in.Changed = h.stacks.changedStacks(stacks)
 			in.Noted, unreadNotes = h.readNoted(stacks)
+			in.NotNowWaits = map[string]bool{}
+			for _, st := range stacks {
+				in.NotNowWaits[h.at(st)] = h.Deploys.AsksAgain(st)
+			}
 			in.DeploysRead = findings.Done
 			if unreadRecords || unreadNotes {
 				in.DeploysRead = findings.Failed

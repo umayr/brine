@@ -899,11 +899,11 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 	// The person may have chosen to have the plan applied once the runs that
 	// hold it up have ended.
 	wait := r.PostFormValue("wait") == "on"
-	// Going ahead after a "not now" names the request that was told no. Its ID
-	// is spent, so another review like it is sent.
+	// Going ahead after a "not now" or a failed beforeStop names the request
+	// that ended so. Its ID is spent, so another review like it is sent.
 	var again *hostdeploy.Record
 	if len(in.StopAnyway) > 0 {
-		if rec, loadErr := h.Deploys.SeenRecord(r.Context(), stack.ID, in.RequestID); loadErr == nil && rec.NotNowDeclined() != nil {
+		if rec, loadErr := h.Deploys.SeenRecord(r.Context(), stack.ID, in.RequestID); loadErr == nil && rec.MayGoAnyway() {
 			if again, err = h.Deploys.Again(r.Context(), stack, in.RequestID); err == nil {
 				in.RequestID = again.RequestID
 				w.Header().Set("X-Brine-Request", again.RequestID)

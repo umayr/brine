@@ -20,11 +20,16 @@ type NotNow struct {
 	// Said is the line the job printed: a container's own text. It goes in no
 	// error, log or audit entry.
 	Said string `json:"said"`
+	// Failed is set where it is the beforeStop job that failed, not the app
+	// that said no.
+	Failed bool `json:"failed,omitempty"`
 }
 
 // Words are the one line a service's no is shown as.
 func (n NotNow) Words() string {
 	switch {
+	case n.Failed:
+		return n.Job + " failed"
 	case n.CheckFailed:
 		return "check failed"
 	case n.Said == "":
@@ -33,12 +38,14 @@ func (n NotNow) Words() string {
 	return n.Said
 }
 
-// NotNowTitle says who said no: "game says not now", "3 apps say not now" or
-// "game's check failed".
+// NotNowTitle says who said no: "game says not now", "3 apps say not now",
+// "game's check failed" or, of a beforeStop job, "save-world failed".
 func NotNowTitle(asked []NotNow) string {
 	switch {
 	case len(asked) == 0:
 		return "Not now"
+	case !slices.ContainsFunc(asked, func(n NotNow) bool { return !n.Failed }):
+		return asked[0].Job + " failed"
 	case len(asked) > 1:
 		return strconv.Itoa(len(asked)) + " apps say not now"
 	case asked[0].CheckFailed:
@@ -78,7 +85,8 @@ func (r *Record) NotNowDeclined() *HeldError {
 }
 
 // saidNo are the services that said no to a request on host and have not agreed
-// to one since, from records newest first.
+// to one since, from records newest first. A failed beforeStop job is not a no:
+// see hookFailed.
 func saidNo(records []*Record, on string) []NotNow {
 	var out []NotNow
 	seen := map[string]bool{}
@@ -87,7 +95,7 @@ func saidNo(records []*Record, on string) []NotNow {
 			continue
 		}
 		for _, n := range append(r.NotNow(), r.Anyway...) {
-			if !seen[n.Service] {
+			if !n.Failed && !seen[n.Service] {
 				seen[n.Service], out = true, append(out, n)
 			}
 		}
@@ -121,6 +129,30 @@ func NotNowStanding(records []*Record, on string) *Record {
 		newer = append(newer, r)
 	}
 	return nil
+}
+
+// EndNotNow ends the "not now" that stands over the stack's automatic work on
+// host, as a person cancelled what waited. A later no counts from its own time.
+func (s *Service) EndNotNow(ctx context.Context, stack store.StackID, host string) error {
+	unlock, err := s.lockCtx(ctx, stack)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	records, err := s.Store.List(stack)
+	if err != nil {
+		return err
+	}
+	standing := NotNowStanding(records, host)
+	if standing == nil {
+		return nil
+	}
+	rec, err := s.Store.Load(stack, standing.RequestID)
+	if err != nil {
+		return err
+	}
+	rec.NotNowSince = time.Time{}
+	return s.Store.Save(rec)
 }
 
 // goesPast reports that the no of asked no longer stands after r: a person went
@@ -180,6 +212,11 @@ func (s *Service) goingAnyway(rec *Record, names []string) ([]NotNow, error) {
 		return nil, err
 	}
 	said := saidNo(records, rec.Host)
+	// What a beforeStop job failed for is gone past only by the same request,
+	// sent next.
+	if last := lastSent(records, rec.Host); last != nil && last.sameRequest(rec) {
+		said = append(last.hookFailed(), said...)
+	}
 	var out []NotNow
 	for _, name := range names {
 		i := slices.IndexFunc(said, func(n NotNow) bool { return n.Service == name })
@@ -194,9 +231,16 @@ func (s *Service) goingAnyway(rec *Record, names []string) ([]NotNow, error) {
 // ErrPlanChanged means a plan of the same request would now be another.
 var ErrPlanChanged = Named(string(host.ReasonReviewChanged), NewNotSent("the plan has changed since the review"))
 
-// Again makes of a request that was declined over a "not now" a review like it,
-// to send with services to stop anyway, as a request ID is sent once. A plan
-// that would now be another is not to be sent.
+// MayGoAnyway reports that a person can send a request like r again with
+// services to stop anyway.
+func (r *Record) MayGoAnyway() bool {
+	return r.NotNowDeclined() != nil || r.FailedBeforeStop() != nil
+}
+
+// Again makes of a request that was declined over a "not now", or that a
+// beforeStop job ended, a review like it, to send with services to stop
+// anyway, as a request ID is sent once. A plan that would now be another is not
+// to be sent.
 func (s *Service) Again(ctx context.Context, stack store.StackID, id string, vars map[string]string) (*Record, error) {
 	unlock, err := s.lockCtx(ctx, stack)
 	if err != nil {
@@ -207,7 +251,7 @@ func (s *Service) Again(ctx context.Context, stack store.StackID, id string, var
 	if err != nil {
 		return nil, err
 	}
-	if old.NotNowDeclined() == nil {
+	if !old.MayGoAnyway() {
 		return nil, ErrNotReviewed
 	}
 	client, _, err := s.describe(ctx, old.Host)

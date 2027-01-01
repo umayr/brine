@@ -183,6 +183,8 @@ type DeployHost struct {
 	ResultChecks   []*agentapi.PlanCheck
 	// NotNow are the services that result says said not now.
 	NotNow []*agentapi.NotNow
+	// Hooks are every plan's.
+	Hooks []*agentapi.PlannedHook
 	// Jobs is the host's list of jobs, Runs their runs and Log what ReadJobLog
 	// answers; a nil Log is no log. JobsRefusal and JobsErr answer every call
 	// about jobs, and Stopped is every stop asked for.
@@ -322,7 +324,7 @@ func (d *DeployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			changes = set
 		}
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.Steps, DataUnknown: d.DataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.Commands, Held: d.Held, Runs: d.PlanRuns, Jobs: d.PlanJobs, SaveSchedules: d.PlanSaveSchedules}
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.Steps, DataUnknown: d.DataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.Commands, Held: d.Held, Runs: d.PlanRuns, Jobs: d.PlanJobs, SaveSchedules: d.PlanSaveSchedules, Hooks: d.Hooks}
 	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Checks = d.Checks
 		plan.Images = &agentapi.PlanImages{Items: d.Images}

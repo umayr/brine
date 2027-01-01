@@ -90,7 +90,11 @@ func newNotNowAsked(asked []hostdeploy.NotNow, do string) *notNowAsked {
 	}
 	d := &notNowAsked{Title: hostdeploy.NotNowTitle(asked), Do: do}
 	for _, n := range asked {
-		d.Apps = append(d.Apps, notNowApp{Service: n.Service, Line: n.Words()})
+		line := n.Words()
+		if n.Failed && len(asked) == 1 {
+			line = "" // the title says it
+		}
+		d.Apps = append(d.Apps, notNowApp{Service: n.Service, Line: line})
 	}
 	return d
 }

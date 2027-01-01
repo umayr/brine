@@ -71,8 +71,12 @@ func (s *Service) Output(ctx context.Context, rec *Record) []Output {
 	return out
 }
 
-// EndedBadly reports whether a step failed for what its container did.
+// EndedBadly reports whether a step failed for what its container did. A
+// command in a service that failed has only the cause that the job did.
 func EndedBadly(step *agentapi.DeployStep) bool {
+	if step.GetKind() == string(host.StepExec) {
+		return step.GetState() == string(host.StepFailed)
+	}
 	return step.GetState() == string(host.StepFailed) &&
 		slices.Contains([]host.Reason{host.ReasonExited, host.ReasonOutOfMemory, host.ReasonUnhealthy, host.ReasonTimeout}, host.Reason(step.GetCause())) &&
 		slices.Contains([]host.StepKind{host.StepWaiting, host.StepHealth, host.StepJob, host.StepCheck}, host.StepKind(step.GetKind()))

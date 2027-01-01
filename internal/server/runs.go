@@ -169,7 +169,11 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 		if hook.GetPhase() == "check" {
 			kind = "check"
 		}
-		step.Changes = append(step.Changes, "run "+kind+" "+hook.GetJob())
+		line := "run " + kind + " " + hook.GetJob()
+		if when := hostdeploy.HookWhen(hook.GetPhase()); when != "" {
+			line = when + ": " + hook.GetJob()
+		}
+		step.Changes = append(step.Changes, line)
 	}
 	for _, ask := range plan.GetAsks() {
 		step.Changes = append(step.Changes, ask.GetService()+" asks first: "+strings.Join(ask.GetJobs(), ", "))

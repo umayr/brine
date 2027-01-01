@@ -114,7 +114,8 @@
       "service": "Service",
       "job": "Job",
       "check_failed": true,
-      "said": "Said"
+      "said": "Said",
+      "failed": true
     }
   ],
   "unasked": true,

@@ -257,7 +257,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	apply := &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins, StopRuns: in.StopRuns, StopAnyway: in.StopAnyway}
 	if in.Unasked {
-		apply.StopAnyway = plan.GetAsksFirst()
+		// Nor does a beforeStop job that fails on a broken app keep it broken.
+		apply.StopAnyway = slices.Concat(plan.GetAsksFirst(), beforeStopOf(plan, ""))
+		slices.Sort(apply.StopAnyway)
+		apply.StopAnyway = slices.Compact(apply.StopAnyway)
 	}
 	if rec.ActionName() == ActionJobStart {
 		// The run says who asked for it, which only the start can tell it.
