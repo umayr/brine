@@ -15,7 +15,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/testutil"
@@ -42,8 +42,8 @@ var limitedTokenRoutes = map[string]auth.Right{
 	"DELETE /api/stacks/{host}/{name}/waiting":                  auth.RightDeploy,
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs":             auth.RightRead,
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/log":   auth.RightRead,
-	"GET /api/runs":      auth.RightRead,
-	"GET /api/runs/{id}": auth.RightRead,
+	"GET /api/routines":                                         auth.RightRead,
+	"GET /api/routines/{id}":                                    auth.RightRead,
 
 	"GET /api/stacks/{host}/{name}/plan":     auth.RightPlan,
 	"POST /api/stacks/{host}/{name}/plan":    auth.RightPlan,
@@ -146,36 +146,36 @@ func TestALimitedTokenReachesNoRouteThatIsNotListed(t *testing.T) {
 func TestListsLeaveOutWhatIsNotTheTokens(t *testing.T) {
 	t.Parallel()
 	rig := newLimitedRig(t)
-	member := func(name string) runs.Member {
+	member := func(name string) routines.Target {
 		made := rig.bound(name)[0].Made
-		return runs.Member{Stack: store.StackID(name), Identity: webhooks.StackID(store.StackID(name), made), TargetID: "local"}
+		return routines.Target{Stack: store.StackID(name), Identity: webhooks.StackID(store.StackID(name), made), TargetID: "local"}
 	}
 	ids := map[string]string{}
-	for name, members := range map[string][]runs.Member{"mine": {member("app")}, "theirs": {member("other")}, "both": {member("app"), member("other")}} {
-		run, err := rig.s.runs.Save(runs.Run{Name: name, Action: runs.Restart, Stacks: members})
+	for name, members := range map[string][]routines.Target{"mine": {member("app")}, "theirs": {member("other")}, "both": {member("app"), member("other")}} {
+		saved, err := rig.s.routines.Save(routines.Routine{Name: name, Steps: []routines.Step{{Action: routines.Restart, On: members}}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids[name] = run.ID
+		ids[name] = saved.ID
 	}
 	token, all := rig.limited("ci", auth.RightRead, "app"), rig.limited("ci-all", auth.RightRead)
 
 	if w := rig.do(token, "GET", "/api/stacks", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"app"`) || strings.Contains(w.Body.String(), "other") {
 		t.Errorf("stacks: %d %s", w.Code, w.Body)
 	}
-	if w := rig.do(token, "GET", "/api/runs", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "mine") || strings.Contains(w.Body.String(), "other") || strings.Contains(w.Body.String(), "both") {
-		t.Errorf("runs: %d %s", w.Code, w.Body)
+	if w := rig.do(token, "GET", "/api/routines", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "mine") || strings.Contains(w.Body.String(), "other") || strings.Contains(w.Body.String(), "both") {
+		t.Errorf("routines: %d %s", w.Code, w.Body)
 	}
-	if w := rig.do(token, "GET", "/api/runs/"+ids["mine"], nil); w.Code != 200 {
-		t.Errorf("its run: %d %s", w.Code, w.Body)
+	if w := rig.do(token, "GET", "/api/routines/"+ids["mine"], nil); w.Code != 200 {
+		t.Errorf("its routine: %d %s", w.Code, w.Body)
 	}
-	absent := rig.do(token, "GET", "/api/runs/absent", nil)
+	absent := rig.do(token, "GET", "/api/routines/absent", nil)
 	for _, name := range []string{"theirs", "both"} {
-		if w := rig.do(token, "GET", "/api/runs/"+ids[name], nil); w.Code != http.StatusNotFound || w.Body.String() != absent.Body.String() {
-			t.Errorf("run %s: %d %s", name, w.Code, w.Body)
+		if w := rig.do(token, "GET", "/api/routines/"+ids[name], nil); w.Code != http.StatusNotFound || w.Body.String() != absent.Body.String() {
+			t.Errorf("routine %s: %d %s", name, w.Code, w.Body)
 		}
 	}
-	for path, want := range map[string]string{"/api/stacks": "other", "/api/runs": "both"} {
+	for path, want := range map[string]string{"/api/stacks": "other", "/api/routines": "both"} {
 		if w := rig.do(all, "GET", path, nil); w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Errorf("%s for all stacks: %d %s", path, w.Code, w.Body)
 		}

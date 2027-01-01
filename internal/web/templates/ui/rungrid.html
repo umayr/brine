@@ -1,0 +1,19 @@
+{{/* ui/rungrid: runs as columns, oldest first, and what they did as rows. Data: Runs (Href, Label, Date, Current) and Rows
+     (Stack, What, Cells with Mark, Label and Current), a web.routineGrid. A run's date shows that run. A narrow screen
+     has the newest that fit. */ -}}
+{{define "ui/rungrid"}}<table class="ui-rungrid">
+  <tbody>{{range .Rows}}
+    <tr>
+      <th scope="row">{{.Stack}}</th>
+      <td class="ui-rungrid-what">{{.What}}</td>
+      {{range .Cells}}<td class="ui-rungrid-run"{{if .Current}} data-current{{end}}>{{if .Mark}}{{template "ui/mark" (dict "Kind" .Mark "Label" .Label)}}{{end}}</td>{{end}}
+    </tr>{{end}}
+  </tbody>
+  <tfoot>
+    <tr>
+      <td></td>
+      <td class="ui-rungrid-what"></td>
+      {{range .Runs}}<td class="ui-rungrid-run"{{if .Current}} data-current{{end}}><a id="run-{{.ID}}" href="{{.Href}}" aria-label="{{.Label}}" data-tip="{{.Label}}"{{if .Current}} aria-current="true"{{end}}>{{.Date}}</a></td>{{end}}
+    </tr>
+  </tfoot>
+</table>{{end}}

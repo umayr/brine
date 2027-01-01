@@ -1,6 +1,6 @@
 package web
 
-// Groups of stacks: Settings → Groups, the API and the runs made from a group.
+// Groups of stacks: Settings → Groups and the API.
 // Everyone who sees stacks sees their groups; an owner's browser session
 // changes them.
 
@@ -22,7 +22,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -138,28 +137,6 @@ func (h *groupPages) deleteGroup(ctx context.Context, id string, version int) er
 		h.SyncGroupRules(ctx)
 	}
 	return err
-}
-
-// groupRun is a new run of a group's stacks, to be named, saved and planned on
-// the runs page. It keeps the list it is saved with.
-func (h *groupPages) groupRun(id, action string, saved []runs.View) (runs.Run, error) {
-	run := runs.Run{Action: action}
-	if runActionWords[action] == "" {
-		run.Action = runs.Update
-	}
-	g, err := h.Groups.Get(id)
-	if err != nil {
-		return run, err
-	}
-	for _, m := range g.Stacks {
-		run.Stacks = append(run.Stacks, runs.Member{Stack: m.Stack, Name: m.Name})
-	}
-	base := runActionWords[run.Action] + " " + g.Name
-	run.Name = base
-	for n := 2; slices.ContainsFunc(saved, func(v runs.View) bool { return v.Name == run.Name }); n++ {
-		run.Name = base + " " + strconv.Itoa(n)
-	}
-	return run, nil
 }
 
 // ---------------------------------------------------------------- page

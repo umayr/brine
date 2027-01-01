@@ -28,6 +28,9 @@
 @import "./components/toolbar.css" layer(components);
 @import "./components/used-by.css" layer(components);
 @import "./components/menu.css" layer(components);
+@import "./components/picks.css" layer(components);
+@import "./components/rail.css" layer(components);
+@import "./components/rungrid.css" layer(components);
 @import "./components/meta.css" layer(components);
 @import "./components/statusline.css" layer(components);
 @import "./components/dialog.css" layer(components);
@@ -73,7 +76,7 @@
 @import "./pages/activity.css" layer(pages);
 @import "./pages/disk.css" layer(pages);
 @import "./pages/repositories.css" layer(pages);
-@import "./pages/runs.css" layer(pages);
+@import "./pages/routines.css" layer(pages);
 @import "./pages/move.css" layer(pages);
 @import "./pages/stack-data.css" layer(pages);
 

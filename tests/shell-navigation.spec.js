@@ -30,7 +30,7 @@ test('mobile Settings is discoverable in the named main navigation landmark', as
 
 test('mobile More sheet lists Resources and closes with Escape', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
-  await page.goto(base + '/runs');
+  await page.goto(base + '/routines');
   const more = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'More' });
   await expect(page.getByRole('navigation', { name: 'More navigation' })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'More pages' })).toHaveCount(0);
@@ -38,14 +38,14 @@ test('mobile More sheet lists Resources and closes with Escape', async ({ page }
   await expect(sheet).toBeHidden();
   await more.focus();
   await page.keyboard.press('Enter');
-  const runs = sheet.locator('a[href="/runs"]');
-  await expect(runs).toBeVisible();
-  await expect(runs).toHaveAttribute('aria-current', 'page');
+  const routines = sheet.locator('a[href="/routines"]');
+  await expect(routines).toBeVisible();
+  await expect(routines).toHaveAttribute('aria-current', 'page');
   await expect(sheet.getByRole('link', { name: 'Resources', exact: true })).toHaveAttribute('href', '/resources');
   const box = await sheet.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(320);
-  await tabTo(page, testInfo, runs);
+  await tabTo(page, testInfo, routines);
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
   await expect(sheet).toBeHidden();

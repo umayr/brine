@@ -37,7 +37,7 @@ func main() {
 	port := flag.String("port", "18260", "localhost port")
 	containers := flag.Bool("containers", false, "pair hosts that serve synthetic containers, for the Containers page")
 	history := flag.Bool("history", false, "add This machine and a metrics history seeded with synthetic samples")
-	withRuns := flag.Bool("runs", false, "with --containers, add stacks and saved runs for the Runs pages")
+	withRoutines := flag.Bool("routines", false, "with --containers, add stacks and routines for the Routines pages")
 	withMoves := flag.Bool("moves", false, "pair hosts that stacks move between, for the page of a move")
 	upgrading := flag.Bool("upgrades", false, "pair hosts whose agents are a release behind, for the pages of an upgrade")
 	flag.Parse()
@@ -97,12 +97,13 @@ func main() {
 	defer stop()
 	p := brinetest.Open(dir, stacks, pages.Git, pages.Deploys)
 	pages.Audit, pages.Secrets, pages.RegistryLogins, pages.Destinations, pages.Repos = p.Audit, p.Secrets, p.RegistryLogins, p.Destinations, p.Repos
-	pages.Catalogs, pages.Agents, pages.Groups, pages.Runs, pages.Versions = p.Catalogs, p.Agents, p.Groups, p.Runs, p.Versions
+	pages.Catalogs, pages.Agents, pages.Groups, pages.Versions = p.Catalogs, p.Agents, p.Groups, p.Versions
+	pages.Routines = p.Routines
 	if pages.Moves == nil {
 		pages.Moves = p.Moves
 	}
-	if *withRuns {
-		if pages.Runs, err = fixtureRuns(stacks, dir); err != nil {
+	if *withRoutines {
+		if err := fixtureRoutines(&pages); err != nil {
 			log.Fatal(err)
 		}
 	}
