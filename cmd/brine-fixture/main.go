@@ -317,7 +317,8 @@ func main() {
 			recipeOnly = recipeOnly || *syntheticRecipes && (strings.HasPrefix(r.URL.Path, "/settings/catalogs") ||
 				strings.HasPrefix(r.URL.Path, "/stacks/local/newer-") || strings.HasPrefix(r.URL.Path, "/web/stacks/local/newer-") && r.Method == http.MethodPut)
 			// A check reaches the synthetic agent; the settings and the rule are the fixture's own.
-			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/library/updates" || r.URL.Path == "/web/stacks/local/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/library/update-rule") || r.URL.Path == "/settings/updates" || r.URL.Path == "/settings/reliability" || r.URL.Path == "/settings/time-zone" || r.URL.Path == "/web/stacks/local/"+photosStack+"/reliability")
+			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/library/updates" || r.URL.Path == "/web/stacks/local/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/local/library/update-rule") || r.URL.Path == "/settings/updates" || r.URL.Path == "/settings/reliability" || r.URL.Path == "/settings/foundations" || r.URL.Path == "/settings/foundations/move" || r.URL.Path == "/settings/time-zone" || r.URL.Path == "/web/stacks/local/"+photosStack+"/reliability")
+			foundationsAPI := *syntheticRollback && r.Method == http.MethodPut && r.URL.Path == "/api/foundations"
 			// The files and their versions are the fixture's own.
 			versionsOnly := *syntheticVersions && slices.Contains([]string{"PUT /web/stacks/local/" + versionsStack, "POST /web/stacks/local/" + versionsStack + "/host/apply", "POST /stacks/local/" + versionsStack + "/restore", "POST /web/stacks/local/" + versionsStack + "/versions/clear"}, r.Method+" "+r.URL.Path)
 			// Drafts and tokens are the fixture's own.
@@ -347,7 +348,7 @@ func main() {
 				strings.HasPrefix(r.URL.Path, "/web/stacks/local/") && (strings.HasSuffix(r.URL.Path, "/propose") || strings.HasSuffix(r.URL.Path, "/propose/check") || strings.HasSuffix(r.URL.Path, "/propose/withdraw"))) ||
 				r.Method == http.MethodPut && r.URL.Path == "/web/stacks/local/wiki" ||
 				r.Method == http.MethodPost && r.URL.Path == "/stacks/local/wiki/variables")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !providersOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !providersOnly && !staleOnly && !updatesOnly && !foundationsAPI && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}

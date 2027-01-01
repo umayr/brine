@@ -128,6 +128,15 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 		}
 		f.Groups[g.Name] = stacks
 	}
+	if h.Groups.FoundationsFromFile() {
+		f.Foundations = slices.Clone(h.File.Foundations)
+	} else {
+		found, err := h.Groups.Foundations()
+		if err != nil {
+			return nil, errors.New("the foundations cannot be read")
+		}
+		f.Foundations = foundationStacks(found)
+	}
 
 	places, err := h.Destinations.List()
 	if err != nil {

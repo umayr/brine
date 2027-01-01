@@ -238,6 +238,7 @@ repository or your answer.
 | Owner | Also write recipes | Full control of every host. Do not ask for it |
 
 A plan over the API is `GET /api/stacks/<host>/<name>/plan`. It changes no container.
+`GET /api/foundations` reads the stacks that start first, stop and update last, in order; `PUT /api/foundations` with `{"stacks":["nas/dns","nas/auth"]}` sets them, as an owner's browser session.
 
 **Tell the person**, in a few lines:
 

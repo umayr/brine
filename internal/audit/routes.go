@@ -291,6 +291,9 @@ var Routes = map[string]Rule{
 	"POST /settings/registries/delete": {"registry.login.delete", nil},
 	"POST /settings/registries/test":   {"registry.login.test", nil},
 	"POST /settings/reliability":       {"reliability.set", nil},
+	"POST /settings/foundations":       {"foundations.set", nil},
+	"POST /settings/foundations/move":  {"foundations.set", nil},
+	"PUT /api/foundations":             {"foundations.set", nil},
 	"POST /settings/limits":            {"limits.set", nil},
 	"POST /settings/time-zone":         {"time-zone.set", nil},
 

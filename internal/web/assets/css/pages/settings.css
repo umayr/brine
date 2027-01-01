@@ -76,3 +76,16 @@
 .set-switch[data-weakens="off"]:has(input[name="on"][checked]:not(:checked)) .set-weaken,
 .set-switch:has(.set-schedule [aria-expanded="true"]) .set-weaken { display: contents; }
 .set-schedule > .ui-opens { color: var(--text-muted); }
+
+/* Foundations: its stacks as chips in order, with the same stack picker as a group. */
+.foundations { display: grid; gap: var(--space-2); min-width: 0; width: 100%; }
+.foundations > * { margin: 0; }
+.foundations .ui-field-row-control { flex-wrap: wrap; }
+.foundation-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: 0; padding: 0; list-style: none; }
+.foundation-chips li { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.foundation-chips form { display: inline-flex; align-items: center; gap: var(--space-1); margin: 0; }
+.foundation-chips button[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.foundation-chip { display: inline-flex; align-items: center; min-height: var(--control-height-sm); max-width: 100%; padding: 0 var(--space-2); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--text-default); font-size: var(--font-size-sm); }
+.foundation-chip a { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.foundation-chip a:hover { color: var(--accent); text-decoration: none; }
+@media (max-width: 680px) { .foundation-chip, .foundation-chips button { min-height: 2.75rem; } }
