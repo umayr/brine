@@ -21,7 +21,7 @@ var features = map[string][]string{
 		"restart", "rollback",
 	},
 	"deploys": {
-		"cutover", "dag_order", "dependency_conditions", "dependency_policy", "dill_integration", "host", "host_apply", "host_can_stop", "host_check", "host_checks",
+		"cutover", "dag_order", "dependency_conditions", "dependency_policy", "dill_integration", "host", "host_apply", "host_around", "host_can_stop", "host_check", "host_checks",
 		"host_cli_lock", "host_creates", "host_login", "host_pinned", "host_steps", "host_take_over", "idempotency", "image_lock",
 		"lifecycle_hooks", "ownership", "parallel_instance", "realstack",
 	},
