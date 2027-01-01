@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -144,5 +146,128 @@ func TestTwoRulesGiveNoneUntilOneIsChosen(t *testing.T) {
 	}
 	if err := s.Choose("web1", a.ID); !errors.Is(err, ErrNotFound) {
 		t.Error("a stack that is not in the group:", err)
+	}
+}
+
+func TestFoundationsAreSavedInOrderAndGoneStacksAreDropped(t *testing.T) {
+	s, have := setup(t)
+	found := members("db", "web")
+	if err := s.SaveFoundations(found); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveFoundations(members("db", "db")); !errors.As(err, new(Invalid)) {
+		t.Errorf("duplicate: %v", err)
+	}
+	if err := s.SaveFoundations(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveFoundations(found); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Foundations()
+	if err != nil || len(got) != 2 || got[0].Identity != "db1" || got[1].Identity != "web1" || got[0].At != "db" {
+		t.Fatalf("foundations %+v %v", got, err)
+	}
+	// A stack that is gone is left out, and its saved entry goes at the next save.
+	delete(have, "db")
+	got, err = s.Foundations()
+	if err != nil || len(got) != 1 || got[0].Identity != "web1" {
+		t.Fatalf("after delete %+v %v", got, err)
+	}
+	if err := s.SaveFoundations([]Member{{Stack: "web", Identity: "web1"}, {Stack: "db", Identity: "db1"}}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := ownerfile.Read[Member](s.foundationsPath())
+	if err != nil || len(saved) != 1 || saved[0].Stack != "web" {
+		t.Fatalf("saved %+v %v", saved, err)
+	}
+	// Everything over the limit is refused.
+	many := make([]Member, MaxFoundations+1)
+	for i := range many {
+		many[i].Stack = store.StackID(string(rune('a' + i)))
+		many[i].Identity = string(rune('a' + i))
+	}
+	if err := s.SaveFoundations(many); !errors.As(err, new(Invalid)) {
+		t.Errorf("too many: %v", err)
+	}
+}
+
+func TestFoundationsFollowTheSettingsFileAndARefusedSaveLeavesThem(t *testing.T) {
+	s, _ := setup(t)
+	if err := s.SaveFoundations(members("db")); err != nil {
+		t.Fatal(err)
+	}
+	s.FixFoundations([]string{"web", "gone"})
+	if !s.FoundationsFromFile() {
+		t.Fatal("not from file")
+	}
+	got, err := s.Foundations()
+	if err != nil || len(got) != 1 || got[0].Identity != "web1" {
+		t.Fatalf("from file %+v %v", got, err)
+	}
+	if err := s.SaveFoundations(members("app")); !errors.Is(err, settingsfile.ErrSet) {
+		t.Fatalf("saved over file: %v", err)
+	}
+	s.FixFoundations(nil)
+	if err := s.SaveFoundations(members("app")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Foundations(); err != nil || len(got) != 1 || got[0].Identity != "app1" {
+		t.Fatalf("after file: %+v %v", got, err)
+	}
+	for _, bad := range [][]string{{"local/a", "local/a"}, {"nowhere"}, {"local/a", "local/b", "local/c", "local/d", "local/e", "local/f", "local/g", "local/h", "local/i", "local/j", "local/k", "local/l", "local/m", "local/n", "local/o", "local/p", "local/q", "local/r", "local/s", "local/t", "local/u"}} {
+		if err := CheckFoundations(bad); !errors.As(err, new(Invalid)) {
+			t.Errorf("%v: %v", bad, err)
+		}
+	}
+	if err := CheckFoundations([]string{"nas/dns", "nas/auth"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBeforePutsFoundationsBeforeTheGroups(t *testing.T) {
+	s, _ := setup(t)
+	if err := s.SaveFoundations(members("db", "web")); err != nil {
+		t.Fatal(err)
+	}
+	save(t, s, Group{Name: "a", Stacks: members("app", "db", "web")})
+	for id, want := range map[string][]string{
+		"db1":  nil,
+		"web1": {"db1"},
+		"app1": {"db1", "web1"},
+	} {
+		got, err := s.Before(id)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("before %s: %v %v, want %v", id, got, err, want)
+		}
+	}
+}
+
+func TestOrderStartsFoundationsThenGroupsThenNames(t *testing.T) {
+	have := stacks{"dns": "dns1", "auth": "auth1", "db": "db1", "app": "app1", "web": "web1", "alpha": "alpha1", "zeta": "zeta1"}
+	s := Open(filepath.Join(t.TempDir(), "groups.json"), have)
+	if err := s.SaveFoundations([]Member{{Stack: "dns", Identity: "dns1"}, {Stack: "auth", Identity: "auth1"}}); err != nil {
+		t.Fatal(err)
+	}
+	save(t, s, Group{Name: "a", Stacks: members("app", "db")})
+	in := []store.Stack{{ID: "zeta", Name: "zeta"}, {ID: "web", Name: "web"}, {ID: "app", Name: "app"},
+		{ID: "alpha", Name: "alpha"}, {ID: "auth", Name: "auth"}, {ID: "db", Name: "db"}, {ID: "dns", Name: "dns"}}
+	got, err := s.Order(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, st := range got {
+		names = append(names, st.Name)
+	}
+	// Foundations in their order; app before db by their group; the rest by name.
+	if want := []string{"dns", "auth", "alpha", "app", "db", "web", "zeta"}; !slices.Equal(names, want) {
+		t.Fatalf("order %v, want %v", names, want)
+	}
+	if err := os.WriteFile(s.path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Order(in); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("order of unreadable groups: %v", err)
 	}
 }

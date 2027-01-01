@@ -200,6 +200,80 @@ func TestRuleUpdatesOneStackOfAHostAtATime(t *testing.T) {
 	}
 }
 
+func foundationRules(t *testing.T, foundations []string, names ...string) (ruled, *time.Time, map[string]string) {
+	t.Helper()
+	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
+	s, now := ruleService(t, d)
+	s.cfg.Foundations = func() ([]string, error) { return foundations, nil }
+	ids := map[string]string{}
+	for _, name := range names {
+		ids[name] = saveRule(t, s.Service, rule(name)).ID
+	}
+	return s, now, ids
+}
+
+func queueCounts(t *testing.T, s ruled, ids map[string]string, now time.Time) map[string]int {
+	t.Helper()
+	testutil.OK(t, s.with(s.d).queueSchedules(context.Background(), now))
+	out := map[string]int{}
+	for name, id := range ids {
+		all, err := s.Requests(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[name] = len(all)
+	}
+	return out
+}
+
+func TestFoundationUpdatesWaitForTheRestAndGoLastFirst(t *testing.T) {
+	t.Parallel()
+	s, now, ids := foundationRules(t, []string{"dns", "auth"}, "app", "auth", "dns")
+	*now = now.Add(2 * time.Hour)
+	if got := queueCounts(t, s, ids, *now); got["app"] != 1 || got["auth"] != 0 || got["dns"] != 0 {
+		t.Fatalf("queued %v, want only app", got)
+	}
+	finish(t, s, TriggerResult{Status: "completed", Outcome: "success"})
+	if got := queueCounts(t, s, ids, *now); got["app"] != 1 || got["auth"] != 1 || got["dns"] != 0 {
+		t.Fatalf("queued %v, want auth next", got)
+	}
+	finish(t, s, TriggerResult{Status: "completed", Outcome: "success"})
+	if got := queueCounts(t, s, ids, *now); got["app"] != 1 || got["auth"] != 1 || got["dns"] != 1 {
+		t.Fatalf("queued %v, want dns last", got)
+	}
+}
+
+func TestAFoundationWaitsForAnotherStackDue(t *testing.T) {
+	t.Parallel()
+	s, now, ids := foundationRules(t, []string{"dns"}, "app", "dns")
+	s.d.busy = true
+	*now = now.Add(2 * time.Hour)
+	if got := queueCounts(t, s, ids, *now); got["app"] != 0 || got["dns"] != 0 {
+		t.Fatalf("queued %v while app was busy", got)
+	}
+	s.d.busy = false
+	if got := queueCounts(t, s, ids, *now); got["app"] != 1 || got["dns"] != 0 {
+		t.Fatalf("queued %v, want app first", got)
+	}
+}
+
+func TestAFoundationGoesInTheLastThirdOfItsWindow(t *testing.T) {
+	t.Parallel()
+	s, now, ids := foundationRules(t, []string{"dns"}, "app", "dns")
+	*now = now.Add(2 * time.Hour) // 03:00, the window is 02:00 to 05:00
+	if got := queueCounts(t, s, ids, *now); got["app"] != 1 || got["dns"] != 0 {
+		t.Fatalf("queued %v at 03:00", got)
+	}
+	*now = time.Date(2030, 1, 1, 3, 59, 0, 0, time.UTC)
+	if got := queueCounts(t, s, ids, *now); got["dns"] != 0 {
+		t.Fatalf("dns queued before the last third: %v", got)
+	}
+	*now = time.Date(2030, 1, 1, 4, 1, 0, 0, time.UTC)
+	if got := queueCounts(t, s, ids, *now); got["dns"] != 1 {
+		t.Fatalf("dns held back past the last third: %v", got)
+	}
+}
+
 func TestRuleTriesAChangeOnceInAWindow(t *testing.T) {
 	t.Parallel()
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1"), change("db:1.0.1")}}
