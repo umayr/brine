@@ -35,7 +35,7 @@ func links(body, landmark string) []string {
 func TestShellNavigation(t *testing.T) {
 	t.Parallel()
 	body := renderShellPage(t, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
-	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Resources /resources", "Hosts /hosts", "Settings /settings", "Runs /runs"}
+	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Resources /resources", "Hosts /hosts", "Runs /runs", "Settings /settings"}
 	if got := links(body, "Main navigation"); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("main nav %v, want %v", got, want)
 	}
