@@ -11,6 +11,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/dill/host"
@@ -170,6 +171,9 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 		}
 		step.Changes = append(step.Changes, "run "+kind+" "+hook.GetJob())
 	}
+	for _, ask := range plan.GetAsks() {
+		step.Changes = append(step.Changes, ask.GetService()+" asks first: "+strings.Join(ask.GetJobs(), ", "))
+	}
 	return step
 }
 
@@ -312,6 +316,9 @@ func (r runSteps) jobStep(ctx context.Context, step runs.Step, job string) runs.
 // recordStep is a sent step as its deploy record has it.
 func recordStep(step runs.Step, rec *hostdeploy.Record) runs.Step {
 	result, _, _, _, _ := recordResult(rec)
+	if no := rec.NotNowDeclined(); no != nil {
+		step.Words = no.Error()
+	}
 	return requestStep(step, webhooks.IncomingRequest{Status: result.Status, Outcome: result.Outcome, Reason: result.Reason})
 }
 
