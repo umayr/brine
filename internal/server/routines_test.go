@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/routines"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -442,5 +443,93 @@ func TestRoutineRequestsAreChecked(t *testing.T) {
 	}
 	if code, out := send(api(owner, true, http.MethodDelete, one+"?version=2", "")); code != http.StatusNoContent {
 		t.Errorf("delete: %d %s", code, out)
+	}
+}
+
+// routineActs are the addresses, of the API and of the pages, that plan, start,
+// continue and stop a routine.
+func routineActs(id, run string) (out []string) {
+	api, web := "/api/routines/"+id, "/web/routines/"+id
+	return []string{api + "/plan", api + "/start", api + "/runs/" + run + "/continue", api + "/runs/" + run + "/stop",
+		web + "/plan", web + "/start", web + "/continue", web + "/stop"}
+}
+
+// A token with chosen stacks sees a routine only if all of its stacks are its
+// own, and plans, starts, continues and stops none, not even one of those.
+func TestRoutinesAndATokenForChosenStacks(t *testing.T) {
+	t.Parallel()
+	rig := newLimitedRig(t)
+	target := func(name string) routines.Target {
+		return routines.Target{Stack: store.StackID(name), Name: name, Identity: webhooks.StackID(store.StackID(name), rig.bound(name)[0].Made), TargetID: "local"}
+	}
+	ids := map[string]string{}
+	for name, on := range map[string][]routines.Target{"mine": {target("app")}, "theirs": {target("other")}, "both": {target("app"), target("other")}} {
+		r, err := rig.s.routines.Save(routines.Routine{Name: name, Steps: []routines.Step{{Action: routines.Restart, On: on}}})
+		testutil.OK(t, err)
+		ids[name] = r.ID
+	}
+	token := rig.limited("ci", auth.RightDeploy, "app")
+
+	if w := rig.do(token, "GET", "/api/routines", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "mine") || strings.Contains(w.Body.String(), "theirs") || strings.Contains(w.Body.String(), "both") {
+		t.Errorf("list: %d %s", w.Code, w.Body)
+	}
+	if w := rig.do(token, "GET", "/api/routines/"+ids["mine"], nil); w.Code != 200 {
+		t.Errorf("its routine: %d %s", w.Code, w.Body)
+	}
+	absent := rig.do(token, "GET", "/api/routines/absent", nil)
+	for _, name := range []string{"theirs", "both"} {
+		if w := rig.do(token, "GET", "/api/routines/"+ids[name], nil); w.Code != http.StatusNotFound || w.Body.String() != absent.Body.String() {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	for _, id := range ids {
+		for _, path := range routineActs(id, "run_x") {
+			w := rig.do(token, "POST", path, nil)
+			if w.Code != http.StatusForbidden || rig.admits(withToken(token, "POST", path)) {
+				t.Errorf("%s: %d %s", path, w.Code, w.Body)
+			}
+		}
+	}
+	rig.s.routines.Wait()
+	all, err := rig.s.routines.List()
+	testutil.OK(t, err)
+	for _, v := range all {
+		if len(v.Runs) != 0 {
+			t.Errorf("%s has a run: %+v", v.Name, v.Runs)
+		}
+	}
+}
+
+// The same of a person who is held to chosen stacks.
+func TestRoutinesAndAPersonHeldToChosenStacks(t *testing.T) {
+	f := newHeldFixture(t)
+	dora := f.held(t, "dora", stackLine(f.mine, auth.LevelDeploy))
+	id := ""
+	for _, st := range []*store.Stack{f.mine, f.other} {
+		r, err := f.s.routines.Save(routines.Routine{Name: st.Name, Steps: []routines.Step{{Action: routines.Restart,
+			On: []routines.Target{{Stack: st.ID, Name: st.Name, Identity: member(st).Identity, TargetID: "local"}}}}})
+		testutil.OK(t, err)
+		if st == f.mine {
+			id = r.ID
+		}
+	}
+	for _, path := range []string{"/api/routines", "/api/routines/" + id} {
+		if w := f.get(path, &dora); strings.Contains(w.Body.String(), f.other.Name) {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	for _, path := range routineActs(id, "run_x") {
+		r := f.as(dora, true, http.MethodPost, path)
+		if w := f.send(r.Clone(r.Context())); w.Code != http.StatusForbidden || f.admits(r) {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	f.s.routines.Wait()
+	all, err := f.s.routines.List()
+	testutil.OK(t, err)
+	for _, v := range all {
+		if len(v.Runs) != 0 {
+			t.Errorf("%s has a run: %+v", v.Name, v.Runs)
+		}
 	}
 }
