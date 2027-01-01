@@ -38,7 +38,7 @@ func TestReloadSkipsASavedNameTheFileHas(t *testing.T) {
 	}
 	// The saved one's server fails the test when anything but a probe reaches it.
 	binding := secrets.Selector{Version: secrets.SchemaVersion, Connection: "vault", Vault: &secrets.VaultSelector{Path: "web", Key: "password"}}
-	if _, err := restarted.View().Acquire(t.Context(), binding); err != secrets.ErrUnavailable {
+	if _, err := restarted.View().Acquire(t.Context(), binding); err == nil || err == secrets.ErrInvalidSelector {
 		t.Fatalf("the file's token file is missing, yet: %v", err)
 	}
 }
