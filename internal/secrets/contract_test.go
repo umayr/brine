@@ -88,7 +88,7 @@ func contractSources() []contractSource {
 func (s contractSource) registry(t *testing.T, content string, transport roundTripFunc) (*Registry, string) {
 	t.Helper()
 	dir := t.TempDir()
-	r, err := newRegistry(s.config(t, dir, content), transport)
+	r, err := newRegistry(s.config(t, dir, content), nil, transport)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -233,16 +233,37 @@ type provider interface {
 	acquire(context.Context, Selector) (Value, error)
 }
 
+// Credentials are the in-memory credentials of connections, by name. They never
+// enter Config, are never serialized, and a Registry holds them only for its
+// life. A connection not named reads its credential from its file as usual.
+type Credentials map[string]Credential
+
+// Credential is the credential of one connection, as the form takes it. Only the
+// fields its kind uses are set.
+type Credential struct {
+	Token        string // Vault token
+	ClientID     string // Infisical universal-auth client ID
+	ClientSecret string // Infisical universal-auth client secret
+}
+
 // Registry snapshots configuration and is safe for concurrent acquisition.
 // It caches no file contents or HTTP responses, and an authentication token only
 // where the caller asked for OneSignIn.
 type Registry struct{ providers map[string]provider }
 
-func New(cfg Config) (*Registry, error) { return newRegistry(cfg, nil) }
+// New builds a Registry whose credentials are read from the files the
+// configuration names.
+func New(cfg Config) (*Registry, error) { return newRegistry(cfg, nil, nil) }
+
+// NewWithCredentials builds a Registry like New, except the connections named
+// in creds take their credentials from memory, not from files.
+func NewWithCredentials(cfg Config, creds Credentials) (*Registry, error) {
+	return newRegistry(cfg, creds, nil)
+}
 
 // testTransport is only for package tests. Public construction always uses
 // verified HTTPS and never allows transport injection.
-func newRegistry(cfg Config, testTransport http.RoundTripper) (*Registry, error) {
+func newRegistry(cfg Config, creds Credentials, testTransport http.RoundTripper) (*Registry, error) {
 	if cfg.Version != SchemaVersion {
 		return nil, &ConfigError{"version must be 1"}
 	}
@@ -260,41 +281,48 @@ func newRegistry(cfg Config, testTransport http.RoundTripper) (*Registry, error)
 		if !exactlyOne(connection.Vault != nil, connection.Infisical != nil, connection.Files != nil) {
 			return nil, &ConfigError{"connections.<name> must have exactly one of vault, infisical and files"}
 		}
+		cred, hasCred := creds[name]
 		switch {
 		case connection.Vault != nil:
 			c := *connection.Vault
 			origin, ok := parseOrigin(c.Endpoint, testTransport != nil)
-			if err := firstBroken("connections.<name>.vault.", []rule{
+			rules := []rule{
 				{ok, "endpoint", originRule},
 				{validRelativePath(c.Mount), "mount", pathRule},
 				{validRelativePath(c.PathPrefix), "pathPrefix", pathRule},
-				{validFileRef(c.TokenFile), "tokenFile.path", fileRule},
-			}); err != nil {
+			}
+			if !hasCred || cred.Token == "" {
+				rules = append(rules, rule{validFileRef(c.TokenFile), "tokenFile.path", fileRule})
+			}
+			if err := firstBroken("connections.<name>.vault.", rules); err != nil {
 				return nil, err
 			}
 			own, err := c.CAFile.client(client, "connections.<name>.vault.")
 			if err != nil {
 				return nil, err
 			}
-			r.providers[name] = vaultProvider{cfg: c, origin: origin, client: own}
+			r.providers[name] = vaultProvider{cfg: c, origin: origin, client: own, token: cred.Token, hasToken: hasCred && cred.Token != ""}
 		case connection.Infisical != nil:
 			c := *connection.Infisical
 			origin, ok := parseOrigin(c.Endpoint, testTransport != nil)
-			if err := firstBroken("connections.<name>.infisical.", []rule{
+			rules := []rule{
 				{ok, "endpoint", originRule},
 				{validName(c.ProjectID), "projectId", nameRule},
 				{validName(c.Environment), "environment", nameRule},
 				{validFolder(c.Folder), "folder", "must be / or a folder like /app/web"},
-				{validFileRef(c.ClientIDFile), "clientIdFile.path", fileRule},
-				{validFileRef(c.ClientSecretFile), "clientSecretFile.path", fileRule},
-			}); err != nil {
+			}
+			hasDirect := hasCred && (cred.ClientID != "" || cred.ClientSecret != "")
+			if !hasDirect {
+				rules = append(rules, rule{validFileRef(c.ClientIDFile), "clientIdFile.path", fileRule}, rule{validFileRef(c.ClientSecretFile), "clientSecretFile.path", fileRule})
+			}
+			if err := firstBroken("connections.<name>.infisical.", rules); err != nil {
 				return nil, err
 			}
 			own, err := c.CAFile.client(client, "connections.<name>.infisical.")
 			if err != nil {
 				return nil, err
 			}
-			r.providers[name] = infisicalProvider{cfg: c, origin: origin, client: own}
+			r.providers[name] = infisicalProvider{cfg: c, origin: origin, client: own, name: name, clientID: cred.ClientID, clientSecret: cred.ClientSecret, hasDirect: hasDirect}
 		case connection.Files != nil:
 			sources := connection.Files.Sources
 			if len(sources) == 0 || len(sources) > maxEntries {
@@ -387,6 +415,32 @@ func (r *Registry) Acquire(ctx context.Context, s Selector) (Value, error) {
 		return Value{}, canceled
 	}
 	return v, err
+}
+
+// Probe verifies that one connection works: it signs in with its credential and
+// reads nothing else where that is possible. Files have nothing to verify, and
+// a file connection is refused. The deadline is the same as an acquisition's.
+func (r *Registry) Probe(ctx context.Context, connection string) error {
+	if ctx == nil {
+		return ErrInvalidSelector
+	}
+	p, err := r.lookup(connection)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	if err := contextError(ctx); err != nil {
+		return err
+	}
+	switch p := p.(type) {
+	case vaultProvider:
+		return p.probe(ctx)
+	case infisicalProvider:
+		return p.probe(ctx)
+	default:
+		return ErrUnavailable
+	}
 }
 
 func contextError(ctx context.Context) error {
