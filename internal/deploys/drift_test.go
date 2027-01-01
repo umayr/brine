@@ -2,6 +2,7 @@ package deploys
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -104,7 +105,7 @@ func TestAPlanThatChangesNothingCountsAsDeployed(t *testing.T) {
 // where the recipe cannot be read or reads something else, the mark stays.
 func TestVariablesAhead(t *testing.T) {
 	t.Parallel()
-	new := func(t *testing.T, recipe string) (*rig, *configvars.Store) {
+	start := func(t *testing.T, recipe string) (*rig, *configvars.Store) {
 		t.Helper()
 		var vars *configvars.Store
 		r := newRig(t, func(d *Deps) {
@@ -137,7 +138,7 @@ func TestVariablesAhead(t *testing.T) {
 		return rec
 	}
 	t.Run("reads the changed variable", func(t *testing.T) {
-		r, vars := new(t, "amends \"x\"\nimport \"dill:helpers\" as dill\nservices { [\"web\"] { image = \"nginx\"; environment { [\"A\"] = dill.variable(\"ADDED\", \"1\") } } }\n")
+		r, vars := start(t, "amends \"x\"\nimport \"dill:helpers\" as dill\nservices { [\"web\"] { image = \"nginx\"; environment { [\"A\"] = dill.variable(\"ADDED\", \"1\") } } }\n")
 		rec := recorded(t, r, map[string]string{"DILL_VAR_ADDED": "old"})
 		testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "new", false, nil))
 		eff, err := r.Variables("web")
@@ -146,9 +147,12 @@ func TestVariablesAhead(t *testing.T) {
 		if !ahead || !known {
 			t.Fatalf("reads: ahead=%v known=%v", ahead, known)
 		}
+		if what := r.checkDrift(context.Background(), r.stack(t), rec, Stops{}).What; !slices.Contains(what, "variables") {
+			t.Fatalf("reads: marked for %v", what)
+		}
 	})
 	t.Run("does not read the changed variable", func(t *testing.T) {
-		r, vars := new(t, "amends \"x\"\nservices { [\"web\"] { image = \"nginx\" } }\n")
+		r, vars := start(t, "amends \"x\"\nservices { [\"web\"] { image = \"nginx\" } }\n")
 		rec := recorded(t, r, nil)
 		testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "new", false, nil))
 		eff, err := r.Variables("web")
@@ -157,9 +161,12 @@ func TestVariablesAhead(t *testing.T) {
 		if ahead || !known {
 			t.Fatalf("does not read: ahead=%v known=%v", ahead, known)
 		}
+		if what := r.checkDrift(context.Background(), r.stack(t), rec, Stops{}).What; slices.Contains(what, "variables") {
+			t.Fatalf("does not read: marked for %v", what)
+		}
 	})
 	t.Run("cannot tell when the recipe reads other things", func(t *testing.T) {
-		r, vars := new(t, "amends \"x\"\nlocal f = read(\"other.txt\")\nservices { [\"web\"] { image = \"nginx\" } }\n")
+		r, vars := start(t, "amends \"x\"\nlocal f = read(\"other.txt\")\nservices { [\"web\"] { image = \"nginx\" } }\n")
 		rec := recorded(t, r, map[string]string{"DILL_VAR_ADDED": "old"})
 		testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "new", false, nil))
 		eff, err := r.Variables("web")
@@ -167,6 +174,9 @@ func TestVariablesAhead(t *testing.T) {
 		ahead, known := r.variablesAhead(context.Background(), r.stack(t), rec, eff)
 		if ahead || known {
 			t.Fatalf("cannot tell: ahead=%v known=%v", ahead, known)
+		}
+		if what := r.checkDrift(context.Background(), r.stack(t), rec, Stops{}).What; !slices.Contains(what, "variables") {
+			t.Fatalf("cannot tell: marked for %v", what)
 		}
 	})
 }
