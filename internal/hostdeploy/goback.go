@@ -54,10 +54,11 @@ func Unsettled(records []*Record) bool {
 }
 
 // LeftNoChange reports whether a request that was sent certainly left the
-// containers as they were: it was fenced or declined, or it failed or was
-// cancelled and Dill says nothing was attempted, or what was is put back.
+// containers as they were: it was fenced or declined, a beforeStop job ended
+// it, or it failed or was cancelled and Dill says nothing was attempted, or what
+// was is put back.
 func (r *Record) LeftNoChange() bool {
-	if r.Fenced || r.Outcome == OutcomeDeclined {
+	if r.Fenced || r.Outcome == OutcomeDeclined || r.FailedBeforeStop() != nil {
 		return true
 	}
 	if r.Outcome != OutcomeFailed && r.Outcome != OutcomeCancelled {

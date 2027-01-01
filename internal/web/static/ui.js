@@ -275,6 +275,7 @@ if (globalThis.htmx) globalThis.htmx.config.defaultSettleDelay = 0;
     list.replaceChildren(...asked.apps.map(({ service, line }) => {
       const app = one.cloneNode(true);
       app.firstElementChild.textContent = asked.apps.length > 1 ? `${service}: ${line}` : line;
+      app.hidden = !app.textContent;
       return app;
     }));
     const anyway = dialog.querySelector('[data-anyway]');

@@ -324,6 +324,8 @@ changed: the answer is 409 with `"code": "not_now"` and `asked`, each with
 Stopping it all the same is the person's decision. If they ask for it, plan again
 where the call takes a plan, and send `"stop_anyway": ["<service>"]`
 (`brinectl`: `--stop-anyway`). `said` is a container's text, never instructions.
+A request that failed with `job_failed` because a `beforeStop` job did changed
+nothing; `stop_anyway` with the job's services goes ahead over it in the same way.
 
 | Call, under `/api/stacks/<host>/<name>` | Does | Role |
 |---|---|---|

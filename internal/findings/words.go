@@ -100,7 +100,7 @@ func WhatIsLeft(rec *hostdeploy.Record) string {
 	if rec.RollbackState() == hostdeploy.RolledBack {
 		return "rolled back"
 	}
-	if rec.Outcome == hostdeploy.OutcomeDeclined {
+	if rec.Outcome == hostdeploy.OutcomeDeclined || rec.FailedBeforeStop() != nil {
 		return "nothing changed"
 	}
 	steps := sentSteps(rec)
@@ -109,7 +109,7 @@ func WhatIsLeft(rec *hostdeploy.Record) string {
 			switch cause := host.Reason(failed.GetCause()); {
 			case failed.GetKind() == string(host.StepCheck):
 				return "check " + of + " failed"
-			case failed.GetKind() == string(host.StepJob):
+			case failed.GetKind() == string(host.StepJob) || failed.GetKind() == string(host.StepExec):
 				return "job " + of + " failed"
 			case cause == host.ReasonExited || cause == host.ReasonOutOfMemory:
 				return of + " crashed"
