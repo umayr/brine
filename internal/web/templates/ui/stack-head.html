@@ -14,6 +14,7 @@
   <div><dt>Engine</dt><dd>{{.EngineAlignment.RuntimeEngine}}</dd></div>
   <div id="stack-deploy-facts"><dt>Deployed</dt><dd>
     {{- with .LastDeploy}}<span data-last-deploy>{{template "ui/time" (stamp .At)}}{{with .Who}} by <bdi>{{.}}</bdi>{{end}}</span>{{else}}{{if $.Sent}}unknown{{else}}never{{end}}{{end}}</dd></div>
+  {{with .AsksFirst}}<div><dt>Asks first</dt><dd class="stack-break" id="stack-asks-first">{{.}}</dd></div>{{end}}
   {{if not .Backup.IsZero}}<div><dt>Backup</dt><dd id="stack-backup"><a href="/stacks/{{$ref}}?tab=backups">{{template "ui/time" (stamp .Backup)}}</a></dd></div>{{end}}
   {{if .UpdateRule.Stack}}<div><dt>Updates</dt>{{template "stack-update-rule-line" .UpdateRule}}</div>{{end}}
   {{with .Reliability}}<div><dt>Reliability</dt>{{template "stack-reliability-line" .}}</div>{{end}}

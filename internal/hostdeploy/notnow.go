@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // NotNow is a service that said it may not be stopped.
@@ -188,6 +189,50 @@ func (s *Service) goingAnyway(rec *Record, names []string) ([]NotNow, error) {
 		out = append(out, said[i])
 	}
 	return out, nil
+}
+
+// ErrPlanChanged means a plan of the same request would now be another.
+var ErrPlanChanged = Named(string(host.ReasonReviewChanged), NewNotSent("the plan has changed since the review"))
+
+// Again makes of a request that was declined over a "not now" a review like it,
+// to send with services to stop anyway, as a request ID is sent once. A plan
+// that would now be another is not to be sent.
+func (s *Service) Again(ctx context.Context, stack store.StackID, id string, vars map[string]string) (*Record, error) {
+	unlock, err := s.lockCtx(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	old, err := s.loadSent(ctx, stack, id)
+	if err != nil {
+		return nil, err
+	}
+	if old.NotNowDeclined() == nil {
+		return nil, ErrNotReviewed
+	}
+	client, _, err := s.describe(ctx, old.Host)
+	if err != nil {
+		return nil, err
+	}
+	req, err := s.Request(old, vars)
+	if err != nil {
+		return nil, err
+	}
+	reviewed, err := PlanOf(old)
+	if err != nil {
+		return nil, ErrUnreadable
+	}
+	plan, err := s.plan(ctx, client, req)
+	if err != nil {
+		return nil, err
+	}
+	if plan.GetDigest() != reviewed.GetDigest() {
+		return nil, ErrPlanChanged
+	}
+	again := reviewedAgain(old)
+	// It is newer than the request that was told no.
+	again.CreatedAt = s.Store.now().UTC()
+	return again, s.Store.Save(again)
 }
 
 type anywayKey struct{}

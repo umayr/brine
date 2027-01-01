@@ -8,11 +8,18 @@ const hostRecords = (() => {
   // What the page does with a record it has just drawn. The rest of the page is read again when it began or ended, and
   // the containers at each step.
   const told = new Map(); // element ID to what its line said
+  const sent = new Map(); // request to what sends it again, over a "not now"
   function drawn(record) {
     window.brineFormatTimes?.(record);
     showLines(record);
     tick();
-    const { level, words, hostRecord: id } = record.dataset;
+    const { level, words, hostRecord: id, notNow } = record.dataset;
+    // Asked once, of the page that sent it.
+    const again = notNow && sent.get(id);
+    if (again) {
+      sent.delete(id);
+      BrineUI.notNow(JSON.parse(notNow), again);
+    }
     const before = told.get(record.id);
     told.set(record.id, { level, words });
     if (before?.level === level && before.words === words) return;
@@ -156,6 +163,7 @@ const hostRecords = (() => {
   }
   return {
     start, keepLines,
+    sent: (id, again) => sent.set(id, again),
     ask: id => { const record = document.getElementById(`host-record-${id}`); if (record) htmx.trigger(record, 'brine:ask'); },
     lost: id => { const record = document.getElementById(`host-record-${id}`); if (record) lost(record); },
   };
@@ -277,6 +285,7 @@ const hostWaits = (() => {
   if (!button || !result || !planTab) return;
 
   let pulling; // the AbortController of an update's pull under way
+  let asking; // what the job dialog's choices are sent with besides
   let before = null; // the tab and the control a plan was opened from
   function openPlan() {
     if (planTab.hidden) {
@@ -521,7 +530,8 @@ const hostWaits = (() => {
 
   // What is asked while a job's run holds a plan up. The review stays as it is under the dialog, and each choice sends
   // its form again.
-  function askJobs(form, html) {
+  function askJobs(form, html, chosen) {
+    asking = chosen;
     const part = document.createElement('div');
     part.innerHTML = html;
     const next = part.querySelector('#job-dialog');
@@ -546,8 +556,8 @@ const hostWaits = (() => {
     });
     dialog.addEventListener('click', event => {
       const choice = event.target.closest('[data-job-choice]')?.dataset.jobChoice;
-      if (choice === 'wait') hostApply(form, { wait: true });
-      if (choice === 'restart') hostApply(form, { stop: event.target.closest('[data-job-runs]').dataset.jobRuns.split(' ') });
+      if (choice === 'wait') hostApply(form, { ...asking, wait: true });
+      if (choice === 'restart') hostApply(form, { ...asking, stop: event.target.closest('[data-job-runs]').dataset.jobRuns.split(' ') });
     });
     dialog.showModal();
   }
@@ -564,13 +574,32 @@ const hostWaits = (() => {
     dialog.close();
   }
 
-  async function hostApply(form, choice) {
-    const { stack, request: id } = form.closest('[data-host-review]').dataset;
+  // Going ahead after a "not now" sends the same form, which may have left the page by then: anyway are the services
+  // not to ask, and of is the request that was told no.
+  function apartFromThePage(form, message, outOfDate) {
+    if (!outOfDate) {
+      showToast('Not sent', 'error', message);
+      return;
+    }
+    const apply = form.querySelector('[data-host-apply-button]');
+    apply.dataset.set = '{"request":""}';
+    openPlan();
+    replan(apply);
+  }
+
+  async function hostApply(form, choice = {}) {
+    const { stack, request } = form.closest('[data-host-review]').dataset;
+    let id = choice.of || request;
     const submit = form.querySelector('[data-host-apply-button]');
     if (submit.getAttribute('aria-busy')) return;
     const body = new URLSearchParams(new FormData(form));
-    if (choice?.wait) body.set('wait', 'on');
-    for (const run of choice?.stop || []) body.append('stop_runs', run);
+    if (choice.anyway) {
+      body.set('request', choice.of);
+      body.set('stop_anyway', choice.anyway.join(' '));
+    }
+    const refused = choice.anyway ? apartFromThePage : notSent;
+    if (choice.wait) body.set('wait', 'on');
+    for (const run of choice.stop || []) body.append('stop_runs', run);
     submit.disabled = true;
     submit.setAttribute('aria-busy', 'true');
     jobsBusy(true);
@@ -582,9 +611,12 @@ const hostWaits = (() => {
     let sent = false;
     const toRecord = () => {
       sent = true;
+      free();
       closeJobs(true);
       closePlan(document.getElementById('tab-Overview'));
-      hostRecords.start(stack, id);
+      const of = id;
+      hostRecords.sent(of, anyway => hostApply(form, { anyway, of }));
+      hostRecords.start(stack, of);
     };
     try {
       const res = await fetch(`/web/stacks/${stack}/host/apply`, {
@@ -593,6 +625,7 @@ const hostWaits = (() => {
         body,
       });
       const answer = res.headers.get('X-Brine-Host-Apply');
+      id = res.headers.get('X-Brine-Request') || id;
       if (answer === 'sent') {
         toRecord();
         await hostRecords.keepLines(id, res);
@@ -607,20 +640,22 @@ const hostWaits = (() => {
         free();
         if (answer === 'jobs') {
           jobsBusy(false);
-          askJobs(form, message);
+          askJobs(form, message, choice.anyway ? { anyway: choice.anyway, of: choice.of } : {});
           return;
         }
         closeJobs();
-        notSent(form, message, res.headers.get('X-Brine-Plan') === 'out-of-date');
+        refused(form, message, res.headers.get('X-Brine-Plan') === 'out-of-date');
         return;
       }
     } catch {
-      // A wait sends nothing to the host, so only the stack's page can say whether it was taken.
-      if (choice?.wait) {
+      // A wait sends nothing to the host, so only the stack's page can say whether it was taken. Going ahead has
+      // another request ID, which is not known here.
+      if (choice.wait || (choice.anyway && !sent)) {
         free();
         closeJobs();
-        notSent(form, 'Brine did not answer, so whether it waits is not known.', false);
+        refused(form, choice.wait ? 'Brine did not answer, so whether it waits is not known.' : 'Brine did not answer, so whether it was sent is not known.', false);
         hostWaits.read();
+        document.body.dispatchEvent(new CustomEvent('brine:stack-changed'));
         return;
       }
       // Whether it arrived is not known here. It is not sent again: the record says.

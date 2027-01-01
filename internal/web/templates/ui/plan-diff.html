@@ -1,6 +1,6 @@
 {{/* ui/plan-diff: what a plan changes, as planDiff: each resource before and after, what it leaves, the jobs it runs and the
      commands that differ from the last ones. */ -}}
-{{define "ui/plan-diff"}}{{$d := .}}{{if or .Changes .Hooks .Kept .Commands}}<div class="ui-diff" data-plan-diff>
+{{define "ui/plan-diff"}}{{$d := .}}{{if or .Changes .Hooks .Asks .Kept .Commands}}<div class="ui-diff" data-plan-diff>
     {{- range .Changes}}
     <div class="ui-diff-svc">
       <div class="ui-diff-head">
@@ -33,6 +33,12 @@
       <div class="ui-diff-head">
         <span class="ui-status ui-status-neutral">{{if .First}}run first{{else if .Check}}check{{else}}run after{{end}}</span>
         <span class="ui-diff-name">job {{.Job}}</span>{{if .Manual}}<span class="ui-cell-sub">manual</span>{{end}}
+      </div>
+    </div>{{end}}
+    {{- range .Asks}}
+    <div class="ui-diff-svc" data-plan-asks="{{.Service}}">
+      <div class="ui-diff-head">
+        <span class="ui-diff-name">{{.Service}} asks first: {{.Jobs}}</span>
       </div>
     </div>{{end}}
     {{- range .Kept}}

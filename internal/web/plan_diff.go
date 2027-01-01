@@ -90,6 +90,8 @@ type hostHook struct {
 	Manual     bool
 }
 
+type hostAsk struct{ Service, Jobs string }
+
 // First is whether the job runs before the containers change.
 func (h hostHook) First() bool { return strings.HasPrefix(h.Phase, "before") }
 
@@ -108,6 +110,8 @@ type planDiff struct {
 	Commands        []hostCommands
 	CommandsLeftOut uint32
 	Hooks           []hostHook
+	// Asks are the services that will be asked whether they may be stopped.
+	Asks []hostAsk
 	// Quiet counts what stays as it is.
 	Quiet int
 }
@@ -167,6 +171,9 @@ func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan
 	d.Changes = append(d.Changes, jobChanges(plan)...)
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
+	}
+	for _, a := range plan.GetAsks() {
+		d.Asks = append(d.Asks, hostAsk{Service: a.GetService(), Jobs: strings.Join(a.GetJobs(), ", ")})
 	}
 	return d
 }

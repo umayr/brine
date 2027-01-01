@@ -281,6 +281,13 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostR
 			d.HostCanUpdate, d.HostNoUpdate = false, "Nothing to update: this stack was never deployed. Plan it first."
 		}
 	}
+	if on, _ := h.Deploys.Host(stack); on != "" {
+		asked, err := h.Deploys.Requests.AsksFirst(stack.ID, stack.CreatedAt, on)
+		d.AsksFirst = strings.Join(asked, ", ")
+		if err != nil {
+			d.AsksFirst = "unknown"
+		}
+	}
 	d.Silent = h.silentHost(stack)
 	if d.Silent != "" && d.CanRun() {
 		// Every action stays in view, off, with why. None of them can send.
