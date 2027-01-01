@@ -129,6 +129,20 @@ func (m *Manager) Providers() Providers {
 	return p.set
 }
 
+// Service returns the provider service, for the Settings page to add, change and
+// remove saved connections, or nil when Brine has no providers.
+func (m *Manager) Service() *secretproviders.Providers {
+	if m == nil {
+		return nil
+	}
+	p := m.providers.Load()
+	if p == nil {
+		return nil
+	}
+	sp, _ := p.set.(*secretproviders.Providers)
+	return sp
+}
+
 // SetProviders swaps the connections. It is safe to call while acquisitions
 // run: each finishes with the old set or the new, never a mix.
 func (m *Manager) SetProviders(p Providers) {

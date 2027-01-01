@@ -186,7 +186,11 @@ func temporary(name string) bool {
 	if strings.HasPrefix(name, "data/") && store.IsSaveTemp(path.Base(name)) {
 		return true
 	}
-	for _, pattern := range []string{"data/brine.lock", "data/" + ownFolder, "data/.switches-*", drafted, agentSettings, "data/.agents-*", fileSettings, "data/.files-*", pklCopy, incomingCopies, "data/stacks/.git-attempt-*", "data/.stack-new-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.git-settings-*", "data/.registry-logins-*", "data/.backup-destinations-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*"} {
+	for _, pattern := range []string{"data/brine.lock", "data/" + ownFolder, "data/.switches-*", drafted, agentSettings, "data/.agents-*", fileSettings, "data/.files-*", pklCopy, incomingCopies, "data/stacks/.git-attempt-*", "data/.stack-new-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.git-settings-*", "data/.registry-logins-*", "data/.backup-destinations-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*",
+		// The provider connections' non-secret part is captured and restored; the
+		// credential file never is, so after a restore the connection is shown as
+		// needing its credential again.
+		"data/provider-credentials.json", "data/.provider-connections-*", "data/.provider-credentials-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true
 		}
