@@ -23,7 +23,7 @@
 .routine-address { min-width: 0; max-width: 100%; }
 .routine-address .ui-copy code { overflow-wrap: anywhere; }
 @media (max-width: 680px) {
-  .routine-ask .ui-alert-actions { grid-column: 2 / -1; grid-row: auto; justify-content: flex-start; }
+  .routine-ask .ui-alert-actions { grid-column: 2 / -1; grid-row: auto; justify-content: flex-start; padding-bottom: var(--alert-words); }
   .routine-list, .routine-list > li { display: block; }
   .routine-list > li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); padding-block: var(--space-2); }
   .routine-list > li > .ui-lines-says { flex: 1 1 100%; }

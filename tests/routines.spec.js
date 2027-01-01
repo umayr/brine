@@ -297,7 +297,15 @@ for (const theme of ['light', 'dark']) {
       const words = await ask(page).locator('.ui-alert-text').boundingBox();
       const buttons = await ask(page).locator('.ui-alert-actions').boundingBox();
       if (width > 680) expect(buttons.x).toBeGreaterThanOrEqual(words.x + words.width - 1);
-      else expect(buttons.y).toBeGreaterThanOrEqual(words.y + words.height - 1);
+      else {
+        expect(buttons.y).toBeGreaterThanOrEqual(words.y + words.height - 1);
+        // Below the buttons there is the room the words have above.
+        const [above, below] = await ask(page).evaluate(bar => {
+          const said = bar.querySelector('.ui-alert-text'), button = bar.querySelector('button'), box = bar.getBoundingClientRect();
+          return [said.getBoundingClientRect().top + parseFloat(getComputedStyle(said).paddingTop) - box.top, box.bottom - button.getBoundingClientRect().bottom];
+        });
+        expect(below).toBeCloseTo(above, 0);
+      }
       await noSideScroll(page);
       await snap(page, `asking-${theme}-${width}`);
     });
