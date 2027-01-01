@@ -85,6 +85,7 @@ type Warnings struct {
 	ChangedOutside *bool `json:"changedOutside"`
 	DiskFull       *bool `json:"diskFull"`
 	TriggerExpired *bool `json:"triggerExpired"`
+	NotNow         *bool `json:"notNow"`
 }
 
 type Updates struct {

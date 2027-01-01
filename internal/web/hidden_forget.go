@@ -118,7 +118,7 @@ func (h *Handler) mendedBy(in attentionInput) func(hidden.Record) bool {
 			return containersOn(host)
 		case findings.DeployFailed, findings.DeployCancelled, findings.DeployUnknown:
 			return read(findings.SourceDeploys) && (r.Job == "" || ran)
-		case findings.DataUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown:
+		case findings.DataUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown, findings.NotNowForADay:
 			return read(findings.SourceDeploys)
 		case findings.ChangedOutside:
 			// What the last check found is not kept across a restart, so only

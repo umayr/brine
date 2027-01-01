@@ -24,6 +24,8 @@ const (
 	// TroubleUnsaved is a service whose data was not saved by its schedule. It is
 	// told as a missed job is, under its own subject: it may have a job's name.
 	TroubleUnsaved = "unsaved"
+	// TroubleNotNow is automatic work told not now for a day.
+	TroubleNotNow = "notnow"
 )
 
 // troubleAlerts is the kind of alert each is told as, and the state that is
@@ -35,6 +37,7 @@ var troubleAlerts = map[string]struct{ kind, state string }{
 	TroubleBackup:  {"backup_failed", "overdue"},
 	TroubleMissed:  {"job_overdue", "overdue"},
 	TroubleUnsaved: {"job_overdue", "overdue"},
+	TroubleNotNow:  {"not_now", "a day"},
 }
 
 // Trouble is one thing that is wrong now.
@@ -43,8 +46,9 @@ type Trouble struct {
 	Subject string
 	Of      string
 	// State is what a message says of it: of a job "failed" or "unknown", of a
-	// backup "overdue", of a disk how full it is, and of a missed
-	// job the time, such as "07:40" or "yesterday 07:40".
+	// backup "overdue", of a disk how full it is, of a missed
+	// job the time, such as "07:40" or "yesterday 07:40", and of a "not now"
+	// the finding's words.
 	State         string
 	Stack, Target Resource
 	Job           string

@@ -69,6 +69,7 @@ var builtinAlerts = []AlertKind{
 	{"snapshot_failed", "A snapshot save failed", true},
 	{"schedule_skipped", "A scheduled run was skipped", true},
 	{"auto_deploy_waiting", "An automatic deploy is waiting for you", true},
+	{"not_now", "An app has said not now for a day", true},
 	{"deploy_succeeded", "A deploy succeeded", false},
 }
 

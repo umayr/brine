@@ -378,7 +378,7 @@ func linkOf(f findings.Finding) (href, action string) {
 	switch f.Kind {
 	case findings.InventoryUnavailable, findings.DeployRecordsUnavailable:
 		return "/stacks", "Open"
-	case findings.StackUnreadable, findings.GitSyncFailed, findings.DataUnknown:
+	case findings.StackUnreadable, findings.GitSyncFailed, findings.DataUnknown, findings.NotNowForADay:
 		return stack, "Open"
 	case findings.DeployFailed, findings.DeployCancelled, findings.DeployUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown:
 		return stack + "?tab=history", "Open"

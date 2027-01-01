@@ -64,7 +64,7 @@ func TestFormat(t *testing.T) {
 			Variables: map[string]settingsfile.SecretReference{"AWS_SECRET_ACCESS_KEY": {}}}},
 		Agents:   settingsfile.Agents{Tools: &tools},
 		Metrics:  &no,
-		Warnings: settingsfile.Warnings{NoBackup: &no, ChangedOutside: &no, DiskFull: &no, TriggerExpired: &no},
+		Warnings: settingsfile.Warnings{NoBackup: &no, ChangedOutside: &no, DiskFull: &no, TriggerExpired: &no, NotNow: &no},
 	}
 	text := in.Format()
 	if !strings.Contains(text, `// webhookUrlFile = `) {
