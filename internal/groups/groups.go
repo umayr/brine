@@ -144,6 +144,8 @@ type Service struct {
 	// their members as last read.
 	file     map[string][]string
 	resolved map[string][]string
+	// fileFoundations are the foundations of the settings file, as "host/name".
+	fileFoundations []string
 }
 
 // Open keeps the groups at path. The file is read at every call, so one that
@@ -248,31 +250,7 @@ func (s *Service) Identities(id string) ([]string, error) {
 	for _, g := range all {
 		if g.ID == id {
 			for _, m := range g.Stacks {
-				out = append(out, m.Identity)
-			}
-		}
-	}
-	return out, nil
-}
-
-// Before is the identities of the stacks that come before a stack: for each
-// other one, the first group by name that holds both says which is first.
-func (s *Service) Before(stackID string) ([]string, error) {
-	all, err := s.List()
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	decided := map[string]bool{stackID: true}
-	for _, g := range all {
-		own := g.index(stackID)
-		if own < 0 {
-			continue
-		}
-		for i, m := range g.Stacks {
-			if !decided[m.Identity] {
-				decided[m.Identity] = true
-				if i < own {
+				if m.Identity != "" {
 					out = append(out, m.Identity)
 				}
 			}

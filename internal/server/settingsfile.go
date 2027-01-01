@@ -35,6 +35,11 @@ func (s *Server) applySettingsFile() error {
 	}
 	s.groups.Fix(f.Groups)
 
+	if err := groups.CheckFoundations(f.Foundations); err != nil {
+		return wrong("foundations", err)
+	}
+	s.groups.FixFoundations(f.Foundations)
+
 	var places []destinations.Destination
 	for _, name := range settingsfile.Names(f.Destinations) {
 		place, err := destinations.FromFile(name, f.Destinations[name], s.connectionKind)

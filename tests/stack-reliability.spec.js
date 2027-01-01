@@ -68,6 +68,55 @@ test('the settings for all stacks are set by keyboard', async ({ page }, info) =
   await expect(result).toHaveText('Saved.');
 });
 
+test('the foundations are shown as chips in order and chosen, moved and removed by keyboard', async ({ page }, info) => {
+  await open(page, '/settings/reliability');
+  const row = page.locator('#foundations-row');
+  const chips = row.locator('.foundation-chips li .foundation-chip');
+  await expect(row.locator('#foundations-label')).toHaveText('Foundations');
+  await row.locator('#foundations-label').hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Start first, stop and update last');
+  await page.mouse.move(0, 0);
+
+  // No foundations: its picker is open.
+  await expect(row.getByRole('button', { name: 'Choose stacks' })).toHaveAttribute('aria-expanded', 'true');
+  for (const name of ['music', 'photos']) {
+    const box = row.getByRole('checkbox', { name });
+    await box.focus();
+    await page.keyboard.press('Space');
+  }
+  await row.getByRole('button', { name: 'Save stacks' }).press('Enter');
+  await expect(chips).toHaveText([/music/, /photos/]);
+  await expect(row.getByRole('button', { name: 'Choose stacks' })).toHaveAttribute('aria-expanded', 'false');
+
+  // Moving keeps the keyboard on the button.
+  const up = row.getByRole('button', { name: 'Move photos up' });
+  await up.press('Enter');
+  await expect(chips).toHaveText([/photos/, /music/]);
+  await expect(up).toBeFocused();
+  await looks(page, 'foundations', info, async () => { await expect(chips).toHaveText([/photos/, /music/]); });
+
+  // Remove one and then the other, leaving the fixture as it was found.
+  const choose = row.getByRole('button', { name: 'Choose stacks' });
+  const openPicker = async () => {
+    if ((await choose.getAttribute('aria-expanded')) !== 'true') await choose.press('Enter');
+    await expect(choose).toHaveAttribute('aria-expanded', 'true');
+  };
+  const toggle = async name => {
+    const box = row.getByRole('checkbox', { name });
+    await box.focus();
+    await page.keyboard.press('Space');
+  };
+  await openPicker();
+  await toggle('music');
+  await row.getByRole('button', { name: 'Save stacks' }).press('Enter');
+  await expect(chips).toHaveText([/photos/]);
+  await openPicker();
+  await toggle('photos');
+  await row.getByRole('button', { name: 'Save stacks' }).press('Enter');
+  await expect(chips).toHaveCount(0);
+  await expect(choose).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('the time zone of job schedules is set and cleared by keyboard', async ({ page }) => {
   await open(page, '/settings/reliability');
   const zone = page.locator('#time-zone'), result = page.locator('#time-zone-result');

@@ -31,6 +31,17 @@ func TestSettingsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	example, err := s.Stacks.Get("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, _, err := groups.Stacks(s.Stacks, hostNames{s}).Stack(example.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.groups.SaveFoundations([]groups.Member{{Stack: example.ID, Identity: identity}}); err != nil {
+		t.Fatal(err)
+	}
 	phone, err := s.webhooks.SaveAlertDestination(ctx, webhooks.AlertInput{Name: "phone", Kind: "ntfy", Address: "https://ntfy.example.com/saved", Kinds: []string{"host"}})
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +57,7 @@ func TestSettingsFile(t *testing.T) {
 		Git:          settingsfile.Git{PollInterval: &every},
 		Networks:     settingsfile.Networks{Range: &network},
 		Groups:       map[string][]string{"home": {"local/example", "local/not-there"}},
+		Foundations:  []string{"local/example", "local/not-there"},
 		Alerts:       map[string]settingsfile.Alert{"phone": {Kind: "ntfy", Address: "https://ntfy.example.com/filed", TokenFile: secret}},
 		Destinations: map[string]settingsfile.Destination{"nas": {Kind: "restic", Address: "rest:https://nas.example.com/app", Keep: 7, ReadBackEvery: 30 * 24 * 3600}},
 		Agents:       settingsfile.Agents{Enabled: &no},
@@ -78,10 +90,13 @@ func TestSettingsFile(t *testing.T) {
 	if err != nil || !group.FromFile || group.Note != "kept" || len(group.Stacks) != 1 || !slices.Equal(group.Missing, []string{"local/not-there"}) {
 		t.Fatalf("group: %+v %v", group, err)
 	}
+	if found, err := s.groups.Foundations(); err != nil || len(found) != 1 || found[0].Identity != identity || !s.groups.FoundationsFromFile() {
+		t.Fatalf("foundations: %+v %v", found, err)
+	}
 
 	kept := func() string {
 		var all strings.Builder
-		for _, name := range []string{"groups.json", "update-checks.json", "git-settings.json", "network-range.json", "backup-destinations.json", "agents.json", "people.json"} {
+		for _, name := range []string{"groups.json", "foundations.json", "update-checks.json", "git-settings.json", "network-range.json", "backup-destinations.json", "agents.json", "people.json"} {
 			data, _ := os.ReadFile(filepath.Join(s.Config.DataDir, name))
 			all.WriteString(name + string(data) + "\n")
 		}
@@ -98,6 +113,8 @@ func TestSettingsFile(t *testing.T) {
 		"/settings/reliability":                        {"tries": {"9"}, "minutes": {"5"}, "alert_minutes": {"10"}},
 		"/settings/backup/destinations":                {"name": {"nas"}, "kind": {"restic"}, "address": {"rest:https://other.example.com/app"}, "keep": {"1"}, "read_days": {"1"}, "variable": {""}, "connection": {""}, "path": {""}, "key": {""}, "version": {""}},
 		"/settings/backup/destinations/delete":         {"name": {"nas"}},
+		"/settings/foundations":                        {"stack": {"local/example"}},
+		"/settings/foundations/move":                   {"stack": {"local/example"}, "to": {"up"}},
 		"/settings/groups/" + saved.ID:                 {"name": {"home"}, "version": {"1"}},
 		"/settings/groups/" + saved.ID + "/delete":     {"version": {"1"}},
 		"/settings/alerts/" + alerts[0].ID:             {"address": {"https://ntfy.example.com/other"}, "kinds": {"host"}},
@@ -115,6 +132,7 @@ func TestSettingsFile(t *testing.T) {
 	}
 	for _, c := range []struct{ method, path, body string }{
 		{http.MethodPut, "/api/groups/" + saved.ID, `{"name":"home","stacks":[],"version":1}`},
+		{http.MethodPut, "/api/foundations", `{"stacks":["local/example"]}`},
 		{http.MethodPut, "/api/time-zone", `{"zone":"Europe/Berlin"}`},
 		{http.MethodDelete, "/api/time-zone", ""},
 		{http.MethodPost, "/api/groups", `{"name":"home","stacks":[]}`},
@@ -160,6 +178,9 @@ func TestSettingsFile(t *testing.T) {
 	if group, err := s.groups.Get(saved.ID); err != nil || group.FromFile || group.Note != "kept" || len(group.Stacks) != 0 {
 		t.Errorf("group after: %+v %v", group, err)
 	}
+	if found, err := s.groups.Foundations(); err != nil || s.groups.FoundationsFromFile() || len(found) != 1 || found[0].Identity != identity {
+		t.Errorf("foundations after: %+v %v", found, err)
+	}
 	if s.deploys.Updates().DefaultWait() != 0 || !s.deploys.Updates().Enabled() {
 		t.Error("the file's update settings were saved")
 	}
@@ -180,6 +201,9 @@ func TestSettingsFile(t *testing.T) {
 	// A group's stacks are written as the file reads them: host and name.
 	if !slices.Contains(read.Groups["home"], "local/example") {
 		t.Errorf("the export names the group's stacks as %q", read.Groups["home"])
+	}
+	if !slices.Contains(read.Foundations, "local/example") {
+		t.Errorf("the export names the foundations as %q", read.Foundations)
 	}
 	s = remake(t, s, func(d *Deps) { d.Settings = read })
 	if s.deploys.Updates().DefaultWait() != 5 || s.deploys.Updates().Enabled() {
