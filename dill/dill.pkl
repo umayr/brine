@@ -137,7 +137,14 @@ local const function checksFit(services: Mapping, jobs: Mapping): Boolean =
         .toSet()
   )
     changeNothing(jobs, checks, others, "Check", "a check", "checks")
-      && changeNothing(jobs, asked, others + checks.toSet(), "canStop", "in canStop", "canStop jobs")
+      && changeNothing(
+        jobs,
+        asked,
+        others + checks.toSet(),
+        "canStop",
+        "in canStop",
+        "canStop jobs",
+      )
 
 /// Whether the jobs of one kind of hook, which is to change nothing, can be held to it.
 local const function changeNothing(
