@@ -59,6 +59,7 @@ type File struct {
 	Git            Git                    `json:"git"`
 	Networks       Networks               `json:"networks"`
 	Groups         map[string][]string    `json:"groups"`
+	Foundations    []string               `json:"foundations"`
 	Alerts         map[string]Alert       `json:"alerts"`
 	Destinations   map[string]Destination `json:"destinations"`
 	Backup         Backup                 `json:"backup"`

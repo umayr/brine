@@ -35,6 +35,9 @@ networks: Networks
 /// A group here takes the place of a saved one of the same name, with its note and update rule.
 groups: Mapping<String(length.isBetween(1, 60)), Listing<String>>
 
+/// Settings, Reliability: the stacks that start first and update last, as "host/stack", in order.
+foundations: Listing<String>
+
 /// Settings, Alerts: where Brine sends them, by the destination's name. Needs sign-in.
 alerts: Mapping<String(length.isBetween(1, 60)), Alert>
 

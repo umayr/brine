@@ -28,9 +28,10 @@ type reliabilitySettingsData struct {
 	webhooks.Reliability
 	MaxMinutes, MaxTries int
 	// Without are the hosts whose agent has no deploy access.
-	Without []string
-	Limits  *limitsData
-	Zone    *timeZoneData
+	Without     []string
+	Limits      *limitsData
+	Zone        *timeZoneData
+	Foundations foundationsView
 }
 
 func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +52,7 @@ func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request
 		}
 	}
 	d.Limits, d.Zone = h.limitsOf(), h.timeZoneOf()
+	d.Foundations = h.foundationsOf()
 	h.render(w, "settings/reliability.html", d)
 }
 

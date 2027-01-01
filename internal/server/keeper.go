@@ -95,7 +95,8 @@ type keeperWork interface {
 	// Stops is what a person stopped of the stack, which May allows of a stack
 	// that is stopped only in part.
 	Stops(st *store.Stack) deploys.Stops
-	// Before is the identities of the stacks a group puts before this one.
+	// Before is the identities of the stacks that come before this one: the
+	// foundations, then those its groups put before it.
 	Before(stackID string) ([]string, error)
 	// Request sends an ordinary start or restart and waits for it. alone
 	// leaves what the services depend on as it is.
@@ -449,18 +450,19 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 	}
 }
 
-// inTurn reports whether a may be started now: each stack a group puts before
-// it is ready, or has had keepTurn since Brine started it. One that Brine has
-// not started is waited for that long for each stack before a, so that those
-// ahead of it get their turns, and no longer: an app is never left down by the
-// order. Groups that cannot be read give no order.
+// inTurn reports whether a may be started now: each stack before it, the
+// foundations and those a group puts before it, is ready, or has had keepTurn
+// since Brine started it. One that Brine has not started is waited for that
+// long for each stack before a, so that those ahead of it get their turns, and
+// no longer: an app is never left down by the order. An order that cannot be
+// read gives none.
 func (k *keeper) inTurn(a *keptApp) bool {
 	k.mu.Lock()
 	id := a.res.ID
 	k.mu.Unlock()
 	before, err := k.work.Before(id)
 	if err != nil {
-		log.Printf("reliability: the order of groups is not known: %v", err)
+		log.Printf("reliability: the order of stacks is not known: %v", err)
 		return true
 	}
 	now := k.now()
