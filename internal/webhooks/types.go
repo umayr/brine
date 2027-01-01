@@ -150,6 +150,10 @@ type Publisher interface {
 // waits for a person.
 const MoveWaiting = "stack.move_waiting"
 
+// RoutineAsking is a run of a routine that waits for a person to say what
+// follows.
+const RoutineAsking = "routine.asking"
+
 // Catalog is the complete proposed version-1 event vocabulary. Monitoring
 // producers must distinguish unavailable observations from known empty state.
 var Catalog = []string{
@@ -161,5 +165,5 @@ var Catalog = []string{
 	"container.state_changed", "container.health_changed", "stack.health_changed", "webhook.test",
 	"image.update_available", "image.pin_outdated", "image.version_available",
 	"stack.broken", "stack.recovered", StorageLate, StorageBack, RestartsSpent,
-	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed",
+	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed", RoutineAsking,
 }

@@ -135,6 +135,7 @@ var eventWords = map[string]string{
 	StorageBack:                   "An app's storage is back",
 	RestartsSpent:                 "An app is still unhealthy after its restarts",
 	"schedule.skipped":            "A scheduled run was skipped",
+	RoutineAsking:                 "A routine asks what to do",
 	"brine.backup_succeeded":      "Brine's own backup succeeded",
 	"brine.backup_failed":         "Brine's own backup failed",
 }
@@ -535,6 +536,8 @@ type alertItem struct {
 	Job          string   `json:"job,omitempty"`
 	Why          string   `json:"why,omitempty"`
 	Run          bool     `json:"run,omitempty"`
+	// Routine is the routine that asks.
+	Routine Resource `json:"routine,omitzero"`
 }
 
 // alertChange is what one event means for alerts.
@@ -682,6 +685,10 @@ func alertChanges(e Event) []alertChange {
 		// Over when the app is, which is told as it is of any broken one.
 		item.Services, item.State = e.Services, "spent"
 		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), state: "spent"})
+	case RoutineAsking:
+		// Each question is told once.
+		item.Routine = e.Source
+		return one(alertChange{kinds: []string{e.Type}, subject: "routine|" + e.Source.ID, state: e.ID})
 	case "schedule.skipped":
 		return one(alertChange{kinds: []string{"schedule_skipped"}, subject: "schedule|" + where + "|" + e.Action, state: "skipped"})
 	case "brine.backup_failed":
