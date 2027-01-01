@@ -456,7 +456,8 @@ export const pictures = {
 
   'git-repository': async ({ page }) => {
     await page.go('/repositories/homelab');
-    return { height: await downTo(page, button(page, 'Add ticked')) };
+    // Down to this page's own line in the list of Settings.
+    return { height: await downTo(page, page.locator('.ui-settings-nav, nav').getByRole('link', { name: 'Catalogs' })) };
   },
 
   'git-access': async ({ page }) => {
