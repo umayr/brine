@@ -89,6 +89,39 @@ type deployState struct {
 	// unoffered is why Describe last left deploying out, or "".
 	unoffered string
 	snapshot  sync.Mutex // one change to the snapshot folders at a time
+	// saidNo is who said not now to a request, which Dill's record does not
+	// keep, for a caller that lost the answer. saidOrder has the oldest first.
+	saidNo    map[string][]*agentapi.NotNow
+	saidOrder []string
+}
+
+// maxSaidNo bounds the requests that saidNo keeps.
+const maxSaidNo = 64
+
+// keepSaidNo remembers who declined the request with err, if anyone did.
+func (s *Service) keepSaidNo(id string, err error) {
+	declined, ok := errors.AsType[*host.Error](err)
+	if !ok || len(declined.NotNow) == 0 {
+		return
+	}
+	d := &s.deploying
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.saidNo == nil {
+		d.saidNo = map[string][]*agentapi.NotNow{}
+	}
+	if len(d.saidOrder) == maxSaidNo {
+		delete(d.saidNo, d.saidOrder[0])
+		d.saidOrder = d.saidOrder[1:]
+	}
+	d.saidNo[id], d.saidOrder = notNowMessages(declined.NotNow), append(d.saidOrder, id)
+}
+
+func notNowMessages(said []host.NotNow) (out []*agentapi.NotNow) {
+	for _, n := range said {
+		out = append(out, &agentapi.NotNow{Service: n.Service, Job: n.Job, CheckFailed: n.CheckFailed, Said: n.Said})
+	}
+	return out
 }
 
 // operation is an Apply that is running. Closing the stream that asked for it
@@ -290,6 +323,7 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 			}
 		})
 		s.endSnapshotUse(d, op, id, result)
+		s.keepSaidNo(id, err)
 		end <- finished{result, err}
 	}()
 	for {
@@ -333,9 +367,7 @@ func applyEnd(ctx context.Context, result host.Result, err error) (*agentapi.App
 		inChecks := result.Outcome == host.OutcomeFailed && !slices.ContainsFunc(result.Resources, func(r host.ResourceResult) bool { return r.State != host.ResourceNotAttempted })
 		if (result.Outcome == host.OutcomeDeclined || inChecks) && errors.As(err, &declined) {
 			message.Detail, message.Checks, message.Job = declined.Detail, checkMessages(declined.Checks), declined.Job
-			for _, n := range declined.NotNow {
-				message.NotNow = append(message.NotNow, &agentapi.NotNow{Service: n.Service, Job: n.Job, CheckFailed: n.CheckFailed, Said: n.Said})
-			}
+			message.NotNow = notNowMessages(declined.NotNow)
 		}
 		return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: message}}, nil
 	}
@@ -411,6 +443,11 @@ func (s *Service) Status(ctx context.Context, in *agentapi.StatusRequest) (*agen
 	answer, err := s.record(ctx, in.GetRequestId(), d.Deployer.Status)
 	if err != nil {
 		return nil, err
+	}
+	if result := answer.GetResult(); result.GetReason() == string(host.ReasonNotNow) {
+		s.deploying.mu.Lock()
+		result.NotNow = s.deploying.saidNo[in.GetRequestId()]
+		s.deploying.mu.Unlock()
 	}
 	return &agentapi.StatusResponse{Answer: answer}, nil
 }
