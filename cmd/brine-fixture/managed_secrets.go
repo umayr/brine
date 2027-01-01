@@ -17,3 +17,5 @@ func (fixtureProviders) Acquire(context.Context, secrets.Selector) (secrets.Valu
 func (fixtureProviders) ManagedConnections() []secretproviders.Connection {
 	return []secretproviders.Connection{{ID: "infisical", Kind: "Infisical"}, {ID: "vault", Kind: "Vault KV v2"}}
 }
+
+func (fixtureProviders) View() secretproviders.View { return fixtureProviders{} }

@@ -44,6 +44,7 @@ func (p pairedProvider) Acquire(context.Context, secrets.Selector) (secrets.Valu
 func (pairedProvider) ManagedConnections() []secretproviders.Connection {
 	return []secretproviders.Connection{{ID: "vault", Kind: "Vault KV v2"}}
 }
+func (p pairedProvider) View() secretproviders.View { return p }
 
 func containerLogs(t *testing.T, address, stack string) string {
 	t.Helper()
@@ -115,7 +116,7 @@ func TestPairedSecretFiles(t *testing.T) {
 	testutil.OK(t, records.Set(store.StackID(stack), "db-password", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
 	manager := secretfiles.NewManager(records)
 	provider := newPairedProvider(value)
-	manager.Providers = provider
+	manager.SetProviders(provider)
 	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), manager)
 
 	main := fmt.Sprintf(`amends "dill.pkl"

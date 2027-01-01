@@ -99,19 +99,39 @@ const (
 
 // Providers acquires values from operator-configured connections.
 type Providers interface {
-	Acquire(context.Context, secrets.Selector) (secrets.Value, error)
 	// ManagedConnections lists the connections a binding may use.
 	ManagedConnections() []secretproviders.Connection
+	// View returns one fixed set of connections for a batch. A batch acquires
+	// everything through it, so a change in the middle never mixes two sets.
+	View() secretproviders.View
 }
 
 // Manager applies managed bindings before operations.
 type Manager struct {
 	Store *Store
-	// Providers is set at startup, before requests are served.
-	Providers Providers
+	// providers is set at startup, before requests are served. What it serves
+	// can change: a batch reads through one View of it.
+	providers Providers
 }
 
 func NewManager(store *Store) *Manager { return &Manager{Store: store} }
+
+// Providers returns the configured connections, or nil when none are.
+func (m *Manager) Providers() Providers {
+	if m == nil {
+		return nil
+	}
+	return m.providers
+}
+
+// Service is the connections where the Settings page can change them, or nil.
+func (m *Manager) Service() *secretproviders.Providers {
+	p, _ := m.Providers().(*secretproviders.Providers)
+	return p
+}
+
+// SetProviders is called once, at startup.
+func (m *Manager) SetProviders(p Providers) { m.providers = p }
 
 // HasWork reports whether an operation on target has files to write or remove.
 func (m *Manager) HasWork(stack store.StackID, target string) (bool, error) {
@@ -227,9 +247,13 @@ func (m *Manager) write(ctx context.Context, id store.StackID, stack, target str
 }
 
 func (m *Manager) writeBound(ctx context.Context, id store.StackID, stack, target string, writer Writer, bindings map[string]Binding, pending []Requirement) error {
-	if m.Providers == nil {
+	providers := m.Providers()
+	if providers == nil {
 		return &Error{pending[0].Name, reasonNoProviders}
 	}
+	// One fixed view for the whole batch: a change in the middle of a batch must
+	// not mix two sets, nor send a token to another address.
+	view := providers.View()
 	values := make([]secrets.Value, 0, len(pending))
 	defer func() {
 		for _, v := range values {
@@ -239,7 +263,7 @@ func (m *Manager) writeBound(ctx context.Context, id store.StackID, stack, targe
 	// Acquire everything before writing anything.
 	ctx = secrets.OneSignIn(ctx)
 	for _, r := range pending {
-		value, err := m.Providers.Acquire(ctx, bindings[r.Name].Selector())
+		value, err := view.Acquire(ctx, bindings[r.Name].Selector())
 		if err != nil {
 			var safe secrets.Error
 			if !errors.As(err, &safe) {

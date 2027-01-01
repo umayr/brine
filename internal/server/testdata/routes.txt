@@ -120,7 +120,7 @@ GET /settings/people/access	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/registries	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/reliability	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/second-factor	owner	-	PUT:405 PATCH:405 DELETE:405
-GET /settings/secrets	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/secrets	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/tokens	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/updates	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /settings/webhooks	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -298,6 +298,8 @@ POST /settings/registries/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/registries/test	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/reliability	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/second-factor	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/secrets	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/secrets/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/switches/{name}	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/time-zone	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/tokens	owner	csrf	PUT:405 PATCH:405 DELETE:405

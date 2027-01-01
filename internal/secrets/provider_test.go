@@ -49,7 +49,7 @@ func vaultBinding() Selector {
 
 func tlsRegistry(t *testing.T, srv *httptest.Server, cfg Config) *Registry {
 	t.Helper()
-	r, err := newRegistry(cfg, srv.Client().Transport)
+	r, err := newRegistry(cfg, nil, srv.Client().Transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +406,7 @@ func TestConfigAndSelectorRefusals(t *testing.T) {
 		}
 	}
 	// HTTP is allowed only at the unexported injected-transport test seam.
-	if _, err := newRegistry(vaultFixture(t, "http://example.test", ref), &http.Transport{}); err != nil {
+	if _, err := newRegistry(vaultFixture(t, "http://example.test", ref), nil, &http.Transport{}); err != nil {
 		t.Fatal("explicit HTTP test seam rejected valid origin")
 	}
 	for _, ref := range []FileRef{{Path: "relative/token"}, {Path: "/fixture/../token"}, {Path: "/fixture//token"}, {Path: "/fixture/token\x00"}} {

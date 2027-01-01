@@ -322,6 +322,28 @@ func (s *Store) Forget(stack store.StackID) error {
 	return s.save(d)
 }
 
+// Using lists the stacks whose bindings name one connection, so a connection a
+// stack's secret uses cannot be removed without naming it.
+func (s *Store) Using(connection string) ([]store.StackID, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	var out []store.StackID
+	for id, entry := range d.Stacks {
+		for _, b := range entry.Bindings {
+			if b.Connection == connection && !b.Typed() {
+				out = append(out, id)
+				break
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
 // Stacks lists the stacks that currently have bindings.
 func (s *Store) Stacks() ([]store.StackID, error) {
 	s.mu.Lock()

@@ -14,14 +14,14 @@ import (
 
 // openSecretSources opens the providers that managed secret bindings use. The files
 // are written by the stack's host, Brine's own agent for a stack on this machine.
+// The owner's saved connections come with them, so the Settings page can add one
+// also where Brine was started without --secret-providers.
 func (s *Server) openSecretSources() error {
-	providers, err := secretproviders.Open(s.Config.SecretProviders)
+	providers, err := secretproviders.OpenService(s.Config.SecretProviders, s.Config.DataDir)
 	if err != nil {
 		return err
 	}
-	if providers != nil {
-		s.secrets.Providers = providers
-	}
+	s.secrets.SetProviders(providers)
 	return nil
 }
 

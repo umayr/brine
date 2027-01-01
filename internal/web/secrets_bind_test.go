@@ -25,7 +25,7 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes
 	m := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), r.store))
-	m.Providers = folderProviders{}
+	m.SetProviders(folderProviders{})
 	r.handler.Secrets = m
 	r.host.Grants = []*agentapi.SecretGrant{{Name: "db-password", Mode: 0o400}}
 	r.host.Secrets = fileStates(map[string]string{"db-password": "missing"})

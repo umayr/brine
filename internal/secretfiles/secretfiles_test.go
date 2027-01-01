@@ -58,6 +58,7 @@ func (oneValue) Acquire(context.Context, secrets.Selector) (secrets.Value, error
 	return secrets.NewValue([]byte("synthetic"))
 }
 func (oneValue) ManagedConnections() []secretproviders.Connection { return nil }
+func (oneValue) View() secretproviders.View                       { return oneValue{} }
 
 // A file the host refuses to overwrite is not one Brine wrote.
 func TestRefusedExternalFileIsNotRecordedAsWritten(t *testing.T) {
@@ -70,7 +71,7 @@ func TestRefusedExternalFileIsNotRecordedAsWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := NewManager(NewStore(dir, stacks))
-	m.Providers = oneValue{}
+	m.SetProviders(oneValue{})
 	binding := &Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}
 	if err := m.Store.Set("example", "token", 0, "test", binding); err != nil {
 		t.Fatal(err)

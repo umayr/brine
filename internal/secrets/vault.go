@@ -9,18 +9,38 @@ import (
 )
 
 type vaultProvider struct {
-	cfg    VaultConfig
-	origin url.URL
-	client *http.Client
+	cfg      VaultConfig
+	origin   url.URL
+	client   *http.Client
+	token    string // in-memory credential, when hasToken
+	hasToken bool
 }
 
 func (vaultProvider) capabilities() Capabilities {
 	return Capabilities{Kind: KindVault, VersionPin: true}
 }
 
+// credential is the token, from memory or from the file the configuration names.
+func (p vaultProvider) credential(ctx context.Context) (string, error) {
+	if p.hasToken {
+		return p.token, nil
+	}
+	return readCredential(ctx, p.cfg.TokenFile)
+}
+
+// probe verifies the connection by looking up its own token: it signs in and
+// reads no secret.
+func (p vaultProvider) probe(ctx context.Context) error {
+	token, err := p.credential(ctx)
+	if err != nil {
+		return err
+	}
+	return requestJSON(ctx, p.client, http.MethodGet, p.origin, "/v1/auth/token/lookup-self", nil, "X-Vault-Token", token, nil, new(json.RawMessage))
+}
+
 func (p vaultProvider) acquire(ctx context.Context, s Selector) (Value, error) {
 	ref := s.Vault
-	token, err := readCredential(ctx, p.cfg.TokenFile)
+	token, err := p.credential(ctx)
 	if err != nil {
 		return Value{}, err
 	}

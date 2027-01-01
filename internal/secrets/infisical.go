@@ -2,7 +2,10 @@ package secrets
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -10,13 +13,40 @@ import (
 )
 
 type infisicalProvider struct {
-	cfg    InfisicalConfig
-	origin url.URL
-	client *http.Client
+	cfg          InfisicalConfig
+	origin       url.URL
+	client       *http.Client
+	name         string // the connection's name, for one sign-in per batch
+	clientID     string // in-memory credential, when hasDirect
+	clientSecret string
+	hasDirect    bool
 }
 
 func (infisicalProvider) capabilities() Capabilities {
 	return Capabilities{Kind: KindInfisical, VersionPin: true}
+}
+
+// credentials are the client ID and secret, from memory or from the files the
+// configuration names.
+func (p infisicalProvider) credentials(ctx context.Context) (clientID, clientSecret string, err error) {
+	if p.hasDirect {
+		return p.clientID, p.clientSecret, nil
+	}
+	clientID, err = readCredential(ctx, p.cfg.ClientIDFile)
+	if err != nil {
+		return "", "", err
+	}
+	clientSecret, err = readCredential(ctx, p.cfg.ClientSecretFile)
+	if err != nil {
+		return "", "", err
+	}
+	return clientID, clientSecret, nil
+}
+
+// probe verifies the connection by signing in: it reads no secret.
+func (p infisicalProvider) probe(ctx context.Context) error {
+	_, err := p.signIn(ctx)
+	return err
 }
 
 func (p infisicalProvider) acquire(ctx context.Context, s Selector) (Value, error) {
@@ -29,7 +59,8 @@ func (p infisicalProvider) acquire(ctx context.Context, s Selector) (Value, erro
 		folder = ref.Folder
 	}
 	kept, _ := ctx.Value(signInsKey{}).(signIns)
-	if token := kept[p.cfg]; token != "" {
+	key := p.signInKey()
+	if token := kept[key]; token != "" {
 		// A token can end, or allow only so many reads: then sign in again.
 		if v, err := p.read(ctx, folder, ref, token); err != ErrDenied {
 			return v, err
@@ -40,15 +71,35 @@ func (p infisicalProvider) acquire(ctx context.Context, s Selector) (Value, erro
 		return Value{}, err
 	}
 	if kept != nil {
-		kept[p.cfg] = token
+		kept[key] = token
 	}
 	return p.read(ctx, folder, ref, token)
 }
 
+// signInKey is this connection's identity for one sign-in: the same name,
+// address, authority and credential share an access token; anything else does
+// not, so a token got at one address is never sent to another.
+func (p infisicalProvider) signInKey() string {
+	h := sha256.New()
+	write := func(s string) { _, _ = io.WriteString(h, s); _, _ = io.WriteString(h, "\x00") }
+	write(p.name)
+	write(p.origin.String())
+	write(p.cfg.CAPem)
+	if p.cfg.CAFile != nil {
+		write(p.cfg.CAFile.Path)
+	}
+	write(p.cfg.ClientIDFile.Path)
+	write(p.cfg.ClientSecretFile.Path)
+	write(p.clientID)
+	write(p.clientSecret)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 type signInsKey struct{}
 
-// signIns are the access tokens of the connections already signed in to.
-type signIns map[InfisicalConfig]string
+// signIns are the access tokens of the connections already signed in to, by
+// connection identity.
+type signIns map[string]string
 
 // OneSignIn makes acquisitions with the returned context sign in to each
 // Infisical connection once, not for every secret. The tokens go with the
@@ -58,11 +109,7 @@ func OneSignIn(ctx context.Context) context.Context {
 }
 
 func (p infisicalProvider) signIn(ctx context.Context) (string, error) {
-	clientID, err := readCredential(ctx, p.cfg.ClientIDFile)
-	if err != nil {
-		return "", err
-	}
-	clientSecret, err := readCredential(ctx, p.cfg.ClientSecretFile)
+	clientID, clientSecret, err := p.credentials(ctx)
 	if err != nil {
 		return "", err
 	}

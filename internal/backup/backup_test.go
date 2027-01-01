@@ -435,6 +435,30 @@ func TestBackupLeavesAgentsOut(t *testing.T) {
 	}
 }
 
+// The provider connections' credential file is never captured; the non-secret
+// part is, so a restore shows the connection as needing its credential again.
+func TestBackupLeavesProviderCredentialsOut(t *testing.T) {
+	src, root := fixture(t)
+	data := filepath.Join(root, "data")
+	must(t, os.WriteFile(filepath.Join(data, "provider-connections.json"), []byte(`[{"id":"vault","kind":"vault","endpoint":"https://vault.example","mount":"kv","path_prefix":"app"}]`), 0600))
+	must(t, os.WriteFile(filepath.Join(data, "provider-credentials.json"), []byte(`[{"id":"vault","token":"synthetic-token"}]`), 0600))
+	must(t, os.WriteFile(filepath.Join(data, ".provider-credentials-1"), []byte("half"), 0600))
+	destination := filepath.Join(root, "backups")
+	name, err := Take(context.Background(), destination, src)
+	must(t, err)
+	target := filepath.Join(root, "restored")
+	_, _, err = Restore(filepath.Join(destination, name), target)
+	must(t, err)
+	if _, err := os.Stat(filepath.Join(target, "data", "provider-connections.json")); err != nil {
+		t.Fatal("the non-secret connections were not restored", err)
+	}
+	for _, left := range []string{"provider-credentials.json", ".provider-credentials-1"} {
+		if _, err := os.Lstat(filepath.Join(target, "data", left)); !os.IsNotExist(err) {
+			t.Errorf("%s was captured: %v", left, err)
+		}
+	}
+}
+
 func every(interval time.Duration) func() (time.Duration, <-chan struct{}) {
 	return func() (time.Duration, <-chan struct{}) { return interval, nil }
 }

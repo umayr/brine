@@ -29,6 +29,7 @@ if (managedAuth) {
   process.env.BRINE_MOVES_BASE_URL ||= testURL(282);
   process.env.BRINE_UPGRADES_BASE_URL ||= testURL(285);
   process.env.BRINE_MANAGED_SECRETS_BASE_URL ||= testURL(161);
+  process.env.BRINE_PROVIDERS_BASE_URL ||= testURL(163);
 }
 process.env.BRINE_AUDIT_DOWN_BASE_URL ||= testURL(90);
 process.env.BRINE_JOBS_BASE_URL ||= testURL(170);
@@ -111,6 +112,7 @@ module.exports = defineConfig(startTogether({
       hosts('--moves', 282),
       hosts('--upgrades', 285),
       fixture('--synthetic-managed-secrets --synthetic-recipes', 161),
+      fixture('--auth --synthetic-managed-secrets --synthetic-providers --synthetic-recipes', 163),
       fixture('--synthetic-activity', 150),
       fixture('--synthetic-activity --activity-mode unreadable', 152),
       ...[['ok', 91], ['failing', 92], ['unreadable', 93]].map(([mode, offset]) => fixture(`--synthetic-backup ${mode}`, offset)),

@@ -234,6 +234,8 @@ var routeClasses = map[string]string{
 	"GET /settings/metrics-history/clear":                        "owner",
 	"GET /api/metrics-history/clear":                             "owner",
 	"GET /settings/secrets":                                      "owner",
+	"POST /settings/secrets":                                     "owner",
+	"POST /settings/secrets/remove":                              "owner",
 	"GET /settings/webhooks":                                     "owner",
 	"GET /stacks":                                                "viewer",
 	"GET /stacks/new":                                            "owner",

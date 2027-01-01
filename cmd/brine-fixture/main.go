@@ -41,6 +41,7 @@ import (
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/switches"
@@ -54,6 +55,7 @@ func main() {
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticStackJobs := flag.Bool("synthetic-stack-jobs", false, "with --synthetic-webhooks, recipes with several, one and no jobs, and scheduled jobs and saves")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
+	syntheticProviders := flag.Bool("synthetic-providers", false, "real provider service over fake Vault and Infisical servers, so connections can be added from Settings; requires --auth; never acquires values")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
 	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable, many, apps, ports or compose (default: the standard four containers)")
@@ -89,7 +91,7 @@ func main() {
 	if *syntheticDeployed {
 		*withAuth = true
 	}
-	if *syntheticManaged {
+	if *syntheticManaged || *syntheticProviders {
 		*withAuth = true
 	}
 	dir, err := os.MkdirTemp("", "brine-ui-fixture-")
@@ -298,6 +300,8 @@ func main() {
 				strings.HasPrefix(r.URL.Path, "/stacks/local/recipe-pg-") && strings.HasSuffix(r.URL.Path, "/managed-secrets/typed"))
 			// Git credentials, registry logins and alert and backup destinations go to temporary folders of the fixture.
 			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/registries") || strings.HasPrefix(r.URL.Path, "/settings/alerts") || strings.HasPrefix(r.URL.Path, "/settings/backup/destinations"))
+			// Provider connections go to the fixture's own temporary folder.
+			providersOnly := *syntheticProviders && r.Method == http.MethodPost && (r.URL.Path == "/settings/secrets" || r.URL.Path == "/settings/secrets/remove")
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
 			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/local/homepage/validate" || r.URL.Path == "/web/stacks/local/homepage/validate/saved")
 			// Planning sends nothing: it only saves a review no one applies. An
@@ -343,7 +347,7 @@ func main() {
 				strings.HasPrefix(r.URL.Path, "/web/stacks/local/") && (strings.HasSuffix(r.URL.Path, "/propose") || strings.HasSuffix(r.URL.Path, "/propose/check") || strings.HasSuffix(r.URL.Path, "/propose/withdraw"))) ||
 				r.Method == http.MethodPut && r.URL.Path == "/web/stacks/local/wiki" ||
 				r.Method == http.MethodPost && r.URL.Path == "/stacks/local/wiki/variables")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !providersOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -371,8 +375,21 @@ func main() {
 	}
 	logins := registrylogin.Open(dir)
 	manager := secretfiles.NewManager(secretfiles.NewStore(dir, st))
-	if *syntheticManaged {
-		manager.Providers = fixtureProviders{}
+	var providerServers *fixtureProviderServers
+	if *syntheticProviders {
+		providerServers = newFixtureProviderServers()
+		defer providerServers.close()
+		providers, err := secretproviders.OpenService("", dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		manager.SetProviders(providers)
+		r.Get("/fixture/providers", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(providerServers.config())
+		})
+	} else if *syntheticManaged {
+		manager.SetProviders(fixtureProviders{})
 		if err := manager.Store.Set(idOf("homepage"), "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
 			log.Fatal(err)
 		}

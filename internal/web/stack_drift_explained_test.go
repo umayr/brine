@@ -66,6 +66,7 @@ func (oneValue) Acquire(context.Context, secrets.Selector) (secrets.Value, error
 	return secrets.NewValue([]byte("synthetic"))
 }
 func (oneValue) ManagedConnections() []secretproviders.Connection { return nil }
+func (oneValue) View() secretproviders.View                       { return oneValue{} }
 
 type writesAll struct{ refuse string }
 
@@ -86,7 +87,7 @@ func (r *deployRig) managedSecrets(t *testing.T, external string, names ...strin
 	t.Helper()
 	dir := t.TempDir()
 	m := secretfiles.NewManager(secretfiles.NewStore(dir, r.store))
-	m.Providers = oneValue{}
+	m.SetProviders(oneValue{})
 	revision := int64(0)
 	var required []secretfiles.Requirement
 	for _, name := range names {
