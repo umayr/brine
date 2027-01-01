@@ -11,6 +11,7 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
@@ -53,6 +54,10 @@ type world struct {
 	blindNew  bool // it connects, but cannot reach its engine
 	waits     []func()
 	pullError string
+	images    []image.Summary
+	listError error
+	keeps     string // the reference whose removal the engine refuses
+	logs      []string
 	calls     int
 	cutAt     int  // the call at which the power goes
 	cutAfter  bool // after it took effect, not before
@@ -116,6 +121,12 @@ func (w *world) ContainerInspect(_ context.Context, ref string) (container.Inspe
 }
 
 func (w *world) ContainerList(_ context.Context, o container.ListOptions) (out []container.Summary, _ error) {
+	if o.Filters.Len() == 0 {
+		for _, b := range w.boxes {
+			out = append(out, container.Summary{ID: b.id, ImageID: w.imageID(b.config.Image)})
+		}
+		return out, nil
+	}
 	want := o.Filters.Get("label")[0]
 	for _, b := range w.boxes {
 		for k, v := range b.config.Labels {
@@ -211,12 +222,66 @@ func (w *world) ImagePull(context.Context, string, image.PullOptions) (io.ReadCl
 	return io.NopCloser(strings.NewReader(line)), nil
 }
 
+// imageID is the ID of the image ref names; one the world does not list has its
+// reference for one.
+func (w *world) imageID(ref string) string {
+	for _, i := range w.images {
+		if slices.Contains(i.RepoTags, ref) {
+			return i.ID
+		}
+	}
+	return "sha256:" + ref
+}
+
+func (w *world) ImageList(context.Context, image.ListOptions) ([]image.Summary, error) {
+	return w.images, w.listError
+}
+
+func (w *world) ImageRemove(_ context.Context, ref string, o image.RemoveOptions) (out []image.DeleteResponse, _ error) {
+	if o.Force {
+		w.t.Fatal("forced the removal of", ref)
+	}
+	if ref == w.keeps {
+		return nil, errors.New("conflict")
+	}
+	return out, w.call(func() error {
+		var left []image.Summary
+		for _, i := range w.images {
+			i.RepoTags = slices.DeleteFunc(slices.Clone(i.RepoTags), func(t string) bool { return t == ref })
+			if len(i.RepoTags) > 0 || w.imageID(ref) != i.ID {
+				left = append(left, i)
+			}
+		}
+		w.images = left
+		return nil
+	})
+}
+
+// DiskUsage counts 100 MB for each image.
+func (w *world) DiskUsage(context.Context, types.DiskUsageOptions) (types.DiskUsage, error) {
+	return types.DiskUsage{LayersSize: int64(len(w.images)) * 1e8}, nil
+}
+
+// has adds one image that has these references.
+func (w *world) has(refs ...string) {
+	w.images = append(w.images, image.Summary{ID: fmt.Sprintf("sha256:%064d", len(w.images)+1), RepoTags: refs})
+}
+
+// tags are the references of every image.
+func (w *world) tags() (out []string) {
+	for _, i := range w.images {
+		out = append(out, i.RepoTags...)
+	}
+	slices.Sort(out)
+	return out
+}
+
 func (w *world) agentOf(b *box) *Agent {
 	version := b.config.Image[strings.LastIndex(b.config.Image, ":")+1:]
 	return &Agent{
 		later:  func(wait func()) { w.waits = append(w.waits, wait) },
 		Engine: w, Folders: []string{w.dir}, Socket: "/var/run/docker.sock", Self: b.id, Version: version, Allowed: true,
-		Hold: func() (func(), bool) { return func() {}, true }, Logf: w.t.Logf,
+		Hold: func() (func(), bool) { return func() {}, true }, Logf: w.logf,
 	}
 }
 
@@ -277,10 +342,15 @@ func (w *world) helper() *box { return w.find("brine-agent-upgrade") }
 // runHelper runs the helper until it ends or the power goes.
 func (w *world) runHelper() {
 	if h := w.helper(); h != nil && h.running {
-		if err := Run(context.Background(), w, w.dir, h.id, w.t.Logf); err != nil {
+		if err := Run(context.Background(), w, w.dir, h.id, w.logf); err != nil {
 			w.t.Fatal(err)
 		}
 	}
+}
+
+func (w *world) logf(format string, args ...any) {
+	w.logs = append(w.logs, fmt.Sprintf(format, args...))
+	w.t.Logf(format, args...)
 }
 
 // powered runs f until the power goes, and reports whether it did.
@@ -336,6 +406,9 @@ func newWorld(t *testing.T) *world {
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 	})
 	b.running = true
+	w.has(repo + ":v0.9.0")
+	w.has(oldRef)
+	w.has(newRef)
 	w.boot(b)
 	return w
 }
