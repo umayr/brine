@@ -57,6 +57,9 @@ type Routine struct {
 	// FromFile says that the settings file names the routine, so Brine cannot
 	// change or delete it.
 	FromFile bool `json:"from_file,omitempty"`
+	// Written is a digest of the steps as the settings file writes them, by which
+	// a run of other steps than the file's is told.
+	Written string `json:"written,omitempty"`
 }
 
 // Step does one thing to stacks, one after the other.

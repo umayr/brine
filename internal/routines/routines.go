@@ -62,8 +62,10 @@ type Service struct {
 	// all is nil when the file could not be read; nothing is then run or saved.
 	all    []*saved
 	broken bool
-	// file gives the routines of the settings file, as the stacks are now.
-	file func() []Routine
+	// file gives the routines of the settings file, as the stacks are now, and
+	// filed is what it gave last.
+	file  func() []Routine
+	filed []Routine
 
 	// left are the runs that were running when Brine stopped, for Resume.
 	left []string
@@ -159,17 +161,17 @@ func (s *Service) sync() error {
 	if s.broken {
 		return errStorage
 	}
-	var file []Routine
+	s.filed = nil
 	if s.file != nil {
-		file = s.file()
+		s.filed = s.file()
 	}
 	changed := false
 	all := slices.DeleteFunc(slices.Clone(s.all), func(r *saved) bool {
-		gone := r.Routine.FromFile && !r.active() && !slices.ContainsFunc(file, func(f Routine) bool { return f.ID == r.Routine.ID })
+		gone := r.Routine.FromFile && !r.active() && !slices.ContainsFunc(s.filed, func(f Routine) bool { return f.ID == r.Routine.ID })
 		changed = changed || gone
 		return gone
 	})
-	for _, f := range file {
+	for _, f := range s.filed {
 		f.FromFile, f.UpdatedAt = true, s.now().UTC()
 		i := slices.IndexFunc(all, func(r *saved) bool { return r.Routine.ID == f.ID })
 		switch {
@@ -197,6 +199,13 @@ func (r *saved) active() bool {
 // hidden is a saved routine whose name the settings file has. Callers hold s.mu.
 func (s *Service) hidden(r *saved) bool {
 	return !r.Routine.FromFile && s.named(r.Routine.Name)
+}
+
+// abandoned is a routine of the settings file that the file no longer has, or
+// has with other steps, so that no run of it goes on or takes an answer. Callers
+// hold s.mu, after sync.
+func (s *Service) abandoned(r *saved) bool {
+	return r.Routine.FromFile && !slices.ContainsFunc(s.filed, func(f Routine) bool { return f.ID == r.Routine.ID && f.Written == r.Routine.Written })
 }
 
 // named reports whether the settings file has a routine of the name.

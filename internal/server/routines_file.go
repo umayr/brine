@@ -82,7 +82,8 @@ func (s *Server) fileRoutines() []routines.Routine {
 
 // fileRoutine is a routine of the settings file, with each stack as target finds
 // it. Its ID is of its name, and its version of what it says and of which stacks
-// that is, so that a review of another is not started.
+// that is, so that a review of another is not started. Written is of its steps
+// alone, as they are written.
 func fileRoutine(name string, in settingsfile.Routine, zone string, target func(ref string) routines.Target) (routines.Routine, error) {
 	sum := sha256.Sum256([]byte(name))
 	r := routines.Routine{ID: "rtn_" + hex.EncodeToString(sum[:16]), Name: name}
@@ -126,7 +127,13 @@ func fileRoutine(name string, in settingsfile.Routine, zone string, target func(
 		r.Steps = append(r.Steps, next)
 		says = append(says, "")
 	}
-	data, err := json.Marshal([]any{r.Schedule, says})
+	written, err := json.Marshal(in.Steps)
+	if err != nil {
+		return r, err
+	}
+	steps := sha256.Sum256(written)
+	r.Written = hex.EncodeToString(steps[:16])
+	data, err := json.Marshal([]any{r.Schedule, says, r.Written})
 	if err != nil {
 		return r, err
 	}

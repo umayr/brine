@@ -121,14 +121,15 @@ func (w worker) halted() bool {
 	return run != nil && run.Reason == stopping
 }
 
-// replaced reports whether the settings file has a routine of this one's name,
-// after which no one can see the run or stop it.
+// replaced reports whether the settings file has left the run behind: it has a
+// routine of this one's name, after which no one can see the run or stop it, or
+// it no longer has these steps.
 func (w worker) replaced() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	_ = w.sync() // what cannot be read or written leaves what is known
 	r := w.kept(w.routine.ID)
-	return r != nil && w.hidden(r)
+	return r != nil && (w.hidden(r) || w.abandoned(r))
 }
 
 // mayGoOn reports whether something more may be sent.
@@ -477,7 +478,7 @@ func (s *Service) asking(id, run string, q Question) (*saved, *Run, error) {
 	switch {
 	case found == nil:
 		return nil, nil, ErrNoRun
-	case found.State != Asking || found.Question != q || q.Item < 0 || q.Item >= len(found.Items):
+	case found.State != Asking || found.Question != q || q.Item < 0 || q.Item >= len(found.Items) || s.abandoned(r):
 		return nil, nil, ErrNotAsked
 	}
 	return r, found, nil
@@ -497,14 +498,17 @@ func (s *Service) Resume(ctx context.Context) {
 	s.mu.Lock()
 	// A file that cannot be read or written leaves nothing to go on with.
 	_ = s.sync()
-	var running, asking []worker
+	var running, asking, ending []worker
 	for _, r := range s.all {
 		for _, run := range r.Runs {
+			restarted := run.State == Running && slices.Contains(s.left, run.ID)
 			switch {
+			case (restarted || run.State == Asking) && s.abandoned(r):
+				ending = append(ending, s.work(r, run))
 			case run.State == Asking && !s.hidden(r):
 				asking = append(asking, s.work(r, run))
 			// A hidden routine's run too, which is ended as interrupted.
-			case run.State == Running && slices.Contains(s.left, run.ID):
+			case restarted:
 				w := s.work(r, run)
 				w.resumed = true
 				running = append(running, w)
@@ -513,6 +517,9 @@ func (s *Service) Resume(ctx context.Context) {
 	}
 	s.left = nil
 	s.mu.Unlock()
+	for _, w := range ending {
+		w.end(Interrupted, "")
+	}
 	for _, w := range asking {
 		s.does.Asked(ctx, w.routine, w.was)
 	}

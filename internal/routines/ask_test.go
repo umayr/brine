@@ -256,3 +256,66 @@ func TestAWebhookStartsARunAsAScheduleDoes(t *testing.T) {
 		t.Errorf("while one runs: %v", second)
 	}
 }
+
+// A run of a routine of the settings file is not gone on with once the file, read
+// at the next start, no longer has those steps.
+func TestTheSettingsFileLeavesARunBehind(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	was := Routine{ID: "rtn_file", Name: "weekly", Steps: []Step{step(Restart, Ask, "a", "b", "c")}, Version: 5, Written: "a b c"}
+	schedule, steps := was, was
+	schedule.Version, schedule.Schedule = 6, &webhooks.DailySchedule{At: "02:00", Zone: "UTC"}
+	steps.Version, steps.Written, steps.Steps = 7, "a", []Step{step(Restart, Ask, "a")}
+	other := Routine{ID: "rtn_other", Name: "renamed", Steps: []Step{step(Stop, "", "a")}, Version: 1, Written: "other"}
+	for name, c := range map[string]struct {
+		now  []Routine
+		ends bool
+	}{
+		"the routine is gone":                  {nil, true},
+		"it has other steps":                   {[]Routine{steps}, true},
+		"only its schedule changed":            {[]Routine{schedule}, false},
+		"another routine has another name now": {[]Routine{was, other}, false},
+	} {
+		for _, asks := range []bool{true, false} {
+			f := &fake{world: map[string]bool{}}
+			if asks {
+				f.apply = map[string]State{"restart a": Failed}
+			}
+			s, path := open(t, f)
+			s.Fix(func() []Routine { return []Routine{was} })
+			if !asks {
+				f.during = func() { f.during = nil; s.Stop() }
+			}
+			run := planned(t, s, was.ID)
+			must(t, s.Start(ctx, was.ID, run.ID, alice, yes))
+			s.Wait()
+			sent := len(f.sent)
+			f.apply = nil
+			again := Open(path, f)
+			t.Cleanup(func() { again.Stop(); again.Wait() })
+			again.Fix(func() []Routine { return c.now })
+			// Before Resume too, it takes no answer.
+			if c.ends && asks {
+				if err := answer(again, was, run, Question{Number: 1}, Skip); !errors.Is(err, ErrNotAsked) {
+					t.Errorf("%s: an answer: %v", name, err)
+				}
+			}
+			again.Resume(ctx)
+			again.Wait()
+			got := again.kept(was.ID).Runs[0]
+			want := Done
+			switch {
+			case c.ends:
+				want = Interrupted
+			case asks:
+				want = Asking
+			}
+			if got.State != want {
+				t.Errorf("%s, asking %v: %s, want %s", name, asks, got.State, want)
+			}
+			if c.ends && len(f.sent) != sent {
+				t.Errorf("%s, asking %v: sent %v", name, asks, f.sent[sent:])
+			}
+		}
+	}
+}
