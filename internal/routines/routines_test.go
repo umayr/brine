@@ -25,6 +25,7 @@ type fake struct {
 	outcome     State
 	sent        []string
 	discarded   []string
+	withdrawn   []string
 	planning    func(Item)
 	befores     []Before
 	missed      []string
@@ -56,6 +57,8 @@ func (f *fake) Plan(_ context.Context, _ Person, _ Target, it Item, _ Before) It
 }
 
 func (f *fake) Discard(it Item) { f.discarded = append(f.discarded, it.RequestID) }
+
+func (f *fake) Withdraw(it Item) { f.withdrawn = append(f.withdrawn, it.RequestID) }
 
 func (f *fake) Maintain(_ context.Context, who Person, host string, m Target, it Item, sent func(Item) bool) Item {
 	f.ran, f.targets = append(f.ran, "maintain "+host+" "+who.Name), append(f.targets, m)
@@ -833,5 +836,169 @@ func TestTheSettingsFilesRoutines(t *testing.T) {
 	file = nil
 	if all, err = s.List(); err != nil || len(all) != 1 || all[0].ID != own.ID {
 		t.Fatalf("without it: %+v %v", all, err)
+	}
+}
+
+// A routine of the settings file takes the place of a saved one of its name,
+// whose run nobody can then see or stop: it is not left running.
+func TestARunOfAHiddenRoutineIsInterrupted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	file := []Routine{{ID: "rtn_file", Name: "nightly", Steps: []Step{step(Restart, "", "a")}, Version: 5}}
+	for name, restart := range map[string]bool{"as Brine goes on after a restart": true, "while it runs": false} {
+		f := &fake{world: map[string]bool{}}
+		s, path := open(t, f)
+		var fixed []Routine
+		s.Fix(func() []Routine { return fixed })
+		r := save(t, s, step(Restart, "", "a", "b"))
+		// What the first item is doing when the file gets the name.
+		f.during = func() {
+			f.during = nil
+			if restart {
+				s.Stop()
+			} else {
+				fixed = file
+			}
+		}
+		run := planned(t, s, r.ID)
+		must(t, s.Start(ctx, r.ID, run.ID, alice, yes))
+		s.Wait()
+		if restart {
+			s = Open(path, f)
+			s.Fix(func() []Routine { return fixed })
+			fixed = file
+			s.Resume(ctx)
+			s.Wait()
+		}
+		if _, err := s.Get(ctx, r.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: not hidden: %v", name, err)
+		}
+		fixed = nil
+		got := latest(t, s, r.ID)
+		if got.State != Interrupted || got.Items[1].State != NotRun || len(f.sent) != 1 {
+			t.Errorf("%s: %s %v sent=%v", name, got.State, states(got), f.sent)
+		}
+		if _, err := s.Plan(ctx, r.ID, alice); err != nil {
+			t.Errorf("%s: it cannot run again: %v", name, err)
+		}
+		s.Wait()
+	}
+}
+
+// A run that ended while nothing could be written is not gone on with after a
+// restart: its end is written once it can be, or as Brine stops.
+func TestTheEndOfARunIsWrittenOnceItCanBe(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		pause time.Duration
+		stop  bool
+	}{"it is tried again": {time.Millisecond, false}, "as Brine stops": {time.Hour, true}} {
+		f := &fake{}
+		s, path := open(t, f)
+		s.pause = c.pause
+		r := save(t, s, step(Restart, GoOn, "a", "b"))
+		run := planned(t, s, r.ID)
+		dir := filepath.Dir(path)
+		f.during = func() { f.during = nil; must(t, os.Rename(dir, dir+".gone")) }
+		must(t, s.Start(context.Background(), r.ID, run.ID, alice, yes))
+		s.Wait()
+		must(t, os.Rename(dir+".gone", dir))
+		if c.stop {
+			s.Stop()
+		}
+		ended := func() bool {
+			data, err := os.ReadFile(path)
+			must(t, err)
+			return !bytes.Contains(data, []byte(`"state":"running"`))
+		}
+		for deadline := time.Now().Add(5 * time.Second); !ended(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the end is not written", name)
+			}
+		}
+		again := Open(path, f)
+		t.Cleanup(func() { again.Stop(); again.Wait() })
+		again.Resume(context.Background())
+		if got := latest(t, again, r.ID); got.State != Failed || got.Reason != "not_recorded" || len(f.sent) != 1 {
+			t.Errorf("%s: %s %s sent %v", name, got.State, got.Reason, f.sent)
+		}
+	}
+}
+
+// After a restart a run goes on only if Brine was away for at most an hour,
+// counted from the newest time in the run. One that asks waits however long.
+func TestARunGoesOnAfterARestartWithinTheHour(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		later  time.Duration
+		cause  Cause
+		then   string
+		want   State
+		reason string
+		sends  int
+	}{
+		"within the hour":        {time.Hour, ByPerson, "", Done, "", 2},
+		"later":                  {time.Hour + time.Second, ByPerson, "", Interrupted, away, 1},
+		"a webhook's, later":     {2 * time.Hour, ByWebhook, "", Interrupted, away, 1},
+		"one that was stopped":   {2 * time.Hour, ByPerson, "stop", Stopped, "", 1},
+		"one that asks, by then": {720 * time.Hour, ByPerson, "ask", Asking, "", 1},
+	} {
+		f := &fake{world: map[string]bool{}}
+		s, path := open(t, f)
+		now := start
+		s.now = func() time.Time { return now }
+		then := ""
+		if c.then == "ask" {
+			then, f.apply = Ask, map[string]State{"restart a": Failed}
+		}
+		r := save(t, s, step(Restart, then, "a", "b"))
+		// The file as Brine leaves it while the first item is in flight.
+		var file []byte
+		f.at = func(point string, it Item) {
+			if point == "sent" && it.ID == "a" && c.then != "ask" {
+				f.at = nil
+				if c.then == "stop" {
+					must(t, s.Halt(r.ID, s.all[0].Runs[0].ID))
+				}
+				file, _ = os.ReadFile(path)
+			}
+		}
+		if c.cause == ByWebhook {
+			_, err := s.Webhook(r.ID)
+			must(t, err)
+			s.Wait()
+		} else {
+			started(t, s, r.ID)
+		}
+		if file != nil {
+			must(t, os.WriteFile(path, file, 0o600))
+		}
+		sent := 1
+		f.sent = f.sent[:sent]
+		maps.DeleteFunc(f.world, func(id string, _ bool) bool { return id != "id-restart a" })
+		again := Open(path, f)
+		t.Cleanup(func() { again.Stop(); again.Wait() })
+		again.now = func() time.Time { return start.Add(c.later) }
+		f.outcome = Succeeded
+		if c.then == "ask" {
+			f.outcome = ""
+		}
+		again.Resume(ctx)
+		got := latest(t, again, r.ID)
+		if got.State != c.want || got.Reason != c.reason || len(f.sent) != c.sends {
+			t.Errorf("%s: %s %q %v sent %v", name, got.State, got.Reason, states(got), f.sent)
+		}
+		// What was under way is read, and what is left can be continued.
+		if c.want == Interrupted {
+			if !slices.Equal(states(got), []State{Succeeded, NotRun}) {
+				t.Errorf("%s: %v", name, states(got))
+			}
+			if next, err := again.Continue(ctx, r.ID, got.ID, alice); err != nil || len(next.Items) != 1 {
+				t.Errorf("%s: continue %+v %v", name, next.Items, err)
+			}
+			again.Wait()
+		}
 	}
 }

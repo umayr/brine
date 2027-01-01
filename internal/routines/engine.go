@@ -65,11 +65,16 @@ func (r Routine) target(it Item) Target {
 	return Target{Stack: it.ID, Name: it.Stack, Job: it.Job}
 }
 
-// begin puts a new run first, of all of the routine's items.
+// begin puts a new run first, of all of the routine's items. The oldest runs
+// that have ended go where there are too many: one under way is never cut.
 func (r *saved) begin(state State, cause Cause, now time.Time) *Run {
 	run := &Run{ID: newID("run_"), Version: r.Routine.Version, Cause: cause, State: state, At: now.UTC(), Items: r.Routine.items()}
 	r.Runs = append([]*Run{run}, r.Runs...)
-	r.Runs = r.Runs[:min(len(r.Runs), history)]
+	for i := len(r.Runs) - 1; i > 0 && len(r.Runs) > history; i-- {
+		if !r.Runs[i].Active() {
+			r.Runs = slices.Delete(r.Runs, i, i+1)
+		}
+	}
 	return run
 }
 
@@ -113,16 +118,27 @@ func (w worker) end(state State, reason string) {
 func (w worker) halted() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	r, err := w.lookup(w.routine.ID)
-	if err != nil {
+	r := w.kept(w.routine.ID)
+	if r == nil {
 		return false // nothing can be written then, which ends the run
 	}
 	run := r.run(w.was.ID)
 	return run != nil && run.Reason == stopping
 }
 
+// replaced reports whether the settings file has left the run behind: it has a
+// routine of this one's name, after which no one can see the run or stop it, or
+// it no longer has these steps.
+func (w worker) replaced() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_ = w.sync() // what cannot be read or written leaves what is known
+	r := w.kept(w.routine.ID)
+	return r != nil && (w.hidden(r) || w.abandoned(r))
+}
+
 // mayGoOn reports whether something more may be sent.
-func (w worker) mayGoOn() bool { return w.life.Err() == nil && !w.halted() }
+func (w worker) mayGoOn() bool { return w.life.Err() == nil && !w.halted() && !w.replaced() }
 
 // Plan plans every item of a routine started by hand. It returns at once; the
 // run is Planning until every item is planned.
@@ -143,7 +159,7 @@ func (s *Service) Continue(ctx context.Context, id, run string, who Person) (Run
 	if err != nil {
 		return Run{}, err
 	}
-	s.ask(ctx, id, &was, Running, Unknown)
+	s.ask(ctx, id, &was, Running, Unknown, Waiting)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -153,7 +169,7 @@ func (s *Service) Continue(ctx context.Context, id, run string, who Person) (Run
 	}
 	var left []Item
 	for _, it := range was.Items {
-		if it.Settled() {
+		if it.Settled() && !it.undone() {
 			continue
 		}
 		next := Item{Step: it.Step, Action: it.Action, Stack: it.Stack, ID: it.ID, OnFailure: it.OnFailure, State: Pending}
@@ -272,6 +288,15 @@ func (s *Service) discard(items []Item) {
 	}
 }
 
+// withdraw takes off the queue what of the items is only queued.
+func (s *Service) withdraw(items []Item) {
+	for _, it := range items {
+		if it.State == Running && it.RequestID != "" {
+			s.does.Withdraw(it)
+		}
+	}
+}
+
 // Start sends a planned run, item by item. Only who planned it may, so that a
 // stack that needs a second person waits for one on its own page. allowed is
 // asked before every item whether they still may.
@@ -326,44 +351,49 @@ func (w worker) unattended() {
 	})
 }
 
-// Halt is a person stopping a run: nothing more is sent, and what is in flight
-// ends by itself. One that is being planned is planned no further, and one that
-// asks is ended.
+// Halt is a person stopping a run: nothing more is sent, what is only queued is
+// taken off the queue, and what is further ends by itself. One that is being
+// planned is planned no further, and one that asks is ended.
 func (s *Service) Halt(id, run string) error {
-	reviews, err := s.halt(id, run)
+	reviews, sent, err := s.halt(id, run)
 	s.discard(reviews)
+	s.withdraw(sent)
 	return err
 }
 
-// halt is Halt but for the reviews to drop, which it returns.
-func (s *Service) halt(id, run string) ([]Item, error) {
+// halt is Halt but for the reviews to drop and the requests to take off the
+// queue, whose items it returns.
+func (s *Service) halt(id, run string) (reviews, sent []Item, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, err := s.find(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return s.haltRun(r, run)
 }
 
 // haltRun stops a run of r. Callers hold s.mu.
-func (s *Service) haltRun(r *saved, run string) ([]Item, error) {
+
+// haltRun is halt of one run of r. Callers hold s.mu.
+func (s *Service) haltRun(r *saved, run string) (reviews, sent []Item, err error) {
 	found := r.run(run)
 	switch {
 	case found == nil:
-		return nil, ErrNoRun
+		return nil, nil, ErrNoRun
 	case found.State == Asking:
-		return s.endAsking(found)
+		reviews, err = s.endAsking(found)
+		return reviews, nil, err
 	case found.State != Running && found.State != Planning:
-		return nil, ErrNotRunning
+		return nil, nil, ErrNotRunning
 	}
 	was := found.Reason
 	found.Reason = stopping
 	if err := s.write(); err != nil {
 		found.Reason = was
-		return nil, err
+		return nil, nil, err
 	}
-	return nil, nil
+	return nil, found.clone().Items, nil
 }
 
 // endAsking stops a run that asks, and returns its items as they were. Callers
@@ -397,9 +427,15 @@ func (s *Service) Answer(ctx context.Context, id, run string, q Question, answer
 		return err
 	}
 	// What became of it is asked first, so that nothing that happened is sent
-	// again.
+	// again. A plan that waited may have been approved and sent meanwhile.
 	now := it
-	if answer == Again && it.RequestID != "" {
+	if it.RequestID != "" && (answer == Again || answer == Skip && it.State == Waiting) {
+		now = s.does.Outcome(ctx, it)
+	}
+	if answer == Again && now.State == Waiting && it.RequestID != "" {
+		// The older plan goes first, so that only one waits. One that was sent
+		// just now stays, and is read again.
+		s.does.Discard(it)
 		now = s.does.Outcome(ctx, it)
 	}
 	if answer == Again {
@@ -427,26 +463,41 @@ func (s *Service) Answer(ctx context.Context, id, run string, q Question, answer
 	if found.Cause == ByPerson {
 		found.Person = who
 	}
+	// A plan that waited and was sent has an outcome of its own, which is the
+	// item's: no second plan is made for it.
+	ran := it.State == Waiting && (now.State == Succeeded || now.State == Failed || now.State == Unknown)
 	next := &found.Items[q.Item]
+	if ran {
+		now.Ended = s.now().UTC()
+		*next = now
+	}
 	switch {
 	case answer == Skip:
 		next.Passed = true
 	case now.Settled():
 		*next = now
 		next.Passed = true
+	case ran:
+		// It did not succeed, which is asked about.
+		found.State = Asking
+		found.Question = Question{Number: found.Question.Number + 1, Item: q.Item}
 	default:
 		next.State = found.unsent()
 		next.Reason, next.Words, next.RequestID, next.Crashed = "", "", "", false
 		next.Started, next.Ended = time.Time{}, time.Time{}
 	}
+	next.Retried = next.Retried || answer == Again
 	if err := s.write(); err != nil {
 		*found = was
 		return err
 	}
 	w, ctx := s.work(r, found), context.WithoutCancel(ctx)
-	if found.Cause == ByPerson {
+	switch {
+	case found.State == Asking:
+		s.wg.Go(func() { s.does.Asked(ctx, w.routine, w.was) })
+	case found.Cause == ByPerson:
 		s.wg.Go(func() { w.attended(ctx, who, allowed) })
-	} else {
+	default:
 		s.wg.Go(w.unattended)
 	}
 	return nil
@@ -476,7 +527,7 @@ func (s *Service) asking(id, run string, q Question) (*saved, *Run, error) {
 	switch {
 	case found == nil:
 		return nil, nil, ErrNoRun
-	case found.State != Asking || found.Question != q || q.Item < 0 || q.Item >= len(found.Items):
+	case found.State != Asking || found.Question != q || q.Item < 0 || q.Item >= len(found.Items) || s.abandoned(r):
 		return nil, nil, ErrNotAsked
 	}
 	return r, found, nil
@@ -490,20 +541,38 @@ func (r Run) unsent() State {
 	return Pending
 }
 
-// Resume goes on with the runs that were running when Brine stopped, and asks
-// again what runs ask. It returns at once.
+// away is the Reason of a run that was running when Brine stopped, and that Brine
+// came back to too late to go on with.
+const away = "away_too_long"
+
+// leave ends a run that is not gone on with. What was under way is read for its
+// outcome as the run is looked at.
+func (w worker) leave(reason string) {
+	w.withdraw(w.was.Items)
+	w.end(Interrupted, reason)
+}
+
+// Resume goes on with the runs that were running when Brine stopped, if that is
+// no longer ago than a schedule may be late, and asks again what runs ask, which
+// wait however long. It returns at once.
 func (s *Service) Resume(ctx context.Context) {
 	s.mu.Lock()
 	// A file that cannot be read or written leaves nothing to go on with.
 	_ = s.sync()
-	var running, asking []worker
+	var running, asking, abandoned, late []worker
 	for _, r := range s.all {
 		for _, run := range r.Runs {
+			restarted := run.State == Running && slices.Contains(s.left, run.ID)
 			switch {
-			case s.hidden(r):
-			case run.State == Asking:
+			case (restarted || run.State == Asking) && s.abandoned(r):
+				abandoned = append(abandoned, s.work(r, run))
+			// One that a person stopped ends as stopped.
+			case restarted && run.Reason != stopping && s.now().Sub(run.latest()) > webhooks.LateLimit:
+				late = append(late, s.work(r, run))
+			case run.State == Asking && !s.hidden(r):
 				asking = append(asking, s.work(r, run))
-			case run.State == Running && slices.Contains(s.left, run.ID):
+			// A hidden routine's run too, which is ended as interrupted.
+			case restarted:
 				w := s.work(r, run)
 				w.resumed = true
 				running = append(running, w)
@@ -512,6 +581,12 @@ func (s *Service) Resume(ctx context.Context) {
 	}
 	s.left = nil
 	s.mu.Unlock()
+	for _, w := range abandoned {
+		w.leave("")
+	}
+	for _, w := range late {
+		w.leave(away)
+	}
 	for _, w := range asking {
 		s.does.Asked(ctx, w.routine, w.was)
 	}
@@ -566,8 +641,14 @@ func (w worker) send(do func(it Item, b Before, sent func(Item) bool) Item) {
 			switch {
 			case w.life.Err() != nil:
 				return
+			// One queued before a restart may still be there.
 			case w.halted():
+				w.withdraw(items[i : i+1])
 				w.end(Stopped, "")
+				return
+			case w.replaced():
+				w.withdraw(items[i : i+1])
+				w.end(Interrupted, "")
 				return
 			}
 			switch {
@@ -584,7 +665,7 @@ func (w worker) send(do func(it Item, b Before, sent func(Item) bool) Item) {
 				return
 			}
 		}
-		if it.short() {
+		if it.undone() {
 			failed = true
 			open[it.ID] = open[it.ID] || it.State == Unknown || it.State == Waiting
 		}
@@ -649,6 +730,12 @@ func (w worker) one(items []Item, i int, do func(it Item, b Before, sent func(It
 			if got.State != NotRun {
 				return w.ended(i, got)
 			}
+			// A stop took it off the queue: it is not made anew.
+			if w.halted() {
+				w.put(i, got)
+				w.end(Stopped, "")
+				return got, false
+			}
 			// A reviewed plan is sent as it is. Any other request is made anew.
 			if w.was.Cause != ByPerson || it.Action == Job || it.Action == Backup || w.routine.Host != "" {
 				w.does.Discard(it)
@@ -676,12 +763,15 @@ func (w worker) one(items []Item, i int, do func(it Item, b Before, sent func(It
 	// be the only reason for.
 	if got.State == NotRun || got.State == Refused && w.life.Err() != nil {
 		switch {
-		case w.life.Err() == nil:
-			w.put(i, got)
-			w.end(Stopped, "")
-		default:
+		case w.life.Err() != nil:
 			it.State, it.RequestID, it.Started = w.was.unsent(), "", time.Time{}
 			w.put(i, it)
+		case w.replaced():
+			w.put(i, got)
+			w.end(Interrupted, "")
+		default:
+			w.put(i, got)
+			w.end(Stopped, "")
 		}
 		return got, false
 	}

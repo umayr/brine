@@ -145,6 +145,9 @@ func refuse(w http.ResponseWriter, e error) {
 	case errors.Is(e, ErrUnsupported):
 		code = 403
 		message = "action unavailable; existing admission and review rules apply"
+	case errors.Is(e, ErrOff):
+		code = 403
+		message = "webhooks are off in Settings; nothing was run"
 	}
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})

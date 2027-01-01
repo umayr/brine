@@ -16,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/routines"
@@ -25,8 +26,8 @@ import (
 
 // fakeDoes is what a routine does to the fixture's stacks: it changes nothing.
 // A plan of an update saves a review as a stack's own plan does. "reports" fails
-// every other time it is sent, "archive" takes long enough to be stopped, and a
-// backup of "mail" never ends.
+// every other time it is sent and "requests" every time, "archive" takes long
+// enough to be stopped, and a backup of "mail" never ends.
 type fakeDoes struct {
 	d       *web.Deps
 	host    string
@@ -101,6 +102,9 @@ func (f fakeDoes) Apply(_ context.Context, _ routines.Person, m routines.Target,
 	if m.Name == "documents" || m.Name == "reports" && f.reports.Add(1)%2 == 1 {
 		it.State, it.Words = routines.Failed, "disk full"
 	}
+	if m.Name == "requests" {
+		it.State, it.Words = routines.Failed, "not healthy after 2 minutes"
+	}
 	return it
 }
 
@@ -115,6 +119,7 @@ func (fakeDoes) Resume(ctx context.Context, _ routines.Person) (context.Context,
 }
 func (fakeDoes) Asked(context.Context, routines.Routine, routines.Run) {}
 func (fakeDoes) Discard(routines.Item)                                 {}
+func (fakeDoes) Withdraw(routines.Item)                                {}
 func (fakeDoes) CanSchedule() bool                                     { return true }
 func (fakeDoes) Missed(context.Context, routines.Routine, string)      {}
 
@@ -127,8 +132,19 @@ func (takes) Execute(context.Context, webhooks.Trigger, webhooks.IncomingRequest
 }
 
 // fixtureRoutines gives the real routines over new stacks on alpha, with a
-// history, whose runs change nothing. "offsite" has a job.
-func fixtureRoutines(d *web.Deps, eng *hosttest.Engine) error {
+// history, whose runs change nothing. "offsite" has a job, and "asks" waits for
+// an answer. A viewer, "vera", can sign in at address.
+func fixtureRoutines(d *web.Deps, eng *hosttest.Engine, address string) error {
+	// The people file is not read through a link, which a temporary folder may be.
+	dir, err := filepath.EvalSymlinks(d.DataDir)
+	if err != nil {
+		return err
+	}
+	if err := brinetest.People(d.Auth, dir, address, func(issuer string) string {
+		return `{"people": [{"handle": "sso:vera", "issuer": "` + issuer + `", "sub": "vera", "name": "Vera", "email": "vera@example.com", "email_verified": true, "role": "viewer", "had": true, "seen": "2026-01-02T03:04:05Z"}], "tokens": []}`
+	}); err != nil {
+		return err
+	}
 	alpha := ""
 	for _, h := range d.Paired.List() {
 		if h.Name == "alpha" {
@@ -139,7 +155,7 @@ func fixtureRoutines(d *web.Deps, eng *hosttest.Engine) error {
 		return errors.New("--routines needs --containers")
 	}
 	targets := map[string]routines.Target{}
-	for _, name := range []string{"photos", "documents", "notes", "mail", "offsite", "reports", "archive", "shop"} {
+	for _, name := range []string{"photos", "documents", "notes", "mail", "offsite", "reports", "archive", "shop", "requests"} {
 		st, err := d.Stacks.Create(name, "// synthetic\n")
 		if err != nil {
 			return err
@@ -214,7 +230,17 @@ func fixtureRoutines(d *web.Deps, eng *hosttest.Engine) error {
 	update := routines.Routine{ID: "update", Name: "Update all", Version: 1, Schedule: &webhooks.DailySchedule{At: "03:00", Day: "sun", Zone: "UTC"}, Steps: []routines.Step{
 		step(routines.Update, routines.StopHere, "photos", "documents", "notes", "mail"),
 	}}
+	who := routines.Person{By: auth.LocalOwner, Name: "admin", Via: "cookie"}
+	asks := routines.Routine{ID: "asks", Name: "Weekly updates", Version: 1, Steps: []routines.Step{
+		step(routines.Update, routines.Ask, "photos", "documents", "requests", "notes"),
+	}}
+	waiting := ran(asks, "a0", now.Add(-5*time.Minute), "")
+	waiting.State, waiting.Cause, waiting.Person = routines.Asking, routines.ByPerson, who
+	waiting.Question = routines.Question{Number: 1, Item: 2}
+	waiting.Items[2].State, waiting.Items[2].Words, waiting.Items[2].Ended = routines.Failed, "not healthy after 2 minutes", time.Time{}
+	waiting.Items[3] = routines.Item{Action: routines.Update, Stack: "notes", ID: waiting.Items[3].ID, Host: "alpha", OnFailure: routines.Ask, State: routines.Planned}
 	data, err := json.Marshal([]kept{
+		{asks, []*routines.Run{waiting}},
 		{nightly, history},
 		{update, []*routines.Run{ran(update, "u0", now.Add(-5*day), ""), ran(update, "u1", now.Add(-12*day), "")}},
 		{Routine: routines.Routine{ID: "sync", Name: "Copy off site", Version: 1, Steps: []routines.Step{
@@ -234,7 +260,6 @@ func fixtureRoutines(d *web.Deps, eng *hosttest.Engine) error {
 	d.Routines = routines.Open(path, fakeDoes{d: d, host: alpha, reports: new(atomic.Int32)})
 
 	// One run is under way for as long as the fixture lives.
-	who := routines.Person{By: auth.LocalOwner, Name: "admin", Via: "cookie"}
 	run, err := d.Routines.Plan(context.Background(), "sync", who)
 	if err != nil {
 		return err

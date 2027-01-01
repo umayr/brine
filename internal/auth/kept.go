@@ -103,7 +103,13 @@ func (a *Authenticator) Resume(ctx context.Context, g Grant, stack store.StackID
 // deploy every stack now.
 func (a *Authenticator) ResumeAll(ctx context.Context, g Grant) (context.Context, bool) {
 	info, lines, ok := a.resume(g)
-	if !ok || lines != nil || info.limit != nil || info.role < RoleDeployer {
+	// Lines give a role on every stack where one of them is for all, as
+	// [Authenticator.Standing] has it.
+	if ok && lines != nil {
+		info = a.lined(info, lines, info.role)
+		ok = info.raised != nil
+	}
+	if !ok || info.limit != nil || info.role < RoleDeployer {
 		return ctx, false
 	}
 	return withInfo(ctx, info), true

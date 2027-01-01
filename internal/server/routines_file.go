@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/umayr/brine/internal/hosts"
@@ -50,6 +52,26 @@ func (s *Server) applyRoutines() error {
 	return nil
 }
 
+// dropRoutineHooks removes the addresses of routines that are no more. A
+// routine of the settings file has its ID of its name, so a later one of that
+// name would otherwise be started with the old secret.
+func (s *Server) dropRoutineHooks(ctx context.Context) {
+	// Routines that cannot be read take no address from any.
+	there, err := s.routines.IDs()
+	if err != nil {
+		return
+	}
+	hooks, err := s.webhooks.RoutineHooks(ctx)
+	for _, hook := range hooks {
+		if !there[hook.StackID] {
+			err = errors.Join(err, s.webhooks.DeleteRoutineHook(ctx, hook.StackID))
+		}
+	}
+	if err != nil {
+		log.Print("The webhook of a routine that is gone could not be removed; it is tried again at the next start")
+	}
+}
+
 // writtenTarget is a stack that is only what the file writes, which no stack's
 // ID is.
 func writtenTarget(ref string) routines.Target {
@@ -82,7 +104,8 @@ func (s *Server) fileRoutines() []routines.Routine {
 
 // fileRoutine is a routine of the settings file, with each stack as target finds
 // it. Its ID is of its name, and its version of what it says and of which stacks
-// that is, so that a review of another is not started.
+// that is, so that a review of another is not started. Written is of its steps
+// alone, as they are written.
 func fileRoutine(name string, in settingsfile.Routine, zone string, target func(ref string) routines.Target) (routines.Routine, error) {
 	sum := sha256.Sum256([]byte(name))
 	r := routines.Routine{ID: "rtn_" + hex.EncodeToString(sum[:16]), Name: name}
@@ -126,7 +149,13 @@ func fileRoutine(name string, in settingsfile.Routine, zone string, target func(
 		r.Steps = append(r.Steps, next)
 		says = append(says, "")
 	}
-	data, err := json.Marshal([]any{r.Schedule, says})
+	written, err := json.Marshal(in.Steps)
+	if err != nil {
+		return r, err
+	}
+	steps := sha256.Sum256(written)
+	r.Written = hex.EncodeToString(steps[:16])
+	data, err := json.Marshal([]any{r.Schedule, says, r.Written})
 	if err != nil {
 		return r, err
 	}

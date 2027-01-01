@@ -107,9 +107,13 @@ func main() {
 		if control != nil {
 			alpha = control.engines["alpha"]
 		}
-		if err := fixtureRoutines(&pages, alpha); err != nil {
+		if err := fixtureRoutines(&pages, alpha, "http://127.0.0.1:"+*port); err != nil {
 			log.Fatal(err)
 		}
+		// Without the routes, every page is the owner's.
+		authn.SetRoutes(r)
+		r.Get("/login/oidc", authn.HandleSSOStart)
+		r.Get(audit.SignInPath, authn.HandleSSOCallback)
 	}
 	pages.Fleet = fleet.New(pages.Paired)
 	handler, err := web.New(pages)

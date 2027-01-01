@@ -113,3 +113,22 @@ if (form()) {
     if (event.key === 'Enter' && event.target.matches('[data-picks-filter], [data-pick] input')) event.preventDefault();
   });
 }
+
+// A routine's webhook (ui/routine-webhook): an address is written with the
+// page's own origin, and a new secret is shown in a dialog that takes it along
+// when it closes.
+document.addEventListener('htmx:load', ({ detail: { elt } }) => {
+  for (const copy of elt.querySelectorAll('[data-own-path] .ui-copy')) {
+    const code = copy.querySelector('code');
+    if (!code.textContent.startsWith('/')) continue;
+    code.textContent = location.origin + code.textContent;
+    copy.querySelector('[data-copy]').dataset.copy = code.textContent;
+  }
+  const dialog = elt.querySelector('[data-routine-secret]');
+  if (!dialog) return;
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    document.getElementById('routine-hook-remove')?.focus();
+  });
+  dialog.showModal();
+});

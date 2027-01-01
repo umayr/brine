@@ -1,0 +1,24 @@
+{{/* ui/routine-webhook: a routine's address on its edit page. Data: web.routineHook. What is pressed here takes effect at
+     once, apart from the form's Save. The secret comes only with the answer that made the address, in a dialog that
+     routine-form.js shows. */ -}}
+{{define "ui/routine-webhook"}}<form class="routine-hook" id="routine-hook" hx-post="/web/routines/{{.ID}}/webhook{{if .Path}}/delete{{end}}" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop" hx-history="false"{{if .Path}} data-ask="Remove webhook" hx-confirm="Remove this address? Whatever sends to it can no longer start the routine."{{end}}>
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  {{template "ui/row" (dict "For" "routine-hook-row" "Group" true "Label" "Webhook")}}
+  {{if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Webhook not readable" "Role" "alert")}}
+  {{else if .Path}}<div class="routine-address" data-own-path>{{template "ui/copy" (dict "Text" .Path "What" "the address")}}</div>
+  <button type="submit" class="ui-button ui-button-outline" id="routine-hook-remove">Remove</button>
+  {{else}}<button type="submit" class="ui-button ui-button-outline" id="routine-hook-add"{{if .Answered}} autofocus{{end}}>Add webhook</button>{{end}}
+  {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
+  {{template "ui/row-end"}}
+  {{if .Secret}}<dialog class="ui-dialog" aria-labelledby="routine-secret-title" data-routine-secret>
+    <div class="ui-dialog-panel">
+      <h3 id="routine-secret-title" class="ui-dialog-title">Save this signing secret</h3>
+      <p class="ui-dialog-text">For <strong><bdi>{{.Name}}</bdi></strong>. It is shown only here and only now.</p>
+      {{template "ui/copy" (dict "Text" .Secret "What" "the secret")}}
+      <p class="ui-dialog-text">The address to send to:</p>
+      <div data-own-path>{{template "ui/copy" (dict "Text" .Path "What" "the address")}}</div>
+      <p class="ui-dialog-text">Post <code>{"id":"your-unique-request-id"}</code> as JSON, signed with this secret. The key is this text as it stands, not decoded from hex.</p>
+      <div class="ui-dialog-actions"><button type="button" class="ui-button ui-button-primary" id="routine-secret-done" data-dialog-close>Done</button></div>
+    </div>
+  </dialog>{{end}}
+</form>{{end}}

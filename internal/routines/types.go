@@ -57,6 +57,9 @@ type Routine struct {
 	// FromFile says that the settings file names the routine, so Brine cannot
 	// change or delete it.
 	FromFile bool `json:"from_file,omitempty"`
+	// Written is a digest of the steps as the settings file writes them, by which
+	// a run of other steps than the file's is told.
+	Written string `json:"written,omitempty"`
 	// Host is set on the routine of a host's maintenance: see Maintain.
 	Host string `json:"host,omitempty"`
 }
@@ -210,6 +213,8 @@ type Item struct {
 	Crashed bool `json:"crashed,omitempty"`
 	// Passed is set once the run has gone on from the item.
 	Passed bool `json:"passed,omitempty"`
+	// Retried is set once the item did not succeed and was tried again.
+	Retried bool `json:"retried,omitempty"`
 	// Reviewed is what the reviewed plan would do, in Brine's own form, to hold
 	// a later plan against.
 	Reviewed string `json:"reviewed,omitempty"`
@@ -231,10 +236,28 @@ func (r Run) CanContinue() bool {
 	return r.State == Failed || r.State == Stopped || r.State == Interrupted
 }
 
+// latest is the newest time written in the run, which is the last that Brine is
+// known to have been at it.
+func (r Run) latest() time.Time {
+	at := r.At
+	for _, it := range r.Items {
+		for _, t := range []time.Time{it.Started, it.Ended} {
+			if t.After(at) {
+				at = t
+			}
+		}
+	}
+	return at
+}
+
 // short is an item that ended without doing what it was for.
 func (i Item) short() bool {
 	return i.State == Failed || i.State == Refused || i.State == Unknown || i.State == Waiting
 }
+
+// undone is an item that makes its run a failed one: it fell short, or was
+// passed over when it was tried again after that.
+func (i Item) undone() bool { return i.short() || i.Retried && i.State == Skipped }
 
 // Settled is an item that lets the routine go on whatever its step says.
 func (i Item) Settled() bool {

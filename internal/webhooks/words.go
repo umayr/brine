@@ -99,6 +99,9 @@ const (
 	ReasonRunStep          = "run_step"
 	ReasonRolledBack       = "rolled_back"
 	ReasonApprovalWaiting  = "waiting_for_approval"
+	// ReasonRoutineStopped is a routine's queued step that a stop of its run
+	// took off the queue.
+	ReasonRoutineStopped = "routine_stopped"
 	// ReasonStackStopped is a rule leaving a stopped stack stopped, which is
 	// somebody's choice and no alert.
 	ReasonStackStopped = "stack_stopped"

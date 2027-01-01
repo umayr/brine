@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -327,6 +328,21 @@ func TestRoutineStartedByAWebhook(t *testing.T) {
 	}
 }
 
+// writeRuns gives the first saved routine these runs, as a restart reads them.
+func writeRuns(t *testing.T, f *classFixture, runs []routines.Run) {
+	t.Helper()
+	path := filepath.Join(f.s.Config.DataDir, "routines.json")
+	data, err := os.ReadFile(path)
+	testutil.OK(t, err)
+	var all []map[string]any
+	testutil.OK(t, json.Unmarshal(data, &all))
+	all[0]["runs"] = runs
+	data, err = json.Marshal(all)
+	testutil.OK(t, err)
+	testutil.OK(t, os.WriteFile(path, data, 0o600))
+	f.s = remake(t, f.s, func(*Deps) {})
+}
+
 func TestARoutineThatAsksNeedsAttention(t *testing.T) {
 	t.Parallel()
 	f := withStack(t)
@@ -335,17 +351,8 @@ func TestARoutineThatAsksNeedsAttention(t *testing.T) {
 	r, err := f.s.routines.Save(routines.Routine{Name: "nightly", Steps: []routines.Step{{Action: routines.Restart,
 		On: []routines.Target{{Stack: "web", Name: "web", Identity: string(stack.ID), TargetID: "local"}}}}})
 	testutil.OK(t, err)
-	path := filepath.Join(f.s.Config.DataDir, "routines.json")
-	data, err := os.ReadFile(path)
-	testutil.OK(t, err)
-	var all []map[string]any
-	testutil.OK(t, json.Unmarshal(data, &all))
-	all[0]["runs"] = []routines.Run{{ID: "run_1", Cause: routines.ByPerson, State: routines.Asking, Question: routines.Question{Number: 1},
-		Items: []routines.Item{{ID: stack.ID, Stack: "web", State: routines.Failed, Ended: time.Now()}}}}
-	data, err = json.Marshal(all)
-	testutil.OK(t, err)
-	testutil.OK(t, os.WriteFile(path, data, 0o600))
-	f.s = remake(t, f.s, func(*Deps) {})
+	writeRuns(t, f, []routines.Run{{ID: "run_1", Cause: routines.ByPerson, State: routines.Asking, Question: routines.Question{Number: 1},
+		Items: []routines.Item{{ID: stack.ID, Stack: "web", State: routines.Failed, Ended: time.Now()}}}})
 	told := func() string { return f.send(f.as(f.owner, true, http.MethodGet, "/api/attention")).Body.String() }
 	if got := told(); !strings.Contains(got, `"routine_waiting"`) || !strings.Contains(got, "nightly stopped here") {
 		t.Fatalf("while it waits: %s", got)
@@ -353,5 +360,160 @@ func TestARoutineThatAsksNeedsAttention(t *testing.T) {
 	testutil.OK(t, f.s.routines.Answer(t.Context(), r.ID, "run_1", routines.Question{Number: 1}, routines.End, planner, func() bool { return true }))
 	if got := told(); strings.Contains(got, `"routine_waiting"`) {
 		t.Fatalf("answered: %s", got)
+	}
+}
+
+// The page of a routine is of its run that asks, whatever came after it.
+func TestTheRunThatAsksIsShownBeforeASkippedTime(t *testing.T) {
+	t.Parallel()
+	f := withStack(t)
+	stack, err := f.s.Stacks.Get("web")
+	testutil.OK(t, err)
+	r, err := f.s.routines.Save(routines.Routine{Name: "nightly", Steps: []routines.Step{{Action: routines.Restart,
+		On: []routines.Target{{Stack: "web", Name: "web", Identity: string(stack.ID), TargetID: "local"}}}}})
+	testutil.OK(t, err)
+	items := []routines.Item{{ID: stack.ID, Stack: "web", State: routines.Failed, Ended: time.Now()}}
+	writeRuns(t, f, []routines.Run{
+		{ID: "run_2", Version: 1, Cause: routines.BySchedule, State: routines.Skipped, Reason: "schedule_busy", At: time.Now()},
+		{ID: "run_1", Version: 1, Cause: routines.ByPerson, State: routines.Asking, Question: routines.Question{Number: 1}, At: time.Now(), Items: items},
+	})
+	page := f.send(f.as(f.owner, true, http.MethodGet, "/web/routines/"+r.ID)).Body.String()
+	for _, want := range []string{`id="routine-again"`, `name="run" value="run_1"`, "data-routine-poll"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %s in %s", want, page)
+		}
+	}
+}
+
+// Stop takes a step that is only queued off the queue: it is not run later.
+func TestStopCancelsAQueuedStep(t *testing.T) {
+	t.Parallel()
+	s, d, host, tr := hostAutomationRig(t)
+	host.images = &agentapi.PlanImages{}
+	running(t, d, host, tr)
+	id := saveSteps(t, s, step(tr, routines.Restart), step(tr, routines.Stop))
+	// Nothing takes from the queue yet.
+	_, err := s.routines.Webhook(id)
+	testutil.OK(t, err)
+	var run routines.Run
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		v, err := s.routines.List()
+		testutil.OK(t, err)
+		run = v[0].Runs[0]
+		if queued, err := s.webhooks.Requests(t.Context(), ""); err == nil && len(queued) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nothing was queued")
+		}
+	}
+	testutil.OK(t, s.routines.Halt(id, run.ID))
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go s.webhooks.RunTriggers(ctx, d)
+	s.routines.Wait()
+	got := newestRun(t, s, id)
+	if got.State != routines.Stopped || got.Items[0].State != routines.NotRun || got.Items[1].State != routines.NotRun || host.applies != 0 {
+		t.Fatalf("%s %v applies=%d", got.State, itemStates(got), host.applies)
+	}
+}
+
+// A stop that lands as a step is being queued cancels it too.
+func TestAStopWhileAStepIsQueuedCancelsIt(t *testing.T) {
+	t.Parallel()
+	s, d, host, tr := hostAutomationRig(t)
+	host.images = &agentapi.PlanImages{}
+	running(t, d, host, tr)
+	m, asked := step(tr, routines.Restart).On[0], 0
+	got := routineDoes{s}.Schedule(t.Context(), routines.Routine{ID: "rtn_test", Name: "nightly"}, m,
+		routines.Item{Action: routines.Restart, ID: m.Stack}, routines.Before{},
+		func(routines.Item) bool { asked++; return asked == 1 })
+	if got.State != routines.NotRun || got.RequestID != "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Try again and a second person's approval fit together: one plan waits at
+// most, and one that was approved and deployed is the item's, not planned again.
+func TestTryAgainAndASecondPersonsApproval(t *testing.T) {
+	t.Parallel()
+	f := newHeldFixture(t)
+	bob, other := signedIn(t, f, "bob")
+	for _, c := range []struct {
+		name, outcome string
+		unattended    bool
+		run           routines.State
+		item          routines.State
+	}{
+		{"started by hand", "succeeded", false, routines.Done, routines.Succeeded},
+		{"started by a webhook", "succeeded", true, routines.Done, routines.Succeeded},
+		{"the approved deploy failed", "failed", true, routines.Asking, routines.Failed},
+	} {
+		s, d, host, tr := hostAutomationRig(t)
+		host.images, host.outcome = &agentapi.PlanImages{}, c.outcome
+		testutil.OK(t, s.Stacks.SetApproval("example", true, "admin"))
+		go s.webhooks.RunTriggers(t.Context(), d)
+		deploy := step(tr, routines.Deploy)
+		deploy.OnFailure = routines.Ask
+		id := saveSteps(t, s, deploy)
+		if c.unattended {
+			_, err := s.routines.Webhook(id)
+			testutil.OK(t, err)
+		} else {
+			testutil.OK(t, s.routines.Start(t.Context(), id, planRoutine(t, s, id).ID, planner, func() bool { return true }))
+		}
+		run := newestRun(t, s, id)
+		waiting := func() (ids []string) {
+			for _, rec := range records(t, s) {
+				if rec.State == hostdeploy.StateReviewed && rec.NeedsSecondPerson() {
+					ids = append(ids, rec.RequestID)
+				}
+			}
+			return ids
+		}
+		again := func() routines.Run {
+			testutil.OK(t, s.routines.Answer(t.Context(), id, run.ID, run.Question, routines.Again, planner, func() bool { return true }))
+			return newestRun(t, s, id)
+		}
+		for range 2 {
+			if run.State != routines.Asking || run.Items[0].State != routines.Waiting || !slices.Equal(waiting(), []string{run.Items[0].RequestID}) {
+				t.Fatalf("%s: %s %v, waiting %v", c.name, run.State, run.Items, waiting())
+			}
+			run = again()
+		}
+		plan := run.Items[0].RequestID
+		_, err := s.deploys.ApplyStep(bob, "example", other.By, hostdeploy.ActionUp, plan)
+		testutil.OK(t, err)
+		asked := run.Question.Number
+		run = again()
+		if run.State != c.run || run.Items[0].State != c.item || run.Items[0].RequestID != plan || host.applies != 1 || len(waiting()) != 0 {
+			t.Errorf("%s: %s %+v applies=%d waiting %v", c.name, run.State, run.Items[0], host.applies, waiting())
+		}
+		if c.run == routines.Asking && run.Question.Number != asked+1 {
+			t.Errorf("%s: asks %d after %d", c.name, run.Question.Number, asked)
+		}
+	}
+}
+
+// A run goes on after a restart for whoever may deploy every stack, also where a
+// line gives them more on one.
+func TestWhoseRunGoesOnAfterARestart(t *testing.T) {
+	t.Parallel()
+	f := newHeldFixture(t)
+	for _, c := range []struct {
+		name  string
+		lines []auth.Line
+		may   bool
+	}{
+		{"eve", []auth.Line{{All: true, Level: auth.LevelDeploy}, stackLine(f.mine, auth.LevelEdit)}, true},
+		{"fay", []auth.Line{{All: true, Level: auth.LevelView}, stackLine(f.mine, auth.LevelDeploy)}, false},
+		{"gus", []auth.Line{stackLine(f.mine, auth.LevelDeploy)}, false},
+	} {
+		var grant auth.Grant
+		f.asPerson(f.held(t, c.name, c.lines...), "/settings/tokens", nil, func(r *http.Request) { grant, _ = f.authn.Grant(r.Context()) })
+		ctx, ok := f.authn.ResumeAll(t.Context(), grant)
+		if role, _ := auth.ContextRole(ctx); ok != c.may || ok && role != auth.RoleDeployer {
+			t.Errorf("%s: %v as %v", c.name, ok, role)
+		}
 	}
 }

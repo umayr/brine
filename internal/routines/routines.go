@@ -66,11 +66,17 @@ type Service struct {
 	// all is nil when the file could not be read; nothing is then run or saved.
 	all    []*saved
 	broken bool
-	// file gives the routines of the settings file, as the stacks are now.
-	file func() []Routine
+	// file gives the routines of the settings file, as the stacks are now, and
+	// filed is what it gave last.
+	file  func() []Routine
+	filed []Routine
 
 	// left are the runs that were running when Brine stopped, for Resume.
 	left []string
+	// unsaved is a change of a run that could not be written, retrying whether
+	// that is being tried again, and pause how long until the first time.
+	unsaved, retrying bool
+	pause             time.Duration
 
 	// life ends when Brine stops: nothing more is sent after that.
 	life context.Context
@@ -83,7 +89,7 @@ type Service struct {
 // still does. A file that cannot be read is reported by every call, never taken
 // for no routines.
 func Open(path string, does Does) *Service {
-	s := &Service{path: path, does: does, now: time.Now}
+	s := &Service{path: path, does: does, now: time.Now, pause: time.Second}
 	s.life, s.stop = context.WithCancel(context.Background())
 	data, err := os.ReadFile(path)
 	switch {
@@ -115,11 +121,15 @@ func (s *Service) Fix(file func() []Routine) {
 	s.file = file
 }
 
-// Stop starts nothing further. What is in flight is left to Brine's drain.
+// Stop starts nothing further. What is in flight is left to Brine's drain. What
+// could not be written is tried once more.
 func (s *Service) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stop()
+	if s.unsaved {
+		_ = s.write()
+	}
 }
 
 // Wait is for tests: it returns when nothing is being worked on.
@@ -134,7 +144,37 @@ func (s *Service) write() error {
 	if err != nil || ownerfile.Replace(s.path, data) != nil {
 		return errStorage
 	}
+	s.unsaved = false
 	return nil
+}
+
+// rewrite writes what could not be written until it is, so that a restart does
+// not go on with a run that has ended. Callers hold s.mu.
+func (s *Service) rewrite() {
+	s.unsaved = true
+	if s.retrying {
+		return
+	}
+	s.retrying = true
+	go func() {
+		for pause := s.pause; ; pause = min(2*pause, time.Minute) {
+			select {
+			case <-s.life.Done():
+				return // Stop writes
+			case <-time.After(pause):
+			}
+			s.mu.Lock()
+			if s.unsaved && s.life.Err() == nil {
+				_ = s.write()
+			}
+			again := s.unsaved
+			s.retrying = again
+			s.mu.Unlock()
+			if !again {
+				return
+			}
+		}
+	}()
 }
 
 // keep saves all as the routines there are, or leaves them as they were.
@@ -163,17 +203,17 @@ func (s *Service) sync() error {
 	if s.broken {
 		return errStorage
 	}
-	var file []Routine
+	s.filed = nil
 	if s.file != nil {
-		file = s.file()
+		s.filed = s.file()
 	}
 	changed := false
 	all := slices.DeleteFunc(slices.Clone(s.all), func(r *saved) bool {
-		gone := r.Routine.FromFile && !r.active() && !slices.ContainsFunc(file, func(f Routine) bool { return f.ID == r.Routine.ID })
+		gone := r.Routine.FromFile && !r.active() && !slices.ContainsFunc(s.filed, func(f Routine) bool { return f.ID == r.Routine.ID })
 		changed = changed || gone
 		return gone
 	})
-	for _, f := range file {
+	for _, f := range s.filed {
 		f.FromFile, f.UpdatedAt = true, s.now().UTC()
 		i := slices.IndexFunc(all, func(r *saved) bool { return r.Routine.ID == f.ID })
 		switch {
@@ -201,6 +241,13 @@ func (r *saved) active() bool {
 // hidden is a saved routine whose name the settings file has. Callers hold s.mu.
 func (s *Service) hidden(r *saved) bool {
 	return !r.Routine.FromFile && s.named(r.Routine.Name)
+}
+
+// abandoned is a routine of the settings file that the file no longer has, or
+// has with other steps, so that no run of it goes on or takes an answer. Callers
+// hold s.mu, after sync.
+func (s *Service) abandoned(r *saved) bool {
+	return r.Routine.FromFile && !slices.ContainsFunc(s.filed, func(f Routine) bool { return f.ID == r.Routine.ID && f.Written == r.Routine.Written })
 }
 
 // named reports whether the settings file has a routine of the name.
@@ -271,8 +318,29 @@ func (s *Service) List() ([]View, error) {
 	return out, nil
 }
 
-// Get is one routine. An item that was in flight when its run ended is asked
-// about again.
+// IDs are those of the routines there are: the saved ones, also a hidden one,
+// and the settings file's.
+func (s *Service) IDs() (map[string]bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.sync(); err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, r := range s.all {
+		// One of the file that it has no longer is only still at work.
+		if !r.Routine.FromFile {
+			out[r.Routine.ID] = true
+		}
+	}
+	for _, f := range s.filed {
+		out[f.ID] = true
+	}
+	return out, nil
+}
+
+// Get is one routine. An item that was in flight when its run ended, or waited
+// for a second person, is asked about again.
 func (s *Service) Get(ctx context.Context, id string) (View, error) {
 	s.mu.Lock()
 	r, err := s.find(id)
@@ -284,7 +352,7 @@ func (s *Service) Get(ctx context.Context, id string) (View, error) {
 	s.mu.Unlock()
 	for i := range v.Runs {
 		if run := &v.Runs[i]; !run.Active() {
-			s.ask(ctx, id, run, Running)
+			s.ask(ctx, id, run, Running, Waiting)
 		}
 	}
 	return v, nil
@@ -416,12 +484,22 @@ func (s *Service) Delete(id string, version int) error {
 	return s.keep(slices.DeleteFunc(slices.Clone(s.all), func(o *saved) bool { return o == r }))
 }
 
-// set changes one run and saves it, reporting whether it was saved.
+// kept is the routine of the ID, also a hidden one, or nil. Callers hold s.mu.
+func (s *Service) kept(id string) *saved {
+	if i := slices.IndexFunc(s.all, func(r *saved) bool { return r.Routine.ID == id }); i >= 0 {
+		return s.all[i]
+	}
+	return nil
+}
+
+// set changes one run and saves it, reporting whether it was saved. What became
+// of a run is written down also where its routine is hidden by now, and later
+// where it cannot be written now.
 func (s *Service) set(id, run string, change func(*Run)) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.lookup(id)
-	if err != nil {
+	r := s.kept(id)
+	if r == nil {
 		return false
 	}
 	found := r.run(run)
@@ -432,7 +510,11 @@ func (s *Service) set(id, run string, change func(*Run)) bool {
 	if r.Routine.Host != "" {
 		r.settle(found)
 	}
-	return s.write() == nil
+	if s.write() != nil {
+		s.rewrite()
+		return false
+	}
+	return true
 }
 
 func (r *saved) run(id string) *Run {

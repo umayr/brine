@@ -244,7 +244,7 @@ func (s *requests) finishIncoming(r IncomingRequest, result TriggerResult) error
 		r.Deploy = result.Deploy
 	}
 	r.UpdatedAt = s.now()
-	r.Job = result.Job
+	r.Job, r.Plan = result.Job, result.Plan
 	ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
 	defer stop()
 	if e := s.inTx(ctx, func(tx *sql.Tx) error {

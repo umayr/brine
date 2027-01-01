@@ -8,7 +8,7 @@
     {{if .Continue}}{{template "routine-button" (dict "Panel" . "Do" "continue" "ID" "routine-continue" "Label" "Continue" "Primary" true)}}{{end}}
     {{if .Plan}}{{template "routine-button" (dict "Panel" . "Do" "plan" "ID" "routine-plan" "Label" "Plan" "Primary" (not .Continue))}}{{end}}
     {{if .Stop}}{{template "routine-button" (dict "Panel" . "Do" "stop" "ID" "routine-stop" "Label" "Stop")}}{{end}}
-    {{if and .Owns .FromFile}}{{template "ui/by-file"}}{{else if and .Owns (not .Busy)}}<div class="ui-menu">
+    {{if and .Owns .FromFile}}{{template "ui/by-file"}}{{if .Hooks}}<a class="ui-button ui-button-outline" id="routine-edit" href="/routines/{{.ID}}/edit">Webhook</a>{{end}}{{else if and .Owns (not .Busy)}}<div class="ui-menu">
       <button type="button" id="routine-more" class="ui-button ui-button-outline" data-opens aria-expanded="false" aria-controls="routine-menu" aria-label="Edit or delete">{{icon "ellipsis"}}</button>
       <div class="ui-menu-pop" id="routine-menu" hidden>
         <a class="ui-menu-item" id="routine-edit" href="/routines/{{.ID}}/edit">Edit</a>
@@ -22,7 +22,19 @@
     </div>
   </header>
   {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
-  {{with .Status}}<p class="ui-rail-status" id="routine-status" role="status">{{template "ui/mark" (dict "Kind" .Mark)}}<span>{{.Word}}</span> <span class="ui-rail-when">{{if .Started}}started {{end}}{{template "stack-time" .At}}{{with .By}} by {{.}}{{end}}</span>{{with .Why}} <span class="ui-rail-when">{{.}}</span>{{end}}</p>{{end}}
+  {{with .Status}}<p class="ui-rail-status" id="routine-status" role="status" tabindex="-1"{{if and $.Answered (not $.Ask)}} autofocus{{end}}>{{template "ui/mark" (dict "Kind" .Mark)}}<span>{{.Word}}</span> <span class="ui-rail-when">{{if .Started}}started {{end}}{{template "stack-time" .At}}{{with .By}} by {{.}}{{end}}</span>{{with .Why}} <span class="ui-rail-when">{{.}}</span>{{end}}</p>{{end}}
+  {{with .Ask}}<form class="routine-ask" hx-post="/web/routines/{{$.ID}}/answer" hx-target="#routine-panel" hx-swap="innerHTML" hx-sync="this:drop">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="run" value="{{.Run}}">
+    <input type="hidden" name="question" value="{{.Question}}">
+    <input type="hidden" name="item" value="{{.Item}}">
+    {{template "ui/alert-open" (dict "Level" "wrong" "Under" .May)}}{{template "ui/alert-head" (dict "Subject" .Subject "Text" .Text)}}
+    {{- if .May}}{{template "ui/alert-buttons"}}
+      <button type="submit" id="routine-again" name="answer" value="again" class="ui-button ui-button-outline ui-button-sm">Try again</button>
+      <button type="submit" id="routine-skip" name="answer" value="skip" class="ui-button ui-button-outline ui-button-sm">Skip</button>
+      <button type="submit" id="routine-end" name="answer" value="stop" class="ui-button ui-button-outline ui-button-sm">Stop</button>
+    {{end}}{{template "ui/alert-end"}}
+  </form>{{end}}
   {{template "ui/rail" .Rail}}
   {{with .Grid}}<section aria-labelledby="routine-runs-title">
     <h2 class="ui-section-title" id="routine-runs-title">Last runs</h2>

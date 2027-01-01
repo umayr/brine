@@ -121,3 +121,39 @@ func TestWorkerSendsNoDeliveryWhileOff(t *testing.T) {
 	stop()
 	testutil.OK(t, <-done)
 }
+
+type routineStarter struct {
+	testDispatcher
+	started int
+}
+
+func (d *routineStarter) StartRoutine(context.Context, string) (string, error) {
+	d.started++
+	return "run_1", nil
+}
+
+// A run cannot wait as a stack's work does: a request to a routine's address
+// while webhooks are off is refused, and nothing of it starts later.
+func TestARoutinesAddressStartsNothingWhileOff(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var on atomic.Bool
+	s := openService(t, Config{Directory: filepath.Join(t.TempDir(), "private"), MaxPending: 10, On: on.Load})
+	hook, key, e := s.AddRoutineHook(ctx, "rtn_1", "nightly")
+	testutil.OK(t, e)
+	d := &routineStarter{}
+	const body = `{"id":"one"}`
+	if _, e := acceptRequest(s, hook, key, body, d); !errors.Is(e, ErrOff) || d.started != 0 {
+		t.Fatal("taken while off:", d.started, e)
+	}
+	if kept, e := s.Requests(ctx, hook.ID); e != nil || len(kept) != 0 {
+		t.Fatalf("kept for later: %+v %v", kept, e)
+	}
+	on.Store(true)
+	if ran, e := s.executeOne(ctx, d); ran || e != nil || d.started != 0 {
+		t.Fatal("started later:", ran, d.started, e)
+	}
+	if _, e := acceptRequest(s, hook, key, body, d); e != nil || d.started != 1 {
+		t.Fatal("once on:", d.started, e)
+	}
+}

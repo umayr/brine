@@ -615,9 +615,14 @@ func requestItem(it routines.Item, q webhooks.IncomingRequest) routines.Item {
 		return as(it, routines.Succeeded, "")
 	case q.Status == webhooks.StatusCompleted && q.Outcome == webhooks.OutcomeFailure:
 		return as(it, routines.Failed, q.Reason)
+	case q.Status == webhooks.StatusCancelled && q.Reason == webhooks.ReasonRoutineStopped:
+		it.RequestID = ""
+		return as(it, routines.NotRun, "")
 	case q.Status == webhooks.StatusRejected && q.Reason == webhooks.ReasonNothingRunning:
 		return as(it, routines.Skipped, q.Reason)
 	case q.Status == webhooks.StatusRejected || q.Status == webhooks.StatusCancelled:
+		// From here the plan that was left waiting is what says how it went.
+		it.RequestID = cmp.Or(q.Plan, it.RequestID)
 		return refusedItem(it, q.Reason)
 	}
 	return as(it, routines.Unknown, q.Reason)
@@ -720,7 +725,23 @@ func (r routineDoes) Schedule(ctx context.Context, routine routines.Routine, m r
 	case err != nil:
 		return refusedItem(it, "not_queued")
 	}
+	// A stop that came while it was being queued did not find it there. As Brine
+	// stops it stays queued, for after the restart.
+	if !sent(it) && ctx.Err() == nil {
+		r.Withdraw(it)
+	}
 	return r.await(ctx, it)
+}
+
+// Withdraw cancels a queued request. One that is a deploy record's, or claimed,
+// is further than the queue.
+func (r routineDoes) Withdraw(it routines.Item) {
+	if r.s.webhooks == nil || it.RequestID == "" || hostdeploy.ValidRequestID(it.RequestID) {
+		return
+	}
+	if err := r.s.webhooks.CancelStep(context.Background(), it.RequestID); err != nil {
+		log.Print("A stopped routine's queued step could not be cancelled; it may still run")
+	}
 }
 
 func (r routineDoes) Outcome(ctx context.Context, it routines.Item) routines.Item {
@@ -729,6 +750,18 @@ func (r routineDoes) Outcome(ctx context.Context, it routines.Item) routines.Ite
 	}
 	if hostdeploy.ValidRequestID(it.RequestID) {
 		rec, err := r.s.deploys.Requests.Store.Load(it.ID, it.RequestID)
+		// A plan that was left for a second person waits until it is sent, and
+		// then its record says how it went.
+		if it.State == routines.Waiting {
+			switch {
+			case err != nil || rec.State == hostdeploy.StateReviewed:
+				return it
+			case !rec.Final():
+				return as(it, routines.Running, "")
+			}
+			it.Words = ""
+			return recordItem(it, rec)
+		}
 		switch {
 		case errors.Is(err, hostdeploy.ErrNotFound):
 			return as(it, routines.Unknown, webhooks.ReasonUnconfirmed)

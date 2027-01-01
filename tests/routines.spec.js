@@ -20,9 +20,11 @@ async function open(page, to) {
   if (cookies) await page.context().addCookies(cookies);
   else {
     await page.goto(new URL('/login', base).href);
-    await page.getByLabel('Username').fill('admin');
-    await page.getByLabel('Password').fill(password);
-    await page.getByRole('button', { name: /sign in|log in/i }).click();
+    // A viewer can sign in through a provider, so the password stands behind it.
+    await page.locator('.login-more:not([open]) > summary').click();
+    await page.locator('#user').fill('admin');
+    await page.locator('#password').fill(password);
+    await page.locator('#password').press('Enter');
     await page.waitForURL(url => url.pathname !== '/login');
     cookies = await page.context().cookies();
   }
@@ -266,3 +268,140 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await expect(step(page, 1).locator('[id^="fails-"]')).toHaveValue('continue');
   });
 }
+
+const ask = page => page.locator('.routine-ask');
+const question = page => ask(page).locator('input[name="question"]');
+const status = page => page.locator('#routine-status');
+
+// asking sets what follows a failure in the one step of the routine shown.
+async function asking(page) {
+  await page.locator('#routine-more').press('Enter');
+  await page.locator('#routine-edit').press('Enter');
+  await step(page, 0).locator('[id^="fails-"]').selectOption('ask');
+  await page.locator('#routine-save').press('Enter');
+  await page.waitForURL(saved);
+}
+
+for (const theme of ['light', 'dark']) {
+  for (const width of [1440, 390]) {
+    test(`a run that waits asks what follows (${theme}, ${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(t => localStorage.setItem('theme', t), theme);
+      // The seeded run is only read.
+      await open(page, '/routines/asks');
+      await expect(status(page)).toContainText('Waiting');
+      await expect(ask(page).locator('.ui-alert-text')).toHaveText('requests failed not healthy after 2 minutes');
+      await expect(ask(page).locator('button')).toHaveText(['Try again', 'Skip', 'Stop']);
+      await expect(page.locator('[data-routine-poll]')).toHaveCount(1);
+      // The buttons are right of the words on a desktop, and below them on a phone.
+      const words = await ask(page).locator('.ui-alert-text').boundingBox();
+      const buttons = await ask(page).locator('.ui-alert-actions').boundingBox();
+      if (width > 680) expect(buttons.x).toBeGreaterThanOrEqual(words.x + words.width - 1);
+      else {
+        expect(buttons.y).toBeGreaterThanOrEqual(words.y + words.height - 1);
+        // Below the buttons there is the room the words have above.
+        const [above, below] = await ask(page).evaluate(bar => {
+          const said = bar.querySelector('.ui-alert-text'), button = bar.querySelector('button'), box = bar.getBoundingClientRect();
+          return [said.getBoundingClientRect().top + parseFloat(getComputedStyle(said).paddingTop) - box.top, box.bottom - button.getBoundingClientRect().bottom];
+        });
+        expect(below).toBeCloseTo(above, 0);
+      }
+      await noSideScroll(page);
+      await snap(page, `asking-${theme}-${width}`);
+    });
+
+    test(`a webhook is made and removed (${theme}, ${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(t => localStorage.setItem('theme', t), theme);
+      await make(page, `Hook ${theme} ${width}`, 'restart', 'notes');
+      await asking(page);
+      await page.locator('#routine-more').press('Enter');
+      await page.locator('#routine-edit').press('Enter');
+      await expect(step(page, 0).locator('[id^="fails-"]')).toHaveValue('ask');
+      await snap(page, `form-ask-${theme}-${width}`);
+
+      await page.locator('#routine-hook-add').press('Enter');
+      const dialog = page.locator('[data-routine-secret]');
+      await expect(dialog).toBeVisible();
+      const [secret, address] = await dialog.locator('.ui-copy code').allTextContents();
+      expect(secret.length).toBeGreaterThan(20);
+      expect(address.startsWith(new URL('/hooks/trg_', base).href)).toBeTruthy();
+      await expect(dialog.locator('[data-copy]').nth(1)).toHaveAttribute('data-copy', address);
+      await noSideScroll(page);
+      await snap(page, `webhook-secret-${theme}-${width}`);
+      await page.locator('#routine-secret-done').press('Enter');
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator('#routine-hook-remove')).toBeFocused();
+
+      // The secret is not shown again.
+      await page.reload();
+      await expect(page.locator('#routine-hook .ui-copy code')).toHaveText(address);
+      expect(await page.content()).not.toContain(secret);
+      await noSideScroll(page);
+      await snap(page, `webhook-${theme}-${width}`);
+
+      await page.locator('#routine-hook-remove').press('Enter');
+      await page.locator('#confirm-modal').getByRole('button', { name: 'Remove webhook' }).press('Enter');
+      await expect(page.locator('#routine-hook-add')).toBeFocused();
+      await expect(page.locator('#routine-hook .ui-copy')).toHaveCount(0);
+    });
+  }
+}
+
+test('a waiting run is answered by keyboard', async ({ page }) => {
+  await make(page, 'Ask', 'update', 'requests', 'notes');
+  await asking(page);
+  const panel = '/web' + new URL(page.url()).pathname;
+  const run = async () => {
+    await page.locator('#routine-plan').press('Enter');
+    await page.locator('#routine-run').press('Enter');
+    await expect(ask(page)).toBeVisible({ timeout: 15000 });
+  };
+  await run();
+  await states(page, ['failed', 'planned']);
+  await expect(status(page)).toContainText('Waiting');
+  // The focus stays while the panel reads itself.
+  await page.locator('#routine-skip').focus();
+  await page.waitForResponse(r => new URL(r.url()).pathname === panel, { timeout: 10000 });
+  await expect(page.locator('#routine-skip')).toBeFocused();
+
+  // A second window that no longer reads the panel keeps the first question.
+  const stale = await page.context().newPage();
+  await stale.route('**' + panel, route => route.fulfill({ status: 204 }));
+  await stale.goto(page.url());
+
+  // Tried again, it fails again and asks again.
+  await page.locator('#routine-again').press('Enter');
+  await expect(status(page)).toBeFocused();
+  await expect(question(page)).toHaveValue('2', { timeout: 15000 });
+
+  // An answer to the older question says so, and shows the present one.
+  await stale.locator('#routine-skip').press('Enter');
+  await expect(stale.getByRole('alert')).toContainText('no longer asks');
+  await expect(question(stale)).toHaveValue('2');
+  await expect(stale.locator('#routine-skip')).toBeFocused();
+  await stale.close();
+
+  await page.locator('#routine-skip').press('Enter');
+  await expect(status(page)).toBeFocused();
+  await states(page, ['failed', 'succeeded']);
+  await expect(status(page)).toContainText('Failed');
+  await expect(ask(page)).toHaveCount(0);
+
+  await run();
+  await page.locator('#routine-end').press('Enter');
+  await expect(status(page)).toContainText('Stopped');
+  await expect(status(page)).toBeFocused();
+  await states(page, ['failed', 'not_run']);
+});
+
+test('who may not answer sees the question without buttons', async ({ browser }) => {
+  const context = await browser.newContext();
+  await context.addCookies([{ name: 'fixture-person', value: 'vera', url: base }]);
+  const page = await context.newPage();
+  await page.goto(new URL('/login/oidc?next=/routines/asks', base).href);
+  await expect(ask(page).locator('.ui-alert-text')).toContainText('requests failed');
+  await expect(ask(page).locator('button')).toHaveCount(0);
+  await expect(page.locator('#routine-plan')).toHaveCount(0);
+  await context.close();
+});

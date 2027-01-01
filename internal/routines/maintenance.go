@@ -139,7 +139,7 @@ func (s *Service) HaltMaintenance(host string) error {
 	case r == nil || len(r.Runs) == 0:
 		return ErrNotRunning
 	}
-	_, err = s.haltRun(r, r.Runs[0].ID)
+	_, _, err = s.haltRun(r, r.Runs[0].ID)
 	return err
 }
 

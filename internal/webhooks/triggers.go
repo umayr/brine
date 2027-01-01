@@ -91,6 +91,9 @@ type IncomingRequest struct {
 	// Deploy is the deploy the request sent, once it has, whose record says how
 	// the request ended.
 	Deploy *DeployRef `json:"deploy,omitempty"`
+	// Plan is the plan that a routine's step left waiting for a second person,
+	// whose record says how it went once it is sent.
+	Plan string `json:"plan,omitempty"`
 	// Change is what an update rule's request is to update.
 	Change *UpdateChange `json:"change,omitempty"`
 	// Job is what a waiting request waits for. Resumed is when it was last queued
@@ -178,6 +181,8 @@ type TriggerResult struct {
 	Deploy *DeployRef
 	// Job goes with StatusWaiting.
 	Job string
+	// Plan goes with a routine's step that waits for a second person.
+	Plan string
 }
 
 const triggerSchema = `
@@ -323,6 +328,19 @@ func cancelQueued(ctx context.Context, tx *sql.Tx, id string, now time.Time, rea
 		}
 	}
 	return nil
+}
+
+// CancelStep takes a routine's queued step off the queue, if nothing has begun
+// on it. One that is claimed, or was never queued, is left as it is.
+func (s *requests) CancelStep(ctx context.Context, id string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		r, e := firstRecord[IncomingRequest](ctx, tx, "SELECT record FROM incoming_requests WHERE id=?", id)
+		if e != nil || r == nil || r.Status != StatusAccepted {
+			return e
+		}
+		r.Status, r.Reason, r.UpdatedAt = StatusCancelled, ReasonRoutineStopped, s.now()
+		return saveRequest(ctx, tx, *r, StatusAccepted)
+	})
 }
 
 func (s *triggers) DeleteTrigger(ctx context.Context, id string, version int64) error {

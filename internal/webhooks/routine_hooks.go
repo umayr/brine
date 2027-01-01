@@ -3,7 +3,7 @@ package webhooks
 // A routine's address is an incoming webhook of no stack: the same address,
 // secret, signature, delivery ID and rate limit. It queues nothing. An accepted
 // delivery starts a run, and the request kept of it is what stops the same
-// delivery from starting another.
+// delivery from starting another. While webhooks are off it is refused.
 
 import (
 	"context"
@@ -25,6 +25,11 @@ type RoutineStarter interface {
 // RoutineHook is the routine's address, nil when it has none.
 func (s *triggers) RoutineHook(ctx context.Context, routine string) (*Trigger, error) {
 	return s.stackTrigger(ctx, routine, ActionRoutine)
+}
+
+// RoutineHooks are the addresses of all routines. Each StackID is a routine's.
+func (s *triggers) RoutineHooks(ctx context.Context) ([]Trigger, error) {
+	return records[Trigger](ctx, s.db, "SELECT config FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action')=? ORDER BY id", ActionRoutine)
 }
 
 // AddRoutineHook makes the routine's address and returns its secret, which is
@@ -82,6 +87,10 @@ func (s *ingress) startRoutine(ctx context.Context, a admission, dispatcher Trig
 	// Every attempt counts towards the limit, refused ones too.
 	if e := s.reserveValidation(ctx, a.trigger); e != nil {
 		return zero, e
+	}
+	// A run cannot be held as a stack's work is, so nothing is kept of it.
+	if !s.on() {
+		return zero, ErrOff
 	}
 	now := s.now()
 	r := IncomingRequest{ID: newID("req_"), TriggerID: a.trigger.ID, IdempotencyKey: a.key, Status: StatusCompleted, Binding: a.trigger, CreatedAt: now, UpdatedAt: now}
