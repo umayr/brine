@@ -153,6 +153,25 @@ func TestCrumbsHelper(t *testing.T) {
 	}
 }
 
+func TestBreakName(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"APP_DOMAIN":      "APP_<wbr>DOMAIN",
+		"A_B_C":           "A_<wbr>B_<wbr>C",
+		"PLAIN":           "PLAIN",
+		"TRAILING_":       "TRAILING_<wbr>",
+		"WITH_2_DIGITS_9": "WITH_<wbr>2_<wbr>DIGITS_<wbr>9",
+	} {
+		if got := string(breakName(name)); got != want {
+			t.Errorf("breakName(%q) = %q, want %q", name, got, want)
+		}
+	}
+	// Nothing that looks like markup passes through unescaped.
+	if got := string(breakName("A<B")); got != "A&lt;B" {
+		t.Errorf("breakName escapes markup: %q", got)
+	}
+}
+
 // A long digest is folded and the reference stays whole in the page.
 func TestImageRefKeepsTheWholeReference(t *testing.T) {
 	t.Parallel()

@@ -59,6 +59,18 @@ test('variable controls fit a narrow viewport', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test('a long variable name wraps at its underscores without sideways scrolling', async ({ page }) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`${base}${stackPath('homepage')}?tab=variables`);
+    const name = page.locator('.variables-name code', { hasText: 'DATABASE_CONNECTION_POOL_MAX_SIZE' });
+    await expect(name).toBeVisible();
+    // The break points sit after each underscore, so the name can wrap there.
+    expect(await name.evaluate(el => el.querySelectorAll('wbr').length)).toBe(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
 test('deleting a variable asks first and names who loses it', async ({ page }) => {
   let posts = 0;
   await page.route('**/variables', route => {

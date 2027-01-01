@@ -59,6 +59,14 @@ func icon(name string, class ...any) (template.HTML, error) {
 		` stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">` + inner + `</svg>`), nil
 }
 
+// breakName renders a variable name with a break opportunity after each
+// underscore, so a long name wraps at its underscores before it breaks inside
+// a word.
+func breakName(name string) template.HTML {
+	escaped := html.EscapeString(name)
+	return template.HTML(strings.ReplaceAll(escaped, "_", "_<wbr>"))
+}
+
 // dict builds a map from alternating key/value arguments so a template can pass
 // named parameters to a ui/* partial: {{template "ui/state" (dict "Tone" "ok" "Label" "Running")}}.
 func dict(pairs ...any) (map[string]any, error) {
