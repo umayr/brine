@@ -122,6 +122,14 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if *syntheticAgents {
+		// Enough stacks for the token form to offer its filter.
+		for _, name := range []string{"bakery", "brewery", "dairy", "larder", "orchard", "smokehouse"} {
+			if _, err := st.Create(name, fixturePkl(name)); err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
 	if *syntheticJobs {
 		if _, err := createGitStack(st, gardenStack, fixturePkl(gardenStack), &store.GitSource{URL: "https://example.invalid/fixture/garden.git", Branch: "main", AutoDeploy: true}); err != nil {
 			log.Fatal(err)

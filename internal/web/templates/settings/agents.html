@@ -17,7 +17,7 @@
     {{range .Tools}}{{$id := printf "agent-%s" .Name}}{{template "ui/row" (dict "For" $id "Label" .Title "Help" .Allows)}}
       <input type="checkbox" class="ui-switch" id="{{$id}}" name="tool" value="{{.Name}}" aria-describedby="{{$id}}-help"{{if .On}} checked{{end}}{{if $.File.Agents.Tools}} disabled{{end}}>{{if $.File.Agents.Tools}}{{template "ui/by-file"}}{{end}}
     {{template "ui/row-end"}}{{end}}
-    {{template "ui/password" (dict "ID" "agent-password" "Page" . "Help" "Needed to switch something on.")}}
+    {{template "ui/password" (dict "ID" "agent-password" "Page" . "Next" "/settings/agents" "Help" "Needed to switch something on.")}}
     {{template "ui/save" (dict "Error" .Error "Done" .Done)}}
   </form>
   {{if .On}}
