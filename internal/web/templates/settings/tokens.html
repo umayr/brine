@@ -46,10 +46,13 @@
       </div>
       <div class="token-stacks">
         {{template "ui/row" (dict "For" "token-stacks" "Group" true "Label" "Stacks")}}
-        <div class="set-checks" role="group" aria-labelledby="token-stacks-label">
+        <div class="set-checks" id="token-stack-list" role="group" aria-labelledby="token-stacks-label">
           <label class="limit-all"><input type="checkbox" class="ui-checkbox" name="all_stacks"> All stacks, later ones too</label>
-          {{range .Stacks}}<label class="token-stack"><input type="checkbox" class="ui-checkbox" name="stack" value="{{.At}}"><span>{{.Name}}{{with .Host}} <span class="ui-cell-sub">{{.}}</span>{{end}}{{if .Git}} <span class="ui-cell-sub agent-only">from Git: reads only</span>{{end}}</span></label>
+          {{/* form="" keeps Enter in the filter from sending the form. */ -}}
+          {{if gt (len .Stacks) 8}}<label class="ui-filter token-stack">{{icon "search"}}<input type="search" form="" data-filter data-filter-rows="#token-stack-list" data-filter-empty="#token-stack-none" aria-label="Filter stacks" placeholder="Filter stacks" autocomplete="off"></label>{{end}}
+          {{range .Stacks}}<label class="token-stack" data-row><input type="checkbox" class="ui-checkbox" name="stack" value="{{.At}}"><span>{{.Name}}{{with .Host}} <span class="ui-cell-sub">{{.}}</span>{{end}}{{if .Git}} <span class="ui-cell-sub agent-only">from Git: reads only</span>{{end}}</span></label>
           {{else}}<span class="token-stack">No stacks</span>{{end}}
+          <span class="token-stack" id="token-stack-none" role="status" hidden>No stack like this.</span>
         </div>
         {{template "ui/row-end"}}
       </div>
@@ -65,7 +68,7 @@
       {{template "ui/row" (dict "For" "token-days" "Label" "Ends after")}}
       <input class="ui-input set-number" id="token-days" name="days" type="number" min="1" max="365" value="{{.Days}}" required aria-describedby="token-days-unit"> <span id="token-days-unit">days</span>
       {{template "ui/row-end"}}
-      {{template "ui/password" (dict "ID" "token-password" "Page" . "Required" true)}}
+      {{template "ui/password" (dict "ID" "token-password" "Page" . "Next" "/settings/tokens" "Required" true)}}
       {{template "ui/save" (dict "Label" "Create")}}
     </form>
     {{end}}

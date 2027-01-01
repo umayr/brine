@@ -61,6 +61,7 @@ var funcMap = template.FuncMap{
 	"toJSON":           toJSON,
 	"imageName":        imageName,
 	"imageRef":         splitImageRef,
+	"breakName":        breakName,
 	"dillSchema":       func() string { return pkl.SchemaURI },
 	// gitDiverged is whether a stack's last pull was refused for a reason that
 	// taking the remote's version settles.

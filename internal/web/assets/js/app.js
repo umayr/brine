@@ -126,18 +126,20 @@ document.addEventListener('htmx:afterSettle', event => {
 
 // Static lists (Snippets, Networks & volumes): <input data-filter data-filter-rows="#container"
 // data-filter-empty="#message"> hides the container's [data-row] rows that do not contain the text.
+// A ticked row stays, so what was chosen is always in sight.
 for (const input of $$('input[data-filter][data-filter-rows]')) {
   const scope = $(input.dataset.filterRows);
   const empty = input.dataset.filterEmpty && $(input.dataset.filterEmpty);
   if (!scope) continue;
   input.addEventListener('input', () => {
     const query = input.value.trim().toLowerCase();
-    let shown = 0;
+    let found = 0;
     for (const row of $$('[data-row]', scope)) {
-      row.hidden = Boolean(query) && !row.textContent.toLowerCase().includes(query);
-      if (!row.hidden) shown += 1;
+      const match = row.textContent.toLowerCase().includes(query);
+      row.hidden = !match && !$('input:checked', row);
+      if (match) found += 1;
     }
-    if (empty) empty.hidden = !query || shown > 0;
+    if (empty) empty.hidden = found > 0 || !query;
   });
 }
 

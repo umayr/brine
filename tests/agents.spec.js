@@ -107,6 +107,24 @@ test('A limited token is made for chosen stacks by keyboard, and its end has a d
   await stacks.getByLabel('homepage').focus();
   await page.keyboard.press('Space');
   await fitsEverywhere(page, 'limited');
+  // The filter keeps what is ticked in sight, and Enter in it sends nothing.
+  const filter = stacks.getByRole('searchbox', { name: 'Filter stacks' });
+  await filter.fill('ORCH');
+  await expect(stacks.getByLabel('orchard')).toBeVisible();
+  await expect(stacks.getByLabel('homepage')).toBeChecked();
+  await expect(stacks.getByLabel('homepage')).toBeVisible();
+  await expect(stacks.getByLabel('bakery')).toBeHidden();
+  await fitsEverywhere(page, 'filtered');
+  await filter.fill('nothing like it');
+  await expect(stacks.getByText('No stack like this.')).toBeVisible();
+  await page.getByLabel(/password/i).fill(password);
+  await filter.press('Enter');
+  await expect(page.getByRole('main').getByRole('code')).toHaveCount(0);
+  await filter.fill('');
+  await expect(stacks.getByLabel('bakery')).toBeVisible();
+  await all.check();
+  await expect(filter).toBeHidden();
+  await all.uncheck();
   await page.getByLabel(/password/i).fill(password);
   await page.keyboard.press('Enter');
   const made = page.getByRole('main').getByRole('status');

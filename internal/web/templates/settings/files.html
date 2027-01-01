@@ -21,7 +21,7 @@
       <input type="checkbox" class="ui-switch" id="{{$id}}" name="host" value="{{.ID}}"{{if .On}} checked{{else if .Why}} disabled{{end}}{{if .Why}} aria-describedby="{{$id}}-why"{{end}}>
       {{with .Why}}<span class="set-note" id="{{$id}}-why">{{.}}</span>{{end}}
     {{template "ui/row-end"}}{{else}}<p class="set-note">No host can deploy stacks.</p>{{end}}
-    {{template "ui/password" (dict "ID" "files-password" "Page" . "Help" "Needed to switch this on, add a host or raise the limit.")}}
+    {{template "ui/password" (dict "ID" "files-password" "Page" . "Next" "/settings/files" "Help" "Needed to switch this on, add a host or raise the limit.")}}
     {{template "ui/save" (dict "Error" .Error "Done" .Done "AskIf" "#files-on:checked:not([checked])" "Title" "Open stacks' files" "Ask" "An owner can then look into the volumes and data folders of the stacks on these hosts, and download from them. Nothing can be changed there. Files can hold secrets, so only an owner signed in with a browser can open them, never an API token or an agent.")}}
   </form>
   {{end}}
