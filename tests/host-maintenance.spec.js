@@ -23,6 +23,7 @@ const gaps = page => page.evaluate(() => {
 
 test('Stop all lists what stops, then Bring back starts it, by keyboard', async ({ page }) => {
   await page.goto(new URL('/login', base).href);
+  await page.locator('.login-more:not([open]) > summary').click();
   await page.getByLabel('Username').fill('admin');
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: /sign in|log in/i }).click();

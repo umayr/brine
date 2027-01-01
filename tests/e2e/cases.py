@@ -1622,7 +1622,9 @@ def routines(case):
 
     # Stop all and Bring back, with two the foundation of one.
     status, answer, _ = brine.post("/settings/foundations", {"stack": [two.at]})
-    ensure(status == 200 and ask("GET", "/api/foundations", None, 200)["stacks"] == [two.at], "two is a foundation", (status, answer[:300]))
+    ensure(status == 200, "POST /settings/foundations", (status, page_text(answer)[:300]))
+    first = ask("GET", "/api/foundations", None, 200)["stacks"]
+    ensure(first == [two.at], "two is the one foundation", first)
 
     def kept():
         got = ask("GET", "/api/hosts/local", None, 200)["maintenance"]
