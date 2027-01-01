@@ -133,7 +133,7 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 		out.Changes = append(out.Changes, change)
 	}
 	for _, h := range p.Hooks {
-		out.Hooks = append(out.Hooks, &agentapi.PlannedHook{Phase: h.Phase, Job: h.Job, Services: h.Services, Manual: h.Manual})
+		out.Hooks = append(out.Hooks, &agentapi.PlannedHook{Phase: h.Phase, Job: h.Job, Services: h.Services, Manual: h.Manual, Exec: h.Exec})
 	}
 	for _, j := range p.Jobs {
 		out.Jobs = append(out.Jobs, &agentapi.PlannedJob{Job: j.Job, Change: string(j.Change)})

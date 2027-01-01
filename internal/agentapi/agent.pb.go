@@ -8951,10 +8951,11 @@ func (x *PlannedField) GetHostDefault() bool {
 
 type PlannedHook struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Phase         string                 `protobuf:"bytes,1,opt,name=phase,proto3" json:"phase,omitempty"` // beforeUp, check or afterUp
+	Phase         string                 `protobuf:"bytes,1,opt,name=phase,proto3" json:"phase,omitempty"` // beforeStop, beforeUp, check, afterUp, afterStart, beforeDown or afterDown
 	Job           string                 `protobuf:"bytes,2,opt,name=job,proto3" json:"job,omitempty"`
 	Services      []string               `protobuf:"bytes,3,rep,name=services,proto3" json:"services,omitempty"`
 	Manual        bool                   `protobuf:"varint,4,opt,name=manual,proto3" json:"manual,omitempty"`
+	Exec          bool                   `protobuf:"varint,5,opt,name=exec,proto3" json:"exec,omitempty"` // it runs in a service's container, so it has no image
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9013,6 +9014,13 @@ func (x *PlannedHook) GetServices() []string {
 func (x *PlannedHook) GetManual() bool {
 	if x != nil {
 		return x.Manual
+	}
+	return false
+}
+
+func (x *PlannedHook) GetExec() bool {
+	if x != nil {
+		return x.Exec
 	}
 	return false
 }
@@ -16315,12 +16323,13 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x06before\x18\x02 \x01(\tR\x06before\x12\x14\n" +
 	"\x05after\x18\x03 \x01(\tR\x05after\x12\x1a\n" +
 	"\bredacted\x18\x04 \x01(\bR\bredacted\x12!\n" +
-	"\fhost_default\x18\x05 \x01(\bR\vhostDefault\"i\n" +
+	"\fhost_default\x18\x05 \x01(\bR\vhostDefault\"}\n" +
 	"\vPlannedHook\x12\x14\n" +
 	"\x05phase\x18\x01 \x01(\tR\x05phase\x12\x10\n" +
 	"\x03job\x18\x02 \x01(\tR\x03job\x12\x1a\n" +
 	"\bservices\x18\x03 \x03(\tR\bservices\x12\x16\n" +
-	"\x06manual\x18\x04 \x01(\bR\x06manual\"\xc2\x02\n" +
+	"\x06manual\x18\x04 \x01(\bR\x06manual\x12\x12\n" +
+	"\x04exec\x18\x05 \x01(\bR\x04exec\"\xc2\x02\n" +
 	"\fApplyRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x127\n" +

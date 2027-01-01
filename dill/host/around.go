@@ -52,7 +52,8 @@ func hooksFor(cfg *config.DillConfig, phase string, services []string) []Hook {
 		for _, job := range cfg.HookJobs(service, phase) {
 			i := slices.IndexFunc(out, func(h Hook) bool { return h.Job == job })
 			if i < 0 {
-				i, out = len(out), append(out, Hook{Phase: phase, Job: job})
+				j := cfg.Jobs[job]
+				i, out = len(out), append(out, Hook{Phase: phase, Job: job, Exec: j != nil && j.RunIn != ""})
 			}
 			out[i].Services = append(out[i].Services, service)
 		}
