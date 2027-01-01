@@ -122,7 +122,7 @@ func TestRemoveRefusesWhenStillInUse(t *testing.T) {
 	if err := p.Save(vaultSaved(t, "vault"), secrets.Credential{Token: "fixture-vault-token"}, p.Revision(), true); err != nil {
 		t.Fatal(err)
 	}
-	err := p.Remove("vault", p.Revision(), func() error { return &InUse{[]string{"homepage"}} })
+	err := p.Remove("vault", p.Revision(), func() error { return &InUse{Names: []string{"homepage"}} })
 	var inUse *InUse
 	if !errors.As(err, &inUse) || !strings.Contains(inUse.Error(), "homepage") {
 		t.Fatalf("a connection still in use was removed: %v", err)

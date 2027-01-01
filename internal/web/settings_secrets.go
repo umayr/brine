@@ -191,7 +191,7 @@ func (h *secretPages) removeProvider(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if len(names) > 0 {
-			return &secretproviders.InUse{names}
+			return &secretproviders.InUse{Names: names}
 		}
 		return nil
 	}
