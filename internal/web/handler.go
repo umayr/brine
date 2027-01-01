@@ -28,7 +28,6 @@ import (
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/routines"
-	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
@@ -56,7 +55,6 @@ type Deps struct {
 	Catalogs       *catalog.Sources
 	Agents         *agents.Server
 	Groups         *groups.Service
-	Runs           *runs.Service
 	Routines       *routines.Service
 	Moves          *moves.Service
 	// RepositoryMoved is told of each stack a sync moved, so that its auto-deploy
@@ -137,7 +135,7 @@ type Handler struct {
 	jobs         *jobPages
 	secrets      *secretPages
 	groups       *groupPages
-	runs         *runPages
+	routines     *routinePages
 	repositories *repositoryPages
 	catalog      *catalogPages
 	bring        *bringPages
@@ -163,7 +161,7 @@ func New(d Deps) (*Handler, error) {
 		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Auth", d.Auth == nil},
 		{"Audit", d.Audit == nil}, {"Deploys", d.Deploys == nil}, {"Secrets", d.Secrets == nil}, {"RegistryLogins", d.RegistryLogins == nil},
 		{"Destinations", d.Destinations == nil}, {"Repos", d.Repos == nil}, {"Catalogs", d.Catalogs == nil}, {"Agents", d.Agents == nil},
-		{"Groups", d.Groups == nil}, {"Versions", d.Versions == nil}, {"Runs", d.Runs == nil}, {"Routines", d.Routines == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""}, {"Fleet", d.Fleet == nil},
+		{"Groups", d.Groups == nil}, {"Versions", d.Versions == nil}, {"Routines", d.Routines == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""}, {"Fleet", d.Fleet == nil},
 	} {
 		if need.missing {
 			return nil, errors.New("the pages need " + need.what)
@@ -176,7 +174,8 @@ func New(d Deps) (*Handler, error) {
 	h.ownName.path = filepath.Join(d.DataDir, "host-name.json")
 	h.home, h.activity, h.stacks, h.editor = &homePages{h}, &activityPages{h}, &stackPages{Handler: h}, &editorPages{Handler: h}
 	h.deploys, h.moves, h.updates, h.backups = &deployPages{h}, &movePages{h}, &updatePages{h}, &backupPages{Handler: h}
-	h.secrets, h.groups, h.runs, h.repositories = &secretPages{h}, &groupPages{Handler: h}, &runPages{h}, &repositoryPages{h}
+	h.secrets, h.groups, h.repositories = &secretPages{h}, &groupPages{Handler: h}, &repositoryPages{h}
+	h.routines = &routinePages{h}
 	h.catalog, h.bring = &catalogPages{h}, &bringPages{h, filepath.Join(d.DataDir, "brought-in.json")}
 	h.hosts, h.containers, h.logs, h.console = &hostPages{Handler: h}, &containerPages{h}, &logPages{Handler: h}, &consolePages{Handler: h}
 	h.objects, h.files = &objectPages{h, filepath.Join(d.DataDir, "network-range.json")}, &filePages{h, &hostdeploy.FileSettingsStore{Dir: d.DataDir}}

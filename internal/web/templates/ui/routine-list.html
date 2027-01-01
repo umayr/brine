@@ -1,0 +1,19 @@
+{{/* ui/routine-list: the saved routines, each with its last runs. Data: web.routineListData. */ -}}
+{{define "ui/routine-list"}}<div class="ui-flow">
+  <header class="ui-head">
+    <h1 class="ui-head-title">Routines</h1>
+    {{if and .CanOwn .Routines}}<span class="ui-head-spacer"></span><a class="ui-button ui-button-outline" id="routine-new" href="/routines/new">New routine</a>{{end}}
+  </header>
+  {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Saved routines not readable" "Role" "alert")}}
+  {{else if .Routines}}
+  <ul class="ui-lines ui-lines-plain routine-list" aria-label="Saved routines">
+    {{range .Routines}}<li class="ui-lines-row" data-row data-href="/routines/{{.ID}}" data-routine="{{.ID}}">
+      <span class="ui-lines-says"><b><a href="/routines/{{.ID}}">{{.Name}}</a></b> <span class="ui-lines-version" data-summary>{{.Summary}}</span></span>
+      <span class="ui-lines-fig" data-schedule>{{.Schedule}}</span>
+      <span class="ui-runmarks">{{range .Marks}}<a href="{{.Href}}" aria-label="{{.Label}}" data-tip="{{.Label}}">{{template "ui/mark" (dict "Kind" .Mark)}}</a>{{end}}</span>
+      <span class="ui-lines-fig ui-lines-num" data-last>{{if not .Last.IsZero}}{{template "stack-time" .Last}}{{end}}</span>
+    </li>{{end}}
+  </ul>
+  {{else}}{{$text := "A routine does steps over several stacks, in order."}}{{if .CanOwn}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No routines" "Text" $text "ActionLabel" "New routine" "ActionHref" "/routines/new")}}
+  {{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No routines" "Text" $text)}}{{end}}{{end}}
+</div>{{end}}

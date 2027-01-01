@@ -39,7 +39,6 @@ import (
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/routines"
-	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
@@ -90,7 +89,6 @@ type Server struct {
 	deploys        *deploys.Service
 	gitDeployer    *deploys.AutoDeployer
 	groups         *groups.Service
-	runs           *runs.Service
 	routines       *routines.Service
 	moves          *moves.Service
 	destinations   *destinations.Store
@@ -152,7 +150,6 @@ func New(d Deps) (_ *Server, err error) {
 		return nil, err
 	}
 	s.groups = groups.Open(filepath.Join(cfg.DataDir, "groups.json"), groups.Stacks(d.Stacks, hostNames{s}))
-	s.runs = runs.Open(filepath.Join(cfg.DataDir, "runs.json"), runSteps{s})
 	s.routines = routines.Open(filepath.Join(cfg.DataDir, "routines.json"), routineDoes{s})
 	s.moves = moves.Open(filepath.Join(cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
 	// A name stays with a stack on both hosts of its move while it runs.
@@ -207,7 +204,7 @@ func (s *Server) route() error {
 		Fleet: reads,
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Auth: authn, Audit: s.audit, Deploys: s.deploys, Secrets: s.secrets,
 		RegistryLogins: s.registryLogins, Destinations: s.destinations, Repos: s.repos, Catalogs: s.catalogs, Agents: s.agents,
-		Groups: s.groups, Runs: s.runs, Routines: s.routines, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
+		Groups: s.groups, Routines: s.routines, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
 		Engine: cfg.Engine, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Dev: cfg.Dev,
 		Paired: s.Hosts.Paired, Pairing: s.Pairing, PairingOff: s.PairingOff, LoopbackOnly: s.Hosts.Paired != nil && net.ParseIP(cfg.Bind).IsLoopback(),
 		Webhooks: s.webhooks, WebhooksFailed: s.webhooks == nil && authn.Enabled(), Triggers: s.webhookDispatcher, History: s.history, Versions: s.versions, Metrics: true,
@@ -362,7 +359,6 @@ func (s *Server) work() {
 		s.workWebhooks()
 	}
 	s.workers.start("the alerts of what needs attention", func(ctx context.Context) { s.alertFindings(ctx, findingAlertsInterval) })
-	s.workers.start("a run", func(ctx context.Context) { s.runs.Schedule(ctx); s.runs.Wait() })
 	s.workers.start("a routine", func(ctx context.Context) { s.routines.Resume(ctx); s.routines.Schedule(ctx); s.routines.Wait() })
 	s.workers.start("a move", s.moves.Run)
 	s.workers.start("the waiting for jobs", s.deploys.RunWaits)

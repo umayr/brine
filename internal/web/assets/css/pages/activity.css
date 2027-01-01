@@ -1,4 +1,4 @@
-/* Lists of records, newest first: Activity, the audit log and runs. A line opens to the record. */
+/* Lists of records, newest first: Activity and the audit log. A line opens to the record. */
 .record-lines { --lines-figs: auto auto auto; }
 .record-lines .ui-lines-num { overflow: visible; }
 .record-lines + .record-pages { margin-top: var(--space-4); }

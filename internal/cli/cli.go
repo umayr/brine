@@ -174,7 +174,6 @@ var commands = []command{
 	{name: "answer", args: "NAME again|skip|stop", least: 2, most: 2, run: answerRoutine, does: "answer a routine that waits for you", flags: func(f *flag.FlagSet, c *call) {
 		f.DurationVar(&c.timeout, "timeout", 2*time.Hour, "how long to wait for the end")
 	}},
-	{name: "runs", args: "[ID]", most: 1, run: savedRuns, does: "list the saved runs over several stacks, or show one"},
 
 	{name: "version", local: true, run: version, does: "print the version"},
 }

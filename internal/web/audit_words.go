@@ -181,16 +181,11 @@ var auditActions = map[string]string{
 	"routine.delete":         "Delete routine",
 	"routine.plan":           "Plan routine",
 	"routine.save":           "Save routine",
-	"routine.start":          "Start routine",
+	"routine.start":          "Run routine",
 	"routine.stop":           "Stop routine",
 	"routine.answer":         "Answer routine",
 	"routine.webhook.add":    "Add routine webhook",
 	"routine.webhook.remove": "Remove routine webhook",
-
-	"run.delete": "Delete run",
-	"run.plan":   "Plan run",
-	"run.save":   "Save run",
-	"run.start":  "Start run",
 
 	"settings.brought-in":    "Change settings of apps brought in",
 	"settings.image-updates": "Change update checks",

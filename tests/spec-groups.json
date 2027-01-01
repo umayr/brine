@@ -8,7 +8,7 @@
     "hosts-local.spec.js",
     "hosts-upgrade.spec.js",
     "hosts.spec.js",
-    "runs.spec.js"
+    "routines.spec.js"
   ],
   "stacks": [
     "container-attachments.spec.js",

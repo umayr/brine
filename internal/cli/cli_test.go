@@ -86,7 +86,7 @@ func cut(w http.ResponseWriter, r *http.Request) {
 func TestWrongUse(t *testing.T) {
 	b := serve(t, nil)
 	for _, args := range [][]string{{"nosuch"}, {"stacks", "x"}, {"status"}, {"status", "../x"}, {"status", "app"}, {"status", "local/../x"}, {"status", "../app"}, {"status", "local/a/b"}, {"apply", "local/app"}, {"apply", "local/app", "latest"},
-		{"plan", "local/app", "--token=x"}, {"logs", "local/app", "--tail=-1"}, {"runs", "a/b"}, {"runs", "r1", "r2"}, {"run"}, {"run", "a", "b"}, {"routines", "x"}, {"restart", "local/app", "--wait"}} {
+		{"plan", "local/app", "--token=x"}, {"logs", "local/app", "--tail=-1"}, {"run"}, {"run", "a", "b"}, {"routines", "x"}, {"restart", "local/app", "--wait"}} {
 		if got := b.run(args...); got.code != exitUse || got.out != "" || !strings.HasPrefix(got.err, "error: ") {
 			t.Errorf("%v: %+v", args, got)
 		}

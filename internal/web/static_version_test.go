@@ -38,7 +38,7 @@ func TestPagesAskForStaticFilesByContent(t *testing.T) {
 
 	pages := []string{
 		"/login", "/", "/stacks", "/stacks/new", "/stacks/local/web", "/stacks/local/web?tab=compose", "/containers", "/resources/images", "/resources/networks",
-		"/hosts", "/activity", "/attention", "/runs", "/recipes", "/settings", "/settings/live-updates", "/settings/logs",
+		"/hosts", "/activity", "/attention", "/routines", "/recipes", "/settings", "/settings/live-updates", "/settings/logs",
 	}
 	seen := map[string]bool{}
 	for _, page := range pages {

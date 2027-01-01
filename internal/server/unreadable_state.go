@@ -55,8 +55,6 @@ func (s *Server) unreadableState() []string {
 	check("managed-secrets/bindings.json", err)
 	_, err = s.groups.List()
 	check("groups.json", err)
-	_, err = s.runs.List()
-	check("runs.json", err)
 	_, err = s.routines.List()
 	check("routines.json", err)
 	check(scheduleFile, s.deploys.SchedulesUnread())

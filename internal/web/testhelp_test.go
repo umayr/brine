@@ -60,7 +60,7 @@ func newHandler(t testing.TB, d Deps) *Handler {
 		d.Audit = p.Audit
 	}
 	d.Secrets, d.RegistryLogins, d.Destinations, d.Repos, d.Catalogs = p.Secrets, p.RegistryLogins, p.Destinations, p.Repos, p.Catalogs
-	d.Agents, d.Groups, d.Runs, d.Moves, d.Versions, d.RepositoryMoved = p.Agents, p.Groups, p.Runs, p.Moves, p.Versions, func(store.StackID) {}
+	d.Agents, d.Groups, d.Moves, d.Versions, d.RepositoryMoved = p.Agents, p.Groups, p.Moves, p.Versions, func(store.StackID) {}
 	d.Routines = p.Routines
 	h, err := New(d)
 	fail(err)

@@ -2,11 +2,11 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Settings → Groups, the stack list by group and a run of a group, on the runs
-// fixture (cmd/brine-fixture-hosts --containers --runs).
-const base = process.env.BRINE_RUNS_BASE_URL;
+// Settings → Groups, the stack list by group and a routine of a group, on the
+// routines fixture (cmd/brine-fixture-hosts --containers --routines).
+const base = process.env.BRINE_ROUTINES_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
-test.skip(!base || !password, 'Runs fixture required');
+test.skip(!base || !password, 'Routines fixture required');
 
 const shots = process.env.BRINE_SHOTS_DIR;
 async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true }); } }
@@ -28,7 +28,7 @@ async function open(page, to) {
 }
 
 for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
-  test(`a group is made, ordered, shown and run by keyboard (${theme}, ${width}px)`, async ({ page }) => {
+  test(`a group is made, ordered, shown and made a routine by keyboard (${theme}, ${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(t => localStorage.setItem('theme', t), theme);
     const name = `media ${width}`;
@@ -71,11 +71,10 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await expect(page.getByRole('button', { name: 'By group' })).toHaveAttribute('aria-pressed', 'true');
 
     await page.locator('.stacks-group-run').getByRole('link', { name: 'Stop' }).press('Enter');
-    const picked = page.locator('.runs-pick li:has(input:checked) label');
-    await expect(picked).toHaveText([/shop on \S+$/, /reports on \S+$/]);
-    await expect(page.getByLabel('Action')).toHaveValue('stop');
+    await expect(page.locator('[data-step="0"] [data-step-stacks] [data-chip]')).toHaveText(['shop', 'reports']);
+    await expect(page.locator('#action-0')).toHaveValue('stop');
     await noSideScroll(page);
-    await snap(page, `groups-run-${theme}-${width}`);
+    await snap(page, `groups-routine-${theme}-${width}`);
 
     await open(page, '/settings/groups');
     await page.getByRole('button', { name: `Remove group ${name}` }).press('Enter');

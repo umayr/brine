@@ -362,8 +362,6 @@ func TestReasonsAreInWordsForPeopleOnly(t *testing.T) {
 	b := serve(t, map[string]http.HandlerFunc{
 		"GET /api/stacks/local/app/requests":   says(200, `[`+sent+`]`),
 		"GET /api/stacks/local/app/containers": says(200, `[]`),
-		"GET /api/runs/r1": says(200, `{"id":"r1","name":"nightly","action":"update","stacks":[{"stack":"local/app"}],
-			"executions":[{"state":"ended","at":"2026-01-02T03:04:05Z","steps":[{"stack":"local/app","state":"skipped","reason":"no_containers"}]}]}`),
 	})
 	for _, tc := range []struct {
 		args        []string
@@ -371,7 +369,6 @@ func TestReasonsAreInWordsForPeopleOnly(t *testing.T) {
 	}{
 		{[]string{"history", "local/app"}, "execution failed", "execution_failed"},
 		{[]string{"status", "local/app"}, "(execution failed)", "execution_failed"},
-		{[]string{"runs", "r1"}, "no containers", "no_containers"},
 	} {
 		if got := b.run(tc.args...); got.code != 0 || !strings.Contains(got.out, tc.words) || strings.Contains(got.out, tc.code) {
 			t.Errorf("%v: %+v", tc.args, got)
