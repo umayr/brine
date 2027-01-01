@@ -600,7 +600,7 @@ func (r routineDoes) jobItem(ctx context.Context, it routines.Item, job string) 
 func recordItem(it routines.Item, rec *hostdeploy.Record) routines.Item {
 	result, _, _, _, _ := recordResult(rec)
 	if no := rec.NotNowDeclined(); no != nil {
-		it.Words = no.Error()
+		it.Words = hostdeploy.NotNowSaid(no.Asked)
 	}
 	return requestItem(it, webhooks.IncomingRequest{Status: result.Status, Outcome: result.Outcome, Reason: result.Reason})
 }

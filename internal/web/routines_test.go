@@ -90,6 +90,24 @@ func TestRoutineSummary(t *testing.T) {
 	}
 }
 
+// An app that said not now is told in its own words, once; of any other reason
+// the fixed words come first.
+func TestRoutineTellsWhatAnAppSaid(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		item routines.Item
+		want string
+	}{
+		{routines.Item{Reason: webhooks.ReasonNotNow, Words: "game: playing ranked"}, "game: playing ranked"},
+		{routines.Item{Reason: webhooks.ReasonNotNow}, "not now"},
+		{routines.Item{Reason: webhooks.ReasonMaintenance, Words: "More about it."}, "stopped for maintenance"},
+	} {
+		if got := itemReason(tc.item); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.item, got, tc.want)
+		}
+	}
+}
+
 // A plan that a person looked at is no run; a scheduled one that could not be
 // planned is a time that passed.
 func TestRanRuns(t *testing.T) {
