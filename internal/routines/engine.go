@@ -169,7 +169,7 @@ func (s *Service) Continue(ctx context.Context, id, run string, who Person) (Run
 	}
 	var left []Item
 	for _, it := range was.Items {
-		if it.Settled() {
+		if it.Settled() && !it.undone() {
 			continue
 		}
 		next := Item{Step: it.Step, Action: it.Action, Stack: it.Stack, ID: it.ID, OnFailure: it.OnFailure, State: Pending}
@@ -475,6 +475,7 @@ func (s *Service) Answer(ctx context.Context, id, run string, q Question, answer
 		next.Reason, next.Words, next.RequestID, next.Crashed = "", "", "", false
 		next.Started, next.Ended = time.Time{}, time.Time{}
 	}
+	next.Retried = next.Retried || answer == Again
 	if err := s.write(); err != nil {
 		*found = was
 		return err
@@ -636,7 +637,7 @@ func (w worker) send(do func(it Item, b Before, sent func(Item) bool) Item) {
 				return
 			}
 		}
-		if it.short() {
+		if it.undone() {
 			failed = true
 			open[it.ID] = open[it.ID] || it.State == Unknown || it.State == Waiting
 		}

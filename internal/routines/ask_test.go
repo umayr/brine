@@ -340,3 +340,23 @@ func TestARunThatAsksStaysInTheHistory(t *testing.T) {
 		t.Fatalf("%d runs, oldest %s, sent %v", len(v.Runs), v.Runs[len(v.Runs)-1].State, f.sent)
 	}
 }
+
+// A stack that failed and is then passed over on Try again, as one is that the
+// failure left stopped, leaves the run failed and is still to be continued.
+func TestAFailedItemThatIsSkippedOnTryAgainFailsTheRun(t *testing.T) {
+	t.Parallel()
+	f := &fake{}
+	s, r, run := asking(t, f, Failed)
+	f.apply = map[string]State{"restart b": Skipped}
+	must(t, answer(s, r, run, run.Question, Again))
+	got := latest(t, s, r.ID)
+	if got.State != Failed || !slices.Equal(states(got), []State{Succeeded, Skipped, Succeeded}) {
+		t.Fatalf("%s %v", got.State, states(got))
+	}
+	next, err := s.Continue(context.Background(), r.ID, got.ID, alice)
+	must(t, err)
+	s.Wait()
+	if len(next.Items) != 1 || next.Items[0].ID != "b" {
+		t.Errorf("continued: %+v", next.Items)
+	}
+}
