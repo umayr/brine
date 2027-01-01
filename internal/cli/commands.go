@@ -50,6 +50,27 @@ type details struct {
 	Snapshots []string `json:"snapshots,omitempty"`
 	Checks    []check  `json:"checks,omitempty"`
 	Output    []string `json:"output,omitempty"`
+	Asked     []notNow `json:"asked,omitempty"`
+}
+
+// notNow is a service that said not now.
+type notNow struct {
+	Service     string `json:"service"`
+	Job         string `json:"job"`
+	CheckFailed bool   `json:"check_failed"`
+	Said        string `json:"said"`
+}
+
+// line is what the service said. It is a container's own text, so it is shown
+// through safe.
+func (n notNow) line() string {
+	switch {
+	case n.CheckFailed:
+		return n.Service + ": check failed"
+	case n.Said == "":
+		return n.Service + ": not now"
+	}
+	return n.Service + ": " + n.Said
 }
 
 type check struct {
@@ -83,6 +104,7 @@ type planned struct {
 	Rollback  bool          `json:"rollback"`
 	Changes   []plannedItem `json:"changes"`
 	Jobs      []string      `json:"jobs,omitempty"`
+	AsksFirst []string      `json:"asks_first,omitempty"`
 	Snapshots []string      `json:"snapshots,omitempty"`
 	Checks    []check       `json:"checks,omitempty"`
 }
@@ -295,6 +317,10 @@ type readPlan struct {
 			Phase string `json:"phase"`
 			Job   string `json:"job"`
 		} `json:"hooks"`
+		Asks []struct {
+			Service string   `json:"service"`
+			Jobs    []string `json:"jobs"`
+		} `json:"asks"`
 		Snapshots []struct {
 			Service string `json:"service"`
 			Action  string `json:"action"`
@@ -336,6 +362,9 @@ func (p readPlan) of(stack string) planned {
 	for _, x := range p.Plan.Hooks {
 		out.Jobs = append(out.Jobs, x.Phase+": "+x.Job)
 	}
+	for _, x := range p.Plan.Asks {
+		out.AsksFirst = append(out.AsksFirst, x.Service+" asks first: "+strings.Join(x.Jobs, ", "))
+	}
 	for _, x := range p.Plan.Snapshots {
 		out.Snapshots = append(out.Snapshots, strings.TrimSuffix(x.Action+" "+x.Service+": "+x.Detail, ": "))
 	}
@@ -361,6 +390,9 @@ func (p planned) write(w io.Writer) {
 	}
 	for _, x := range p.Jobs {
 		fmt.Fprintln(w, "run job", safe(x))
+	}
+	for _, x := range p.AsksFirst {
+		fmt.Fprintln(w, safe(x))
 	}
 	for _, x := range p.Snapshots {
 		fmt.Fprintln(w, "snapshot:", safe(x))
@@ -456,7 +488,7 @@ func update(ctx context.Context, c *call) (int, error) {
 func (c *call) send(ctx context.Context, id string) (int, error) {
 	c.id = id
 	var got request
-	if _, err := c.whole(ctx, http.MethodPost, c.path("/apply"), map[string]string{"request": id}, &got); err != nil {
+	if _, err := c.whole(ctx, http.MethodPost, c.path("/apply"), c.body(map[string]any{"request": id}), &got); err != nil {
 		return 0, c.changing(err)
 	}
 	if !c.wait {
@@ -539,6 +571,9 @@ func (c *call) ended(out change) {
 			}
 		}
 		writeChecks(w, out.Checks)
+		for _, app := range out.Asked {
+			fmt.Fprintln(w, safe(app.line()))
+		}
 		if out.Note != "" {
 			fmt.Fprintln(w, safe(out.Note))
 		}
@@ -568,7 +603,7 @@ func (c *call) ended(out change) {
 
 // lifecycle is restart, stop and start, which the API answers when they ended.
 func lifecycle(ctx context.Context, c *call) (int, error) {
-	data, err := c.whole(ctx, http.MethodPost, c.path("/"+c.verb), nil, nil)
+	data, err := c.whole(ctx, http.MethodPost, c.path("/"+c.verb), c.body(nil), nil)
 	if err != nil {
 		return 0, c.changing(err)
 	}
