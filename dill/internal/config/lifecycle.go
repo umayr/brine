@@ -13,6 +13,9 @@ import (
 type Job struct {
 	Image   string   `json:"image"`
 	Command []string `json:"command"`
+	// RunIn is the service whose running container the command is run in, by
+	// the engine's exec. Such a job has no container of its own.
+	RunIn string `json:"runIn,omitempty"`
 	// Omitted when unset, so job and down-hook digests stay stable.
 	Entrypoint  []string          `json:"entrypoint,omitempty"`
 	Environment map[string]string `json:"environment"`
@@ -207,7 +210,8 @@ type StorageWorkload struct {
 }
 
 // StorageWorkloads lists the services and then the jobs of a configuration,
-// each in name order. A nil entry has a nil Workload.
+// each in name order. A nil entry has a nil Workload. A job with RunIn has no
+// container of its own, and so is none.
 func (c *DillConfig) StorageWorkloads() []StorageWorkload {
 	out := make([]StorageWorkload, 0, len(c.Services)+len(c.Jobs))
 	for _, name := range slices.Sorted(maps.Keys(c.Services)) {
@@ -215,7 +219,9 @@ func (c *DillConfig) StorageWorkloads() []StorageWorkload {
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Jobs)) {
 		w := StorageWorkload{Name: name, Job: true}
-		if j := c.Jobs[name]; j != nil {
+		if j := c.Jobs[name]; j != nil && j.RunIn != "" {
+			continue
+		} else if j != nil {
 			w.Workload = j.Workload()
 		}
 		out = append(out, w)
@@ -272,6 +278,8 @@ func MatchedJobs(h *LifecycleHooks, phase, change string) []string {
 	}
 	var canonical []Hook
 	switch phase {
+	case "canStop": // whatever stops it
+		return slices.Clone(h.CanStop)
 	case "check":
 		if change != "create" && change != "replace" {
 			return nil
@@ -299,7 +307,10 @@ func MatchedJobs(h *LifecycleHooks, phase, change string) []string {
 
 // LifecycleHooks holds the lifecycle events.
 type LifecycleHooks struct {
-	BeforeUp []Hook `json:"beforeUp"`
+	// CanStop names jobs asked whether the running container may be stopped.
+	// Omitted when unused, as Check is.
+	CanStop  []string `json:"canStop,omitempty"`
+	BeforeUp []Hook   `json:"beforeUp"`
 	// Check names jobs that check the service and change nothing. Omitted when
 	// unused, so that what an existing recipe encodes to stays as it was.
 	Check      []string `json:"check,omitempty"`
@@ -345,10 +356,10 @@ func (c *DillConfig) WithAfterJobs(names []string) []string {
 	return out
 }
 
-// validateChecks holds each check job to changing nothing, as far as that can
-// be done.
+// validateChecks holds each check and canStop job to changing nothing, as far
+// as that can be done.
 func validateChecks(cfg *DillConfig) error {
-	checks, others := cfg.Checks(), map[string]bool{}
+	others := map[string]bool{}
 	for _, s := range cfg.Services {
 		if s == nil || s.Hooks == nil {
 			continue
@@ -357,10 +368,21 @@ func validateChecks(cfg *DillConfig) error {
 			others[hook.Job] = true
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(checks)) {
+	checks := cfg.Checks()
+	if err := changeNothing(cfg, checks, others, "check job", "a check"); err != nil {
+		return err
+	}
+	maps.Copy(others, checks)
+	return changeNothing(cfg, cfg.Asked(), others, "canStop job", "in canStop")
+}
+
+// changeNothing holds the jobs of one kind of hook to changing nothing. kind
+// and is are how a refusal names one of them.
+func changeNothing(cfg *DillConfig, names, others map[string]bool, kind, is string) error {
+	for _, name := range slices.Sorted(maps.Keys(names)) {
 		j := cfg.Jobs[name]
 		if others[name] {
-			return fmt.Errorf("job %q is a check, so it can be in no other hook", name)
+			return fmt.Errorf("job %q is %s, so it can be in no other hook", name, is)
 		}
 		mounts, err := j.Workload().NormalizedVolumes()
 		if err != nil {
@@ -368,18 +390,18 @@ func validateChecks(cfg *DillConfig) error {
 		}
 		for _, m := range mounts {
 			if m.Type != "tmpfs" && !m.ReadOnly {
-				return fmt.Errorf("check job %q cannot mount %s read-write", name, m.Target)
+				return fmt.Errorf("%s %q cannot mount %s read-write", kind, name, m.Target)
 			}
 		}
 		for _, d := range j.Devices {
 			// The default, "rwm", lets the job write to the host's device.
 			if d.Normalized().Permissions != "r" {
-				return fmt.Errorf(`check job %q can have device %s only with permissions "r"`, name, d.HostPath)
+				return fmt.Errorf(`%s %q can have device %s only with permissions "r"`, kind, name, d.HostPath)
 			}
 		}
 		for _, dep := range j.AfterJobs {
-			if !checks[dep] {
-				return fmt.Errorf("check job %q: afterJobs job %q is not a check", name, dep)
+			if !names[dep] {
+				return fmt.Errorf("%s %q: afterJobs job %q is not %s", kind, name, dep, is)
 			}
 		}
 	}
@@ -406,6 +428,9 @@ func validateLifecycle(cfg *DillConfig) error {
 	if err := validateChecks(cfg); err != nil {
 		return err
 	}
+	if err := validateRunInNamed(cfg); err != nil {
+		return err
+	}
 	if len(cfg.Jobs) == 0 {
 		return nil // ValidateGraph says it better of services alone
 	}
@@ -415,6 +440,9 @@ func validateLifecycle(cfg *DillConfig) error {
 func validateJob(cfg *DillConfig, name string, j *Job) error {
 	if j == nil {
 		return fmt.Errorf("job %q is nil", name)
+	}
+	if j.RunIn != "" {
+		return validateRunIn(cfg, name, j)
 	}
 	if strings.TrimSpace(j.Image) == "" || len(j.Command) == 0 || strings.TrimSpace(j.Command[0]) == "" {
 		return fmt.Errorf("job %q requires image and command", name)
@@ -481,24 +509,33 @@ func validateJob(cfg *DillConfig, name string, j *Job) error {
 		if cfg.Jobs[dep] == nil {
 			return fmt.Errorf("job %q: unknown afterJobs job %q", name, dep)
 		}
+		if cfg.Jobs[dep].RunIn != "" {
+			return fmt.Errorf("job %q: afterJobs job %q has runIn, so only canStop can name it", name, dep)
+		}
 	}
 	return nil
 }
 
 func validateHooks(cfg *DillConfig, service string, h *LifecycleHooks) error {
-	check := make([]Hook, len(h.Check))
-	for i, job := range h.Check {
-		check[i] = Hook{Job: job}
+	named := func(jobs []string) []Hook {
+		out := make([]Hook, len(jobs))
+		for i, job := range jobs {
+			out[i] = Hook{Job: job}
+		}
+		return out
 	}
+	check, canStop := named(h.Check), named(h.CanStop)
 	for _, phase := range []struct {
 		name  string
 		hooks []Hook
-	}{{"beforeUp", h.BeforeUp}, {"check", check}, {"afterUp", h.AfterUp}, {"beforeDown", h.BeforeDown}, {"afterDown", h.AfterDown}} {
+	}{{"canStop", canStop}, {"beforeUp", h.BeforeUp}, {"check", check}, {"afterUp", h.AfterUp}, {"beforeDown", h.BeforeDown}, {"afterDown", h.AfterDown}} {
 		up := phase.name == "beforeUp" || phase.name == "afterUp"
 		for _, hook := range phase.hooks {
 			switch job := cfg.Jobs[hook.Job]; {
 			case job == nil:
 				return fmt.Errorf("service %q %s: unknown job %q", service, phase.name, hook.Job)
+			case phase.name != "canStop" && job.RunIn != "":
+				return fmt.Errorf("service %q %s: job %q has runIn, so only canStop can name it", service, phase.name, hook.Job)
 			case phase.name != "beforeUp" && job.Manual():
 				return fmt.Errorf("service %q %s: manual job %q can only be a beforeUp prerequisite", service, phase.name, hook.Job)
 			case !up && hook.OnChange != "":
@@ -508,7 +545,7 @@ func validateHooks(cfg *DillConfig, service string, h *LifecycleHooks) error {
 			}
 		}
 	}
-	for _, phase := range []string{"beforeUp", "check", "afterUp", "beforeDown", "afterDown"} {
+	for _, phase := range []string{"canStop", "beforeUp", "check", "afterUp", "beforeDown", "afterDown"} {
 		for _, change := range []string{"create", "replace"} {
 			seen := map[string]bool{}
 			for _, job := range MatchedJobs(h, phase, change) {

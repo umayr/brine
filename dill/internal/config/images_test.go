@@ -66,10 +66,10 @@ func TestImageRefsKnowsEveryImageField(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The image of Container, which ContainerSnapshot is, and Workload, which
-	// Service and Job are.
+	// Service and Job are. Job says its image again, to make it optional.
 	images := strings.Count(string(schema), ": ImageReference")
 	containers, workloads := strings.Count(string(schema), "extends Container {"), strings.Count(string(schema), "extends Workload {")
-	if images != 1 || containers != 2 || workloads != 2 {
+	if images != 2 || containers != 2 || workloads != 2 {
 		t.Errorf("the schema names %d images in %d containers and %d workloads: add the new one to ImageRefs and here", images, containers, workloads)
 	}
 }

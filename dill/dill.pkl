@@ -36,7 +36,11 @@ services: Mapping<ResourceName, Service>(
 )
 
 /// Commands that run and finish, by job name.
-jobs: Mapping<ResourceName, Job>(fixedAddressesFit(this, networks), jobSchedulesFit(this))
+jobs: Mapping<ResourceName, Job>(
+  fixedAddressesFit(this, networks),
+  jobSchedulesFit(this),
+  jobImagesFit(this),
+)
 
 /// Volumes that services and jobs mount, by name.
 volumes: Mapping<ResourceName, Volume>
@@ -79,6 +83,8 @@ local const function jobSchedulesFit(jobs: Mapping): Boolean =
       let (job = entry.value)
       let (schedule = job.schedule)
         schedule == null
+          // A job with runIn takes none, which is said of it as of its other settings.
+          || job.runIn != null
           || (
             (
               job.trigger == "manual"
@@ -100,10 +106,23 @@ local const function saveSchedulesFit(services: Mapping): Boolean =
         schedule == null || saysWhen(schedule, "Service \(entry.key)")
     )
 
-/// Whether each check job is one that can be held to changing nothing.
+/// Whether no job has both an image and `runIn`. A job with neither has no
+/// image, which is said as it is of a service.
+local const function jobImagesFit(jobs: Mapping): Boolean =
+  jobs
+    .toMap()
+    .entries
+    .every((entry) ->
+      entry.value.runIn == null
+        || entry.value.image == null
+        || throw("Job \(entry.key) has runIn, so it cannot have an image.")
+    )
+
+/// Whether each check and `canStop` job is one that can be held to changing nothing.
 local const function checksFit(services: Mapping, jobs: Mapping): Boolean =
   let (hooks = services.toMap().values.map((s) -> s.hooks).filterNonNull())
   let (checks = hooks.flatMap((h) -> h.check.toList()).distinct)
+  let (asked = hooks.flatMap((h) -> h.canStop.toList()).distinct)
   let (
     others =
       hooks
@@ -115,32 +134,44 @@ local const function checksFit(services: Mapping, jobs: Mapping): Boolean =
         )
         .toSet()
   )
-    checks.every((name) ->
-      let (job = jobs.getOrNull(name))
-        // Dill itself names a job that is not there.
-        job == null
-          || (
-            (job.trigger != "manual" || throw("Check job \(name) cannot be manual."))
-              && (
-                !others.contains(name)
-                  || throw("Job \(name) is a check, so it can be in no other hook.")
+    changeNothing(jobs, checks, others, "Check", "a check", "checks")
+      && changeNothing(jobs, asked, others + checks.toSet(), "canStop", "in canStop", "canStop jobs")
+
+/// Whether the jobs of one kind of hook, which is to change nothing, can be held to it.
+local const function changeNothing(
+  jobs: Mapping,
+  names: List,
+  others: Set,
+  kind: String,
+  isOne: String,
+  plural: String,
+): Boolean =
+  names.every((name) ->
+    let (job = jobs.getOrNull(name))
+      // Dill itself names a job that is not there.
+      job == null
+        || (
+          (job.trigger != "manual" || throw("\(kind) job \(name) cannot be manual."))
+            && (
+              !others.contains(name)
+                || throw("Job \(name) is \(isOne), so it can be in no other hook.")
+            )
+            && (
+              (job.mounts?.toMap()?.values ?? List()).every((m) ->
+                m.tmpfs == true || m.readOnly == true
               )
-              && (
-                (job.mounts?.toMap()?.values ?? List()).every((m) ->
-                  m.tmpfs == true || m.readOnly == true
-                )
-                  || throw("Check job \(name) cannot mount a volume or bind read-write.")
-              )
-              && (
-                (job.devices?.toList() ?? List()).every((d) -> d.permissions == "r")
-                  || throw("Check job \(name) can have a device only with permissions \"r\".")
-              )
-              && (
-                (job.afterJobs?.toList() ?? List()).every((after) -> checks.contains(after))
-                  || throw("Check job \(name) can only have checks in afterJobs.")
-              )
-          )
-    )
+                || throw("\(kind) job \(name) cannot mount a volume or bind read-write.")
+            )
+            && (
+              (job.devices?.toList() ?? List()).every((d) -> d.permissions == "r")
+                || throw("\(kind) job \(name) can have a device only with permissions \"r\".")
+            )
+            && (
+              (job.afterJobs?.toList() ?? List()).every((after) -> names.contains(after))
+                || throw("\(kind) job \(name) can only have \(plural) in afterJobs.")
+            )
+        )
+  )
 
 /// An IPv4 address as a number.
 local const function ipv4Number(address: String): Int =
@@ -599,6 +630,14 @@ class SecretGrant {
 
 /// A command that runs and finishes.
 class Job extends Workload {
+  /// Image to run, such as `nginx:1.27`. A job with [runIn] has none.
+  image: ImageReference? = if (runIn != null) null else super.image
+
+  /// Run [command] inside this running service, by the engine's exec, instead of
+  /// in a container of its own. Such a job can set only `command`, `user` and
+  /// `timeout` besides, and only `canStop` can name it. A key of [services].
+  runIn: ResourceName?
+
   /// Executable followed by its arguments; replaces the image entrypoint. The
   /// image command is then not used.
   entrypoint: Command?
@@ -628,7 +667,8 @@ class Job extends Workload {
   trigger: "eachDeployment" | "manual" = "eachDeployment"
 
   /// Longest one attempt may run, in whole seconds. A longer attempt is stopped
-  /// and counts as failed. Omit for no limit beyond the command's `--timeout`.
+  /// and counts as failed. Omit for no limit beyond the command's `--timeout`,
+  /// or for 30 s in a `canStop` job.
   timeout: WholeSeconds?
 
   /// Exit codes that count as success. Write `successExitCodes = new Listing { 2 }` to
@@ -681,6 +721,16 @@ class UpHook {
 
 /// Jobs around the start and the stop of a service, in this order.
 class LifecycleHooks {
+  /// Names of jobs asked, in order, whether the running container of the service
+  /// may be stopped, before anything stops, replaces, restarts or removes it.
+  /// Exit code 0 is yes. Any other is "not now", and the last line the job
+  /// printed says why. A job that cannot run, or takes longer than its
+  /// `timeout` (30 s without one), counts as no. The first no declines the
+  /// request with nothing changed; a person can go ahead anyway. A job with
+  /// `runIn` runs its command in a running service. One with an `image` is held
+  /// to what [check] holds a check to, and can be in no other kind of hook.
+  canStop: Listing<ResourceName>
+
   /// Jobs run before the service is started, by name.
   beforeUp: Mapping<ResourceName, UpHook>
 
