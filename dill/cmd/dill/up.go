@@ -179,7 +179,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	}
 	err = core.Deploy(held.recordedJobs(ctx, resolveStackNameWithOptions(cfg, opts)), cfg, core.DeployOptions{
 		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: deployOpen,
-		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun, Ask: !opts.stopAnyway, StopAnyway: stoppedAnyway(opts, cfg),
+		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun, Ask: !opts.stopAnyway, StopAnyway: stoppedAnyway(opts, cfg), Hidden: hiding(opts),
 		Selection:   core.Selection{Services: names, NoDeps: noDeps, NoPrune: opts.NoPrune},
 		Replacement: core.Replacement{PullPolicy: pullPolicy, ForceRecreate: opts.ForceRecreate, Rollback: opts.rollback, TakeOver: replaced, Made: made},
 		SavedData:   core.SavedData{SkipSnapshots: opts.skipSnapshots},

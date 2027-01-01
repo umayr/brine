@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
 // aroundEngine is the marked engine whose "save" command can fail. It records
@@ -16,10 +19,19 @@ type aroundEngine struct {
 	*markedFake
 	fails bool
 	seen  []string
+	// says is what a failing "save" prints, and said runs as it does.
+	says string
+	said func()
 }
 
 func (e *aroundEngine) Exec(_ context.Context, _ string, command []string, _ string) (orchestrator.ExecResult, error) {
 	e.seen = append(e.seen, command[0]+" "+strings.Join(e.changes, ","))
+	if e.says != "" && command[0] == "save" {
+		if e.said != nil {
+			e.said()
+		}
+		return orchestrator.ExecResult{ExitCode: 1, Output: []byte(e.says + "\n")}, nil
+	}
 	if e.fails && command[0] == "save" {
 		return orchestrator.ExecResult{ExitCode: 1, Output: []byte("disk full\n")}, nil
 	}
@@ -139,5 +151,67 @@ func TestPlanNamesTheJobsAroundAStopAndAStart(t *testing.T) {
 	})
 	if len(engine.seen) != 0 || len(engine.changes) != 0 {
 		t.Fatal(engine.seen, engine.changes)
+	}
+}
+
+// A command that shows what an app said hides the values of the recipe and what
+// its secret files hold, and leaves the line out where one cannot be read.
+func TestCommandsHideWhatAnAppSays(t *testing.T) {
+	const inFile, set, read = "made-up-key-in-a-file", "synthetic-token-1234", "made-up-variable-99"
+	for name, lost := range map[string]bool{"read": false, "cannot be read": true} {
+		t.Run(name, func(t *testing.T) {
+			engine, cfg := newAroundEngine(t, false)
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(base, "secrets")
+			t.Setenv("DILL_SECRETS_DIR", dir)
+			root, err := secretfiles.NewRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			grant := secretfiles.Grant{UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
+			if err := root.Write("app", "api-key", grant, []byte(inFile+"\n")); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(dir, "app", "api-key")
+			owner := config.SecretGrant{Name: "api-key", Target: "/run/secrets/api-key", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
+			cfg.Secrets = []config.SecretRequirement{{Name: "api-key"}}
+			cfg.Services["web"].Secrets = []config.SecretGrant{owner}
+			cfg.Services["web"].Environment = map[string]string{"TOKEN": set}
+			recipe := filepath.Join(t.TempDir(), "compose.pkl")
+			if err := os.WriteFile(recipe, []byte(`x = read("env:DILL_TEST_SAID")`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("DILL_TEST_SAID", read)
+			engine.says = "key " + inFile + " token " + set + " var " + read
+			if lost {
+				engine.said = func() {
+					if err := os.Remove(file); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+			withTestRuntime(t, engine, cfg, func() {
+				_, stderr, err := captureCommand(t, "", func() error { return run([]string{"-f", recipe, "--yes", "--quiet", "stop"}) })
+				if err == nil {
+					t.Fatal("stopped")
+				}
+				all := stderr + err.Error()
+				for _, value := range []string{inFile, set, read} {
+					if strings.Contains(all, value) {
+						t.Fatal("shown: ", all)
+					}
+				}
+				want := "key [redacted] token [redacted] var [redacted]"
+				if lost {
+					want = "left out"
+				}
+				if !strings.Contains(all, want) {
+					t.Fatal(all)
+				}
+			})
+		})
 	}
 }

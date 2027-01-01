@@ -326,7 +326,7 @@ func (a *applyRun) runUp(ctx context.Context) (Result, error) {
 		AllowPrivileged: r.AllowPrivileged,
 		RecoverPanics:   true,
 		StopAnyway:      a.req.StopAnyway,
-		Hidden:          ev.values,
+		Hidden:          a.hiding(),
 		Selection:       asked(r),
 		Replacement:     ev.replacement(),
 		SavedData: core.SavedData{Snapshots: recorder, SkipSnapshots: r.SkipSnapshots, RequestID: a.req.RequestID,

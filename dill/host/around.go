@@ -63,7 +63,7 @@ func hooksFor(cfg *config.DillConfig, phase string, services []string) []Hook {
 // around runs the beforeStop and afterStart jobs of the request.
 func (a *applyRun) around() *core.Around {
 	return &core.Around{Engine: a.wrap(a.engine), Stack: a.stack, Config: a.ev.cfg, Anyway: a.req.StopAnyway,
-		Hidden: a.ev.values, Limit: a.timeout, Begin: a.beginHook}
+		Hidden: a.hiding(), Limit: a.timeout, Begin: a.beginHook}
 }
 
 // beforeStop runs the beforeStop jobs of what ask found to be taken down.

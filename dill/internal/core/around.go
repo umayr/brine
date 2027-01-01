@@ -28,9 +28,8 @@ type Around struct {
 	Config *Config
 	// Anyway names services whose failed beforeStop job stops nothing.
 	Anyway []string
-	// Hidden are values left out of what a job says, beside those of the
-	// recipe's environment.
-	Hidden []string
+	// Hidden is what is left out of what a job says.
+	Hidden Hiding
 	// Limit bounds the jobs of a phase together, without the pulls. Zero is no
 	// limit but each job's own.
 	Limit time.Duration
@@ -214,15 +213,16 @@ func (a *Around) exec(ctx context.Context, name string, j *config.Job) HookEnd {
 		return HookEnd{}
 	}
 	end := HookEnd{Output: result.Output, Cut: result.Cut}
+	var said string
 	switch {
 	case ctx.Err() != nil:
 		end.Err = fmt.Errorf("job %q did not end: %w", name, ctx.Err())
 		return end
 	case err != nil:
-		result.Output = []byte(err.Error())
-		result.Cut = false
+		said = a.Hidden.reason(a.Stack, a.Config, err.Error())
+	default:
+		said = a.Hidden.said(a.Stack, a.Config, result.Output, result.Cut)
 	}
-	said := lastLine(result.Output, result.Cut, hiddenValues(a.Config, a.Hidden))
 	end.Err = fmt.Errorf("job %q failed: %s", name, cmp.Or(said, fmt.Sprintf("exit %d with no output", result.ExitCode)))
 	return end
 }

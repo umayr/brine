@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/secretfiles"
 )
@@ -162,23 +163,19 @@ func (a *applyRun) allOverdue(ctx context.Context) {
 	}
 }
 
-// secretValues are the values that must not leave in output: those of every
-// Detail, and what the stack's secret files hold. It reports false when a file
-// cannot be read, since its value could then not be found in the output.
-func (a *applyRun) secretValues() ([]string, bool) {
-	held := map[string]string{}
-	for _, need := range secretfiles.Requirements(a.ev.cfg) {
-		data, _, err := a.h.secrets.Read(a.stack, need.Name, need.Grant)
-		if err != nil {
-			return nil, false
-		}
-		held[need.Name] = string(data)
+// hiding is what no line that an app said is shown with. A removal that a
+// secret broker's stack is allowed reads no secret file.
+func (a *applyRun) hiding() core.Hiding {
+	h := core.Hiding{Values: a.ev.values, Secrets: a.h.secrets}
+	if a.req.Request.AllowBrokerRemoval {
+		h.Secrets = secretfiles.Root{}
 	}
-	values := append(config.KnownValues(held, nil), a.ev.values...)
-	// One that contains another goes whole.
-	slices.SortStableFunc(values, func(a, b string) int { return len(b) - len(a) })
-	return values, true
+	return h
 }
+
+// secretValues are the values that must not leave in output, see
+// [core.Hiding.Of].
+func (a *applyRun) secretValues() ([]string, bool) { return a.hiding().Of(a.stack, a.ev.cfg) }
 
 // tailWriter keeps the end of what is written to it: limit bytes, or
 // outputReadBytes without one.

@@ -10,6 +10,7 @@ import (
 	"github.com/umayr/brine/dill/internal/core"
 	logger "github.com/umayr/brine/dill/internal/log"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
 // addStopFlag registers the flag of the commands that stop services.
@@ -24,7 +25,7 @@ func askBeforeStop(ctx context.Context, opts commandOptions, engine orchestrator
 	if opts.stopAnyway || opts.DryRun || cfg == nil || len(cfg.Asked()) == 0 {
 		return nil
 	}
-	asker := &core.Asker{Engine: engine, Stack: stack, Config: cfg}
+	asker := &core.Asker{Engine: engine, Stack: stack, Config: cfg, Hidden: hiding(opts)}
 	asked, err := asker.Asked(ctx, containers)
 	if err != nil {
 		return err
@@ -64,9 +65,17 @@ func readHookSecrets(opts commandOptions, cfg *config.DillConfig, phase string, 
 	return nil
 }
 
+// hiding is what no line that an app said is shown with: the variables the
+// recipe reads, and what the stack's secret files hold.
+func hiding(opts commandOptions) core.Hiding {
+	// A folder that is refused reads nothing, so lines are left out.
+	root, _ := secretfiles.NewRoot(opts.secretsRoot())
+	return core.Hiding{Values: config.KnownValues(config.ReadVariables(opts.ConfigFile, nil), nil), Secrets: root}
+}
+
 // hooksAround runs the beforeStop and afterStart jobs of a command.
 func hooksAround(opts commandOptions, engine orchestrator.Engine, stack string, cfg *config.DillConfig) *core.Around {
-	return &core.Around{Engine: engine, Stack: stack, Config: cfg, Anyway: stoppedAnyway(opts, cfg), Limit: opts.Timeout, Begin: printedHook(opts)}
+	return &core.Around{Engine: engine, Stack: stack, Config: cfg, Anyway: stoppedAnyway(opts, cfg), Hidden: hiding(opts), Limit: opts.Timeout, Begin: printedHook(opts)}
 }
 
 // stoppedAnyway are the services that --stop-anyway names: all of them.

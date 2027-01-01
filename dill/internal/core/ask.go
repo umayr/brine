@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -72,9 +71,8 @@ type Asker struct {
 	Config *Config
 	// Anyway names services that are not asked.
 	Anyway []string
-	// Hidden are values left out of what a job says, beside those of the
-	// recipe's environment.
-	Hidden []string
+	// Hidden is what is left out of what a job says.
+	Hidden Hiding
 
 	yes map[string]time.Time // by container ID
 }
@@ -296,7 +294,7 @@ func (a *Asker) clear(ctx context.Context, r *jobRun) {
 
 // refusal is the no of a command that ended with this code.
 func (a *Asker) refusal(code int, output []byte, cut bool) *NotNow {
-	said := lastLine(output, cut, a.hidden())
+	said := a.Hidden.said(a.Stack, a.Config, output, cut)
 	if said == "" {
 		said = fmt.Sprintf("exit %d with no output", code)
 	}
@@ -306,18 +304,7 @@ func (a *Asker) refusal(code int, output []byte, cut bool) *NotNow {
 }
 
 func (a *Asker) failed(why string) *NotNow {
-	return &NotNow{CheckFailed: true, Said: lastLine([]byte(why), false, a.hidden())}
-}
-
-func (a *Asker) hidden() []string { return hiddenValues(a.Config, a.Hidden) }
-
-// hiddenValues are the values left out of what a job says.
-func hiddenValues(cfg *Config, beside []string) []string {
-	data, err := json.Marshal(cfg)
-	if err != nil {
-		return beside
-	}
-	return slices.Concat(beside, config.KnownValues(nil, data))
+	return &NotNow{CheckFailed: true, Said: a.Hidden.reason(a.Stack, a.Config, why)}
 }
 
 // lastLine is the last line of the output that is not blank, fit to be shown:

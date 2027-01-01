@@ -91,7 +91,7 @@ func (a *applyRun) ask(ctx context.Context, plan Plan, bindRoot string) error {
 		return nil
 	}
 	if a.asker == nil {
-		a.asker = &core.Asker{Engine: a.engine, Stack: a.stack, Config: a.asking(), Anyway: a.req.StopAnyway, Hidden: a.ev.values}
+		a.asker = &core.Asker{Engine: a.engine, Stack: a.stack, Config: a.asking(), Anyway: a.req.StopAnyway, Hidden: a.hiding()}
 	}
 	err := a.asker.Ask(ctx, a.down)
 	no, ok := errors.AsType[*core.NotNowError](err)

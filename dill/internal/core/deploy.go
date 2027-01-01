@@ -55,8 +55,8 @@ type DeployOptions struct {
 	Ask bool
 	// StopAnyway names services whose failed beforeStop job stops nothing.
 	StopAnyway []string
-	// Hidden are values left out of what such a job says, as [Around.Hidden].
-	Hidden []string
+	// Hidden is what is left out of what such a job says.
+	Hidden Hiding
 }
 
 // Selection is which services a deployment is about.
