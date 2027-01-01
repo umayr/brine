@@ -21,6 +21,18 @@ func (s *Service) Fix(file map[string][]string) {
 	_, _ = s.List() // resolves the names for Identities
 }
 
+// FixFoundations makes the foundations of the settings file those given, in
+// order. An empty listing leaves the saved ones as they are.
+func (s *Service) FixFoundations(at []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(at) == 0 {
+		s.fileFoundations = nil
+		return
+	}
+	s.fileFoundations = slices.Clone(at)
+}
+
 // CheckFile refuses a group of the settings file as Save would, and a member
 // that does not say a stack's host and name.
 func CheckFile(name string, stacks []string) error {
@@ -33,10 +45,34 @@ func CheckFile(name string, stacks []string) error {
 		return Invalid("List each stack once")
 	}
 	for _, member := range stacks {
-		host, name, ok := strings.Cut(member, "/")
-		if !ok || !hosts.ValidName(host) && !store.ValidHostID(host) || store.ValidateStackName(name) != nil {
-			return Invalid(fmt.Sprintf(`%q is not a stack's host and name, such as "nas/web"`, member))
+		if err := checkAt(member); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// CheckFoundations refuses the foundations of the settings file as Save would.
+func CheckFoundations(stacks []string) error {
+	switch {
+	case len(stacks) > MaxFoundations:
+		return Invalid("Brine keeps at most 20 foundations")
+	case len(slices.Compact(slices.Sorted(slices.Values(stacks)))) != len(stacks):
+		return Invalid("List each stack once")
+	}
+	for _, member := range stacks {
+		if err := checkAt(member); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkAt refuses a member that does not say a stack's host and name.
+func checkAt(member string) error {
+	host, name, ok := strings.Cut(member, "/")
+	if !ok || !hosts.ValidName(host) && !store.ValidHostID(host) || store.ValidateStackName(name) != nil {
+		return Invalid(fmt.Sprintf(`%q is not a stack's host and name, such as "nas/web"`, member))
 	}
 	return nil
 }
@@ -73,7 +109,9 @@ func (s *Service) withFile(saved []Group) []Group {
 			chosen := slices.ContainsFunc(was.Stacks, func(m Member) bool { return m.At == stack && m.Chosen })
 			_, name, _ := strings.Cut(stack, "/")
 			g.Stacks = append(g.Stacks, Member{Stack: id, Name: name, At: stack, Identity: identity, Chosen: chosen, Unreadable: err != nil})
-			ids = append(ids, identity)
+			if identity != "" {
+				ids = append(ids, identity)
+			}
 		}
 		s.resolved[g.ID] = ids
 		out = append(out, g)
