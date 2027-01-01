@@ -99,6 +99,16 @@ func (a *Authenticator) Resume(ctx context.Context, g Grant, stack store.StackID
 	return withInfo(ctx, info), true
 }
 
+// ResumeAll is Resume for work over any stack: false unless whoever g is may
+// deploy every stack now.
+func (a *Authenticator) ResumeAll(ctx context.Context, g Grant) (context.Context, bool) {
+	info, lines, ok := a.resume(g)
+	if !ok || lines != nil || info.limit != nil || info.role < RoleDeployer {
+		return ctx, false
+	}
+	return withInfo(ctx, info), true
+}
+
 // resume also gives the lines of a held person, whose role is then the most any
 // of them gives.
 func (a *Authenticator) resume(g Grant) (requestInfo, []Line, bool) {
