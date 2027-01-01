@@ -31,3 +31,9 @@
 @media (hover: none) {
   .ui-app .ui-kbd, .ed-keys, .ui-palette-foot, #palette .ui-kbd { display: none; }
 }
+/* A notice is lower than a button is elsewhere. On a phone its buttons are still pressed on the whole row. */
+.ui-app .ui-alert-actions .ui-button { min-block-size: var(--alert-act); padding-block: 0; }
+@media (max-width: 680px) {
+  .ui-app .ui-alert-actions .ui-button { position: relative; }
+  .ui-app .ui-alert-actions .ui-button::before { content: ""; position: absolute; inset: calc(-1 * (var(--space-1) + var(--border-width))) calc(-1 * var(--space-1)); }
+}

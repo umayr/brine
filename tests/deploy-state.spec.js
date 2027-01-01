@@ -132,16 +132,34 @@ for (const width of [1440, 390]) {
         const range = document.createRange(); range.selectNodeContents(box.querySelector('.ui-alert-text'));
         const line = [...range.getClientRects()].find(r => r.width > 2);
         const buttons = [...box.querySelectorAll(':scope > .ui-alert-actions .ui-button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect()), button = buttons.at(-1);
-        return { mark: mark.left - at.left, words: line.left - at.left, middle: mark.top + mark.height / 2 - at.top, button: button && [button.top - at.top, at.right - button.right], between: buttons.slice(1).map((b, i) => b.left - buttons[i].right) };
+        return { mark: mark.left - at.left, words: line.left - at.left, middle: mark.top + mark.height / 2 - at.top, height: button?.height, button: button && [button.top - at.top, at.right - button.right], between: buttons.slice(1).map((b, i) => b.left - buttons[i].right) };
       })));
     }
     expect(seen.length).toBeGreaterThan(2);
     for (const one of seen) {
       expect(one.mark).toBeCloseTo(12, 0);
       expect(one.words).toBeCloseTo(34, 0);
-      expect(one.middle).toBeCloseTo(width > 680 ? 22 : 26, 0);
+      expect(one.middle).toBeCloseTo(width > 680 ? 18 : 22, 0);
       if (one.button) for (const room of one.button) expect(room).toBeCloseTo(4, 0);
+      expect(one.height ?? (width > 680 ? 28 : 36)).toBeCloseTo(width > 680 ? 28 : 36, 0);
       for (const room of one.between) expect(room).toBeCloseTo(8, 0);
     }
   });
 }
+
+test('an action in a notice has no line until it is pointed at, and is darker while pressed', async ({ page }) => {
+  await page.goto(new URL('/', base).href);
+  const action = page.locator('.ui-alerts > .ui-alert .ui-button').first();
+  const look = () => action.evaluate(e => { const s = getComputedStyle(e); return { line: s.borderTopColor, fill: s.backgroundColor }; });
+  await expect(action).toBeVisible();
+  const rest = await look();
+  expect(rest.line).toBe('rgba(0, 0, 0, 0)');
+  await action.hover();
+  const hover = await look();
+  expect(hover.line).not.toBe(rest.line);
+  expect(hover.fill).toBe(rest.fill);
+  await page.mouse.down();
+  expect((await look()).fill).not.toBe(rest.fill);
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+});
