@@ -16,16 +16,18 @@ import (
 // A tone that is not known is never shown as fine.
 func markKind(tone string) string {
 	switch tone {
-	case "ok", "off", "wrong", "waiting", "unknown", "reading", "running", "done":
+	case "ok", "off", "wrong", "waiting", "info", "unknown", "reading", "running", "done":
 		return tone
 	case "success":
 		return "ok"
 	case "neutral":
 		return "off"
-	case "err", "error", "warn", "warning":
+	case "err", "error":
 		return "wrong"
-	case "info", "run":
+	case "warn", "warning":
 		return "waiting"
+	case "run":
+		return "running"
 	}
 	return "unknown"
 }
@@ -37,6 +39,8 @@ func levelName(level string) string {
 		return "Wrong"
 	case "waiting":
 		return "Waiting"
+	case "info":
+		return "Info"
 	case "reading":
 		return "Reading"
 	case "running":
@@ -182,25 +186,18 @@ func attr(pairs ...any) (template.HTMLAttr, error) {
 }
 
 // noticeLevel is the alert level of an outcome told by its tone and title. One
-// that says it is not known is never shown as merely wrong or waiting.
+// that says it is not known is never shown as anything else.
 func noticeLevel(tone, title string) string {
 	lower := strings.ToLower(title)
 	switch {
 	case tone == "unknown" || strings.Contains(lower, "unknown") || strings.Contains(lower, "not known") || strings.Contains(lower, "not confirmed") || strings.Contains(lower, "unavailable") || strings.Contains(lower, "not answer") || strings.Contains(lower, "not connected") || strings.Contains(lower, "disconnected"):
 		return "unknown"
-	case tone == "info" || tone == "ok":
+	case tone == "ok" || tone == "success":
+		return "done"
+	case tone == "info":
+		return "info"
+	case tone == "warn":
 		return "waiting"
 	}
 	return "wrong"
-}
-
-// autoTone is the tone of an automatic deploy that did not succeed.
-func autoTone(state string) string {
-	switch state {
-	case "failed":
-		return "err"
-	case "unknown":
-		return "unknown"
-	}
-	return "warn"
 }

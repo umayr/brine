@@ -275,7 +275,7 @@ func (h *hostPages) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *htt
 	case err != nil:
 		out = &clearOutcome{Tone: "err", Title: "Clear failed", Text: fmt.Sprintf("Deleted %d samples of %s before the failure. %s Recording is unaffected.", n, scope, err.Error())}
 	case n == 0:
-		out = &clearOutcome{Tone: "warn", Title: "Nothing cleared", Text: fmt.Sprintf("No samples of %s were older than %d days.", scope, days)}
+		out = &clearOutcome{Tone: "info", Title: "Nothing cleared", Text: fmt.Sprintf("No samples of %s were older than %d days.", scope, days)}
 	}
 	h.render(w, "settings/metrics-history-clear.html", &metricsHistoryClearData{pageData: h.head(r, "settings"), Outcome: out})
 }

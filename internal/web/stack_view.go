@@ -124,7 +124,7 @@ func summarizeStack(stack string, containers []engine.ContainerInfo, available b
 	case s.Up == 0:
 		s.Tone, s.Label, s.Chip = "neutral", "Stopped", chipStopped
 	case len(s.Problems) > 0:
-		s.Tone, s.Label, s.Chip = "warn", "Degraded", chipAttention
+		s.Tone, s.Label, s.Chip = "err", "Degraded", chipAttention
 		s.Reason = fmt.Sprintf("%d of %d containers need attention.", len(s.Problems), s.Total)
 	default:
 		s.Tone, s.Label, s.Chip = "warn", "Partial", chipAttention

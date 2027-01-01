@@ -175,7 +175,7 @@ var stepStates = map[runs.State][2]string{
 var executionStates = map[runs.State][2]string{
 	runs.Planning: {"run", "Planning"}, runs.Planned: {"neutral", "Planned, not started"}, runs.Blocked: {"err", "Cannot be started"},
 	runs.Running: {"run", "Running"}, runs.Done: {"ok", "Succeeded"}, runs.Stopped: {"err", "Stopped"},
-	runs.Interrupted: {"warn", "Interrupted: Brine stopped"}, runs.Skipped: {"warn", "Skipped"},
+	runs.Interrupted: {"err", "Interrupted: Brine stopped"}, runs.Skipped: {"warn", "Skipped"},
 }
 
 func stateWords[S ~string](table map[S][2]string, state S) (string, string) {

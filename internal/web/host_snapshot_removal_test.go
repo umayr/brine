@@ -256,7 +256,7 @@ func TestDeferredStorageCheckIsNeutral(t *testing.T) {
 			r := rollbackRig(t, target)
 			r.host.Checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{storageCheck("deferred", "read when deploying")}}
 			review := r.plan(nil)
-			hasAll(t, "review", review, `ui-word-waiting">checked when deploying<`, "data-host-apply-button")
+			hasAll(t, "review", review, `ui-word-info">checked when deploying<`, "data-host-apply-button")
 			hasNone(t, "review", review, "data-host-checks-passed", "A check failed", "data-host-apply-button disabled")
 		})
 	}

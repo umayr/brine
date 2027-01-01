@@ -32,14 +32,14 @@ func capitalize(s string) string { return findings.Capitalize(s) }
 // deploys.ClassWord; what the engine reported stands beside it.
 var containerClasses = map[string]containerClassification{
 	"running":    {Group: "running", Tone: "ok"},
-	"unhealthy":  {Group: "problems", Tone: "warn"},
-	"restarting": {Group: "problems", Tone: "warn"},
-	"waiting":    {Group: "problems", Tone: "warn"},
-	"cutoff":     {Group: "problems", Tone: "warn"},
+	"unhealthy":  {Group: "problems", Tone: "err"},
+	"restarting": {Group: "problems", Tone: "err"},
+	"waiting":    {Group: "problems", Tone: "err"},
+	"cutoff":     {Group: "problems", Tone: "err"},
 	"failed":     {Group: "problems", Tone: "err"},
 	"killed":     {Group: "problems", Tone: "err"},
-	"aside":      {Group: "stopped", Tone: "warn"},
-	"paused":     {Group: "stopped", Tone: "warn"},
+	"aside":      {Group: "stopped", Tone: "err"},
+	"paused":     {Group: "stopped", Tone: "neutral"},
 	"stopped":    {Group: "stopped", Tone: "neutral"},
 	"completed":  {Group: "stopped", Tone: "neutral"},
 	"unknown":    {Group: "unknown", Tone: "unknown"},
@@ -72,10 +72,5 @@ func restartCount(n *uint64) string {
 	return strconv.FormatUint(*n, 10)
 }
 
-// Mark is the state's ui/mark kind. A paused container was paused on purpose.
-func (c containerClassification) Mark() string {
-	if c.Class == "paused" {
-		return "off"
-	}
-	return markKind(c.Tone)
-}
+// Mark is the state's ui/mark kind.
+func (c containerClassification) Mark() string { return markKind(c.Tone) }

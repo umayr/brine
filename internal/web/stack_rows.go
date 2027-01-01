@@ -29,11 +29,13 @@ const (
 	levelReading = "reading"
 	// levelRunning is something under way, with nothing wrong.
 	levelRunning = "running"
-	levelOff     = "off"
-	levelOK      = "ok"
+	// levelInfo is news: nothing is wrong and nobody has to act.
+	levelInfo = "info"
+	levelOff  = "off"
+	levelOK   = "ok"
 )
 
-var levelRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelReading: 1, levelWaiting: 2, levelRunning: 2, levelOff: 3, levelOK: 4}
+var levelRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelReading: 1, levelWaiting: 2, levelRunning: 2, levelInfo: 3, levelOff: 4, levelOK: 5}
 
 // stackPip is one container of a stack: run, warn, err, stop, unknown or stale
 // (last reported by a host that does not answer).
@@ -192,16 +194,16 @@ func (h *stackPages) stackRowOf(r *http.Request, stack *store.Stack, on hostRead
 	said = append(said, running...)
 	switch m, err := h.moves.moveOf(stack); {
 	case err == nil && m != nil && (m.Waits() || m.Active()) && auth.Held(r.Context()):
-		said = append(said, saying{levelWaiting, "being moved"})
+		said = append(said, saying{levelRunning, "being moved"})
 	case err != nil:
 		said = append(said, saying{levelUnknown, "its move cannot be read"})
 	case m != nil && m.Waits():
 		said = append(said, saying{levelWrong, "move waits for you"})
 	case m != nil && m.Active():
-		said = append(said, saying{levelWaiting, "moving to " + m.To.Name})
+		said = append(said, saying{levelRunning, "moving to " + m.To.Name})
 	}
 	if words := updateWords(row.Updates, row.PinOutdated); words != "" {
-		said = append(said, saying{levelWaiting, words})
+		said = append(said, saying{levelInfo, words})
 	}
 	if row.PinOutdated > 0 && !h.readOnly(stack) {
 		row.EditHref = stackHref(row.At) + "/edit"
@@ -218,6 +220,8 @@ func (h *stackPages) stackRowOf(r *http.Request, stack *store.Stack, on hostRead
 			level = levelWrong
 		case "unknown":
 			level = levelUnknown
+		case "waits": // for a job, after which it goes on by itself
+			level = levelInfo
 		}
 		said = append(said, saying{level, "auto-deploy " + s.State})
 	}

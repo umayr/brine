@@ -442,7 +442,7 @@ func (h *deployPages) hostRecordAction(action string) http.HandlerFunc {
 			if old, e := h.Deploys.SeenRecord(r.Context(), stack.ID, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
 				stack.Approval != nil && stack.Approval.Required && old.PlannedBy != auth.By(r.Context()) {
 				if r.PostFormValue("planned_by") != old.PlannedBy {
-					h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not discarded", Text: "This plan is " + personName(old.PlannedBy) + "'s and waits for approval. Show it from the stack page to discard it."})
+					h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Not discarded", Text: "This plan is " + personName(old.PlannedBy) + "'s and waits for approval. Show it from the stack page to discard it."})
 					return
 				}
 				audit.NoteOption(r.Context(), "plan of "+old.PlannedBy)

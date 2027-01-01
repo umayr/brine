@@ -55,7 +55,7 @@
   // A notice made by a script, as ui/alert makes one: append words and links to
   // .text and put .box on the page. Level is one of ui/alert's; why is the reason,
   // which opens in place, and then .text is inside the button that opens it.
-  const levels = { wrong: 'Wrong', waiting: 'Waiting', running: 'Working', done: 'Done' };
+  const levels = { wrong: 'Wrong', waiting: 'Waiting', info: 'Info', running: 'Working', done: 'Done' };
   let opened = 0;
   function alert(doc, level, role, why) {
     const box = doc.createElement('div');

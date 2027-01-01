@@ -56,10 +56,12 @@ func (s autoStatus) Tone() string {
 	switch s.State {
 	case "succeeded":
 		return "ok"
-	case "failed":
+	case "failed", "refused":
 		return "err"
-	case "refused", "waiting", "waits", "superseded":
+	case "waiting", "superseded":
 		return "warn"
+	case "waits":
+		return "info"
 	}
 	return "unknown"
 }

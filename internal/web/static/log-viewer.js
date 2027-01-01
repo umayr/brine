@@ -201,7 +201,7 @@
     if (!url) return;
     const follow = followToggle.checked;
     if (again) lost = true;
-    else setStatus(follow ? 'connecting' : 'reading', 'waiting');
+    else setStatus(follow ? 'connecting' : 'reading', 'reading');
     const stream = new EventSource(address(follow, again));
     const began = Date.now();
     source = stream;

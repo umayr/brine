@@ -4,7 +4,7 @@
 .ui-meter svg { display: block; width: 100%; height: 100%; fill: var(--meter-fill); }
 .ui-meter-value { font-weight: var(--font-weight-normal); }
 .ui-meter-hot { --meter-fill: var(--status-warn); }
-.ui-meter-hot .ui-meter-value { color: var(--status-warn); font-weight: var(--font-weight-semibold); }
+.ui-meter-hot .ui-meter-value { color: var(--status-warn-text); font-weight: var(--font-weight-semibold); }
 .ui-meter-stale .ui-meter { background: none; border-top: 3px dotted var(--status-unknown); }
 .ui-meter-stale .ui-meter svg { display: none; }
 .ui-meter-stale .ui-meter-value { text-decoration: underline dotted; text-underline-offset: 3px; }

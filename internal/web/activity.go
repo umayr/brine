@@ -38,7 +38,7 @@ var activityOutcomes = []struct{ Key, Label, Tone string }{
 	{outFailed, "Failed", "err"},
 	{outUnknown, "Unknown", "unknown"},
 	{outPending, "In progress", "run"},
-	{outRefused, "Refused", "warn"},
+	{outRefused, "Refused", "err"},
 }
 
 func outcomeTone(key string) string {

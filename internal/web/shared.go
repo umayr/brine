@@ -23,13 +23,13 @@ import (
 )
 
 // renderAlert writes what an action did, for an HTMX swap target: an error as
-// an alert, anything else as a line or a waiting alert.
+// an alert, anything else as a line or as news.
 func (h *Handler) renderAlert(w http.ResponseWriter, alertType, msg string) {
 	if alertType == "error" {
 		audit.Failed(w)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	level := "waiting"
+	level := levelInfo
 	switch alertType {
 	case "success":
 		level = "done"

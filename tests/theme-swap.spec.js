@@ -39,7 +39,7 @@ for (const mode of ['dark', 'light']) {
       probe.id = 'theme-probe';
       probe.innerHTML = '<a href="#theme-probe" id="probe-link">Probe link</a><button type="button" class="ui-button ui-button-primary" id="probe-primary">Primary</button>'
         + '<button type="button" class="ui-button" id="probe-secondary">Secondary</button><span class="ui-mark ui-mark-ok" id="probe-ok"></span>'
-        + '<span class="ui-word ui-word-wrong" id="probe-err">Err</span>';
+        + '<span class="ui-mark ui-mark-wrong" id="probe-err"></span>';
       document.body.prepend(probe);
     });
 
@@ -60,9 +60,9 @@ for (const mode of ['dark', 'light']) {
     const secondary = page.locator('#probe-secondary');
     await expect(secondary).toHaveCSS('background-color', rgb(t['--n-1']));
     await expect(secondary).toHaveCSS('color', rgb(t['--n-9']));
-    // Marks and words follow the status hues, and the state bar segment does too.
+    // Marks follow the status hues.
     expect(await page.locator('#probe-ok').evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe(rgb(t['--hue-ok']));
-    await expect(page.locator('#probe-err')).toHaveCSS('color', rgb(t['--hue-err']));
+    expect(await page.locator('#probe-err').evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe(rgb(t['--hue-err']));
     // Focus ring: reached with the keyboard, drawn in the new accent.
     await page.keyboard.press('Tab');
     await expect(page.locator('#probe-link')).toBeFocused();

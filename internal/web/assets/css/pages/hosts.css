@@ -53,7 +53,7 @@
 .hosts-fieldset legend { padding: 0 0 var(--space-1); }
 .hosts-choice { justify-content: flex-start; gap: var(--space-2); flex-wrap: wrap; cursor: pointer; }
 .hosts-choice .ui-label-hint { flex-basis: 100%; margin-left: calc(var(--space-4) + var(--space-2)); }
-.hosts-warning { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: color-mix(in srgb, var(--status-warn) var(--mix-wash), transparent); color: var(--text-default); font-size: var(--font-size-sm); }
+.hosts-warning { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--status-warn-line); border-radius: var(--radius-control); background: var(--alert-waiting-tint); color: var(--text-default); font-size: var(--font-size-sm); }
 .hosts-warning[hidden] { display: none; }
 .hosts-command-wrap { display: grid; justify-items: start; gap: var(--space-2); }
 .hosts-command-wrap > * { margin: 0; max-width: 100%; }

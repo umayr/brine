@@ -84,24 +84,28 @@ func (i attentionItem) On() string {
 // peopleHref is where the items about people lead. None of them is a failure.
 const peopleHref = "/settings/people"
 
-// Level is the item's alert level: something wrong, not known, or only waiting.
+// Level is the item's alert level: something wrong, not known, waiting for a
+// person, or only news.
 func (i attentionItem) Level() string {
 	switch {
 	case i.Href == peopleHref:
-		return "waiting"
+		return levelWaiting
 	case i.Sev == attentionErr:
-		return "wrong"
+		return levelWrong
 	case i.Sev == attentionUnknown:
-		return "unknown"
+		return levelUnknown
 	}
 	switch i.Kind {
-	case "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Proposal to review", "Proposals to review", "Webhook retrying", "Backup overdue", "Trigger expired", "No backup":
-		return "waiting"
+	case "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Proposal to review", "Proposals to review", "Backup overdue", "Trigger expired", "No backup":
+		return levelWaiting
+	case "Webhook retrying", "Moving to another host":
+		return levelInfo
 	}
-	return "wrong"
+	return levelWrong
 }
 
-// rank orders the queue: wrong, not known, waiting; a failure before a warning.
+// rank orders the queue: wrong, not known, waiting, news; a failure before a
+// warning.
 func (i attentionItem) rank() int {
 	switch i.Level() {
 	case "wrong":
@@ -111,8 +115,10 @@ func (i attentionItem) rank() int {
 		return 1
 	case "unknown":
 		return 2
+	case "waiting":
+		return 3
 	}
-	return 3
+	return 4
 }
 
 // Actions is the one thing the item's alert offers.
@@ -126,13 +132,13 @@ func (i attentionItem) Actions() []alertAction {
 
 // highestLevel is the level the header's count shows.
 func highestLevel(items []attentionItem) string {
-	level := "waiting"
+	level := levelInfo
 	for _, item := range items {
-		switch item.Level() {
-		case "wrong":
-			return "wrong"
-		case "unknown":
-			level = "unknown"
+		switch l := item.Level(); {
+		case l == levelWrong:
+			return levelWrong
+		case levelRank[l] < levelRank[level]:
+			level = l
 		}
 	}
 	return level

@@ -26,7 +26,7 @@
     {{template "ui/row-end"}}
     {{template "ui/save" (dict "Answer" "reliability-result")}}
   </fieldset></form>
-  {{range .Without}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "Not done on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reliability-without" ""))}}{{end}}
+  {{range .Without}}{{template "ui/alert" (dict "Level" "info" "Text" (printf "Not done on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reliability-without" ""))}}{{end}}
   {{end}}
   {{with .Zone}}
   <section aria-labelledby="zone-title">

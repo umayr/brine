@@ -14,7 +14,14 @@ test('default text and semantic status palettes have readable contrast in both t
       const contrast=(a,b)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
       const out={};
       for(const fg of ['--text-default','--text-muted','--text-dim'])for(const bg of ['--surface-bg','--surface-panel'])out[fg+' on '+bg]=contrast(channels(fg),channels(bg));
-      for(const name of ['ok','warn','err','info']){const fg=channels('--status-'+name),panel=channels('--surface-panel'),mix=.1;out[name+' badge']=contrast(fg,fg.map((v,i)=>v*mix+panel[i]*(1-mix)));}
+      // A notice's tint on the page or a panel: its words are ordinary ones, and its tone draws only the mark and line.
+      const tint=parseFloat(css.getPropertyValue('--pal-tint'))/100;
+      for(const name of ['warn','err','info'])for(const bg of ['--surface-bg','--surface-panel']){
+        const tone=channels('--status-'+name),under=tone.map((v,i)=>v*tint+channels(bg)[i]*(1-tint));
+        for(const fg of ['--text-default','--text-muted'])out[fg+' on the '+name+' tint, '+bg]=contrast(channels(fg),under);
+        out['the '+name+' mark on its tint, '+bg]=contrast(tone,under)*1.5; // 3:1 is enough for a mark
+      }
+      const ok=channels('--status-ok'),panel=channels('--surface-panel');out['ok badge']=contrast(ok,ok.map((v,i)=>v*.1+panel[i]*.9));
       out['a field\'s border']=contrast(channels('--line-control'),channels('--surface-bg'))*1.5; // 3:1 is enough for a line
       return out;
     });
@@ -56,7 +63,7 @@ test('toast duration is controlled by the theme and messages stay plain text',as
     document.documentElement.style.setProperty('--toast-duration','500ms');
     showToast('<img src=x onerror="window.injected=true">','info');
   });
-  await expect(page.locator('#toasts .ui-alert-waiting')).toContainText('<img');
+  await expect(page.locator('#toasts .ui-alert-info')).toContainText('<img');
   await expect(page.locator('#toasts img')).toHaveCount(0);
   expect(await page.evaluate(()=>window.injected)).toBeUndefined();
   await expect(page.locator('#toasts .ui-alert')).toHaveCount(0,{timeout:2000});

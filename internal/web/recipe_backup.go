@@ -129,7 +129,7 @@ func (h *backupPages) readRecipeBackup(ctx context.Context, stack *store.Stack) 
 		p.Jobs = append(p.Jobs, backupChoice{p.Chosen, p.Chosen})
 	}
 	p.BackedUp = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return !l.Paused })
-	p.Following = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return l.Tone == "waiting" || l.Tone == "running" })
+	p.Following = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return l.Tone == "info" || l.Tone == "running" })
 	return p
 }
 

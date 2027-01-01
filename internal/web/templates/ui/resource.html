@@ -46,7 +46,7 @@
   </ul>{{end}}
 </section>{{end}}
 
-{{define "resource-use"}}{{if eq . "unavailable"}} <span class="ui-word ui-word-unknown">use unknown</span>{{else if eq . "unused-candidate"}} <span class="ui-word ui-word-waiting">probably unused</span>{{end}}{{end}}
+{{define "resource-use"}}{{if eq . "unavailable"}} <span class="ui-word ui-word-unknown">use unknown</span>{{else if eq . "unused-candidate"}} <span class="ui-word ui-word-info">probably unused</span>{{end}}{{end}}
 {{define "resource-why"}}{{if eq . "unavailable"}}<p>Whether anything uses it could not be read.</p>{{else if eq . "unused-candidate"}}<p>The engine sees nothing that uses it now. That can change at any time, and it is not proof that removing it is safe.</p>{{end}}{{end}}
 {{define "resource-kind"}}{{with .Driver}}<div><dt>Driver</dt><dd>{{.}}</dd></div>{{end}}{{with .Scope}}<div><dt>Scope</dt><dd>{{.}}</dd></div>{{end}}{{end}}
 

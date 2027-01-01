@@ -415,7 +415,7 @@ func stopping(run host.JobRunRecord) bool {
 func runMark(run host.JobRunRecord) (mark, word string) {
 	switch run.State {
 	case host.JobRunWaiting:
-		return "waiting", "Waiting"
+		return "info", "Waiting" // for another job; it starts by itself
 	case host.JobRunRunning:
 		if stopping(run) {
 			return "running", "Stopping"

@@ -566,7 +566,7 @@ func (h *deployPages) stackMessage(ctx context.Context, stack *store.Stack, err 
 // as the host gave them.
 func (h *Handler) hostMessage(ctx context.Context, err error) hostNoticeData {
 	err = hostdeploy.ShownError(ctx, err)
-	n := hostNoticeData{Tone: "warn", Title: "Not done"}
+	n := hostNoticeData{Tone: "err", Title: "Not done"}
 	var refused *hostdeploy.Refused
 	var blocked *hostdeploy.BlockedError
 	var jobs *hostdeploy.JobsError
@@ -729,18 +729,18 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	host, deployable := h.Deploys.Host(stack)
 	if !deployable {
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
 		return
 	}
 	action := hostdeploy.Action(r.PostFormValue("action"))
 	// A save is only Brine's backup, never reviewed.
 	if !hostdeploy.KnownAction(action) || action == hostdeploy.ActionSave {
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "That action is not available for host stacks."})
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Not done", Text: "That action is not available for host stacks."})
 		return
 	}
 	goBack := r.PostFormValue("goback")
 	if goBack != "" && action != "" && action != hostdeploy.ActionUp {
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "Only a deploy goes back to an earlier version. Nothing was sent."})
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Not done", Text: "Only a deploy goes back to an earlier version. Nothing was sent."})
 		return
 	}
 	if action == hostdeploy.ActionUpdate && !h.Deploys.EngineBlocked(stack) {
@@ -757,7 +757,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 		DeleteData: r.PostFormValue("volumes") == "delete",
 	}
 	if err := dataChoices(r, &in); err != nil {
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})
 		return
 	}
 	in.GoBack = goBack
@@ -778,7 +778,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 	err = hostdeploy.ShownError(r.Context(), err)
 	switch timeout := (*hostdeploy.TimeoutError)(nil); {
 	case errors.Is(err, deploys.ErrEngine):
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: h.hostEngineAlignment(stack).Warning + " Change the recipe's engine before planning. Nothing was sent."})
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Engine mismatch", Text: h.hostEngineAlignment(stack).Warning + " Change the recipe's engine before planning. Nothing was sent."})
 		return
 	case errors.Is(err, deploys.ErrVariables):
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
@@ -788,7 +788,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.As(err, &timeout):
 		// Whatever was under way, no review was stored.
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."})
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."})
 		return
 	}
 	if err != nil {

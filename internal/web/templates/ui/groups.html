@@ -41,7 +41,7 @@
   <div>
   {{template "ui/opens-start" (dict "ID" (printf "group-rule-%s" .ID))}}<span>Update rule{{if .Rule}}: {{.RuleForm.Form.Text}}{{end}}</span></button>
   <div id="group-rule-{{.ID}}" hidden>
-    {{if .RulesOff}}{{template "ui/alert" (dict "Level" "waiting" "Text" .RulesOff)}}{{end}}
+    {{if .RulesOff}}{{template "ui/alert" (dict "Level" "info" "Text" .RulesOff)}}{{end}}
     <p>Each stack in the group has this rule unless it has its own, also one added later. A stack that two groups with a rule hold has none until you choose on its page.</p>
     <form class="group-rule" hx-post="/settings/groups/{{.ID}}/rule" hx-target="#group-{{.ID}}" hx-swap="outerHTML">
       <input type="hidden" name="version" value="{{.Version}}">

@@ -304,6 +304,22 @@ test('component CSS contains no raw colour literals; colours come from theme tok
   }
 });
 
+test('the three levels that ask to be looked at have three marks and three tones', () => {
+  const marks = stripComments(read('internal/web/assets/css/components/mark.css'));
+  const alerts = stripComments(read('internal/web/assets/css/components/alert.css'));
+  const theme = read('internal/web/static/theme.css');
+  const levels = ['wrong', 'waiting', 'info'].map(level => {
+    const symbol = marks.match(new RegExp(`\\.ui-mark-${level}::before \\{[^}]*?[; ]mask: var\\((--symbol-[a-z]+)\\)`))[1];
+    const mark = marks.match(new RegExp(`--mark-${level}: var\\((--status-[a-z]+)\\)`))[1];
+    const alert = alerts.match(new RegExp(`\\.ui-alert-${level} \\{[^}]*--alert-tone: var\\((--status-[a-z]+)\\)`))[1];
+    assert.equal(alert, mark, `${level}: the mark and the notice have one tone`);
+    const icon = theme.match(new RegExp(`${symbol}: url\\("/static/([^"]+)"\\)`))[1];
+    return { shape: read(`internal/web/static/${icon}`), tone: theme.match(new RegExp(`${mark}: var\\((--hue-[a-z]+)\\)`))[1] };
+  });
+  assert.equal(new Set(levels.map(level => level.shape)).size, 3, 'three shapes');
+  assert.deepEqual(levels.map(level => level.tone), ['--hue-err', '--hue-warn', '--hue-info']);
+});
+
 test('theme.css is tiered: both themes define the primitives; semantic tokens use only primitives', () => {
   const theme = read('internal/web/static/theme.css');
   const tier1 = theme.slice(theme.indexOf('TIER 1: PRIMITIVES'), theme.indexOf('TIER 2: SEMANTIC'));
