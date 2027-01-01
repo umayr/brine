@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
@@ -57,16 +58,42 @@ func caClient(shared *http.Client, file *CAFile, pem, prefix string) (*http.Clie
 }
 
 // clientFromPEM trusts the certificates in pem, or the shared client when pem
-// is empty.
+// is empty. Only CERTIFICATE blocks are accepted: a private key pasted with the
+// certificate must never be saved, backed up or shown.
 func clientFromPEM(shared *http.Client, pem []byte, prefix, field string) (*http.Client, error) {
 	if len(pem) == 0 {
 		return shared, nil
+	}
+	if !onlyCertificates(pem) {
+		return nil, &ConfigError{prefix + field + " must hold only certificates in PEM form"}
 	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(pem) {
 		return nil, &ConfigError{prefix + field + " must hold certificates in PEM form"}
 	}
 	return newHTTPClient(nil, roots), nil
+}
+
+// onlyCertificates reports whether data holds one or more CERTIFICATE blocks
+// and nothing else, ignoring whitespace.
+func onlyCertificates(data []byte) bool {
+	rest := data
+	blocks := 0
+	for {
+		rest = bytes.TrimSpace(rest)
+		if len(rest) == 0 {
+			return blocks > 0
+		}
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			return false
+		}
+		if block.Type != "CERTIFICATE" {
+			return false
+		}
+		blocks++
+	}
 }
 
 // newHTTPClient trusts the system's certificates when roots is nil.

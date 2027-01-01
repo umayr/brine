@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"syscall"
 
@@ -39,7 +40,8 @@ type Connection struct {
 	// change or remove.
 	FromFile bool
 	// NeedsCredential is a saved connection whose credential did not survive a
-	// restore: it must be given again before it works.
+	// restore, or does not belong to the connection as it is now: it must be
+	// given again before it works.
 	NeedsCredential bool
 }
 
@@ -117,12 +119,17 @@ func decodeRule(err error) string {
 }
 
 // Providers serves managed secret bindings from the operator's file and the
-// owner's saved connections together. The saved ones change at once, atomically.
+// owner's saved connections together. The saved ones change at once, atomically:
+// one mutation lock covers read, compare, write and the snapshot swap, so two
+// changes cannot publish an older view last, and a change in the middle of a
+// batch never mixes two sets.
 type Providers struct {
 	fileCfg  secrets.Config // the operator's file; zero when there is none
 	fileErr  error          // why the file could not be read, when it is there
 	fileSet  bool           // the file is present and was read
 	store    *savedStore    // the owner's saved connections; nil without a data dir
+	savedErr error          // why the saved connections cannot be read, when they are there
+	mu       sync.Mutex     // held over a whole change: read, compare, write, swap
 	snapshot atomic.Pointer[snapshot]
 }
 
@@ -131,6 +138,25 @@ type snapshot struct {
 	registry *secrets.Registry
 	rows     []Connection
 }
+
+// View is one fixed set of connections for a batch of acquisitions. A batch
+// acquires everything through one view, so a change in the middle never mixes
+// two sets, and a token is never sent to an address other than the one it was
+// signed in with.
+type View interface {
+	Acquire(context.Context, secrets.Selector) (secrets.Value, error)
+}
+
+// Acquire reads one reference through this fixed view.
+func (s *snapshot) Acquire(ctx context.Context, sel secrets.Selector) (secrets.Value, error) {
+	if s == nil || s.registry == nil {
+		return secrets.Value{}, secrets.ErrInvalidSelector
+	}
+	return s.registry.Acquire(ctx, sel)
+}
+
+// View returns a fixed view of the connections as they are now.
+func (p *Providers) View() View { return p.snapshot.Load() }
 
 // Open reads the policy file alone, as before. An empty path means no
 // providers: nil, nil.
@@ -150,7 +176,9 @@ func Open(policyFile string) (*Providers, error) {
 
 // OpenService reads the policy file and the owner's saved connections together.
 // It is always non-nil, so connections can be saved even where Brine was started
-// without --secret-providers.
+// without --secret-providers. A saved file that is there but cannot be read does
+// not stop the start: the file's connections keep working and the page says the
+// saved ones are unreadable. The policy file goes on stopping the start.
 func OpenService(policyFile, dataDir string) (*Providers, error) {
 	p := &Providers{store: newSavedStore(dataDir)}
 	if policyFile != "" {
@@ -188,37 +216,14 @@ func (p *Providers) loadFile(policyFile string) error {
 	return nil
 }
 
-// reload rebuilds the merged snapshot. It fails where the file or the saved
-// connections cannot be read, and never overwrites either.
+// reload rebuilds the merged snapshot and swaps it in. A saved file that cannot
+// be read is kept out, not taken for none; the file's connections keep working.
 func (p *Providers) reload() error {
-	cfg := secrets.Config{Version: secrets.SchemaVersion, Connections: map[string]secrets.ConnectionConfig{}}
-	if p.fileSet {
-		cfg.Version = p.fileCfg.Version
+	conns, savedCreds, err := p.saved()
+	if err != nil {
+		return err
 	}
-	for id, c := range p.fileCfg.Connections {
-		cfg.Connections[id] = c
-	}
-	creds := secrets.Credentials{}
-	var saved []Saved
-	var savedCreds map[string]savedCredential
-	if p.store != nil {
-		var err error
-		if saved, savedCreds, err = p.store.list(); err != nil {
-			return err
-		}
-	}
-	// A saved connection without its credential (after a restore) is listed and
-	// shown as needing it again, but it is not in the registry: it must be given
-	// its credential before it works.
-	for _, sc := range saved {
-		c, ok := savedCreds[sc.ID]
-		if !ok {
-			continue
-		}
-		cfg.Connections[sc.ID] = sc.config()
-		creds[sc.ID] = c.secret()
-	}
-	registry, err := secrets.NewWithCredentials(cfg, creds)
+	snap, err := p.build(conns, savedCreds, nil, nil, "")
 	if err != nil {
 		var broken *secrets.ConfigError
 		if errors.As(err, &broken) {
@@ -226,9 +231,87 @@ func (p *Providers) reload() error {
 		}
 		return err
 	}
-	rows := connectionRows(p.fileCfg, saved, savedCreds)
-	p.snapshot.Store(&snapshot{registry: registry, rows: rows})
+	p.snapshot.Store(snap)
 	return nil
+}
+
+// saved reads the saved connections, or nothing where the file is unreadable,
+// and records why.
+func (p *Providers) saved() ([]Saved, map[string]savedCredential, error) {
+	if p.store == nil {
+		p.savedErr = nil
+		return nil, nil, nil
+	}
+	conns, creds, err := p.store.list()
+	if err != nil {
+		p.savedErr = err
+		return nil, nil, nil
+	}
+	p.savedErr = nil
+	return conns, creds, nil
+}
+
+// build makes the merged registry and rows from the file and the saved
+// connections, with one change applied: replace adds or replaces a saved
+// connection, removeID removes one. It is what a save validates before writing,
+// and what reload swaps in. A saved connection whose name the file has is
+// skipped, and a credential is used only where its identity matches.
+func (p *Providers) build(conns []Saved, savedCreds map[string]savedCredential, replace *Saved, replaceCred *secrets.Credential, removeID string) (*snapshot, error) {
+	cfg := secrets.Config{Version: secrets.SchemaVersion, Connections: map[string]secrets.ConnectionConfig{}}
+	if p.fileSet {
+		cfg.Version = p.fileCfg.Version
+	}
+	creds := secrets.Credentials{}
+	rows := make([]Connection, 0, len(p.fileCfg.Connections)+len(conns)+1)
+	for id, c := range p.fileCfg.Connections {
+		cfg.Connections[id] = c
+		rows = append(rows, Connection{ID: id, FromFile: true, Kind: kindOf(c), Endpoint: endpointOf(c), Scope: scopeOf(c), Folder: folderOf(c)})
+	}
+	replaced := false
+	for _, sc := range conns {
+		if sc.ID == removeID {
+			continue
+		}
+		if replace != nil && sc.ID == replace.ID {
+			sc = *replace
+		}
+		if _, fromFile := p.fileCfg.Connections[sc.ID]; fromFile {
+			continue // the file's wins; a saved one cannot take its name
+		}
+		effective, has := savedCreds[sc.ID]
+		if replace != nil && sc.ID == replace.ID {
+			replaced = true
+			if replaceCred != nil {
+				effective = savedCredential{ID: sc.ID, Token: replaceCred.Token, ClientID: replaceCred.ClientID, ClientSecret: replaceCred.ClientSecret}
+				has = true
+			} else {
+				has = false
+			}
+		}
+		use := has && effective.matches(sc)
+		rows = append(rows, Connection{ID: sc.ID, Kind: sc.displayKind(), Endpoint: sc.Endpoint, Scope: sc.scope(), Folder: sc.Folder, NeedsCredential: !use})
+		if use {
+			cfg.Connections[sc.ID] = sc.config()
+			creds[sc.ID] = effective.secret()
+		}
+	}
+	// A brand-new saved connection being added.
+	if replace != nil && removeID == "" && !replaced {
+		if _, fromFile := p.fileCfg.Connections[replace.ID]; !fromFile {
+			use := replaceCred != nil
+			rows = append(rows, Connection{ID: replace.ID, Kind: replace.displayKind(), Endpoint: replace.Endpoint, Scope: replace.scope(), Folder: replace.Folder, NeedsCredential: !use})
+			if use {
+				cfg.Connections[replace.ID] = replace.config()
+				creds[replace.ID] = *replaceCred
+			}
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
+	registry, err := secrets.NewWithCredentials(cfg, creds)
+	if err != nil {
+		return nil, err
+	}
+	return &snapshot{registry: registry, rows: rows}, nil
 }
 
 // Acquire reads one reference through the configured providers.
@@ -236,10 +319,13 @@ func (p *Providers) Acquire(ctx context.Context, s secrets.Selector) (secrets.Va
 	return p.snapshot.Load().registry.Acquire(ctx, s)
 }
 
-// ManagedConnections lists the connections a managed binding may use. Local
-// file sources are excluded because Dill reads files directly.
+// ManagedConnections lists the connections a managed binding may use. Local file
+// sources are excluded because Dill reads files directly, and a connection that
+// needs its credential again is not offered as if it worked.
 func (p *Providers) ManagedConnections() []Connection {
-	return slices.DeleteFunc(slices.Clone(p.snapshot.Load().rows), func(c Connection) bool { return c.Kind == "Local files" })
+	return slices.DeleteFunc(slices.Clone(p.snapshot.Load().rows), func(c Connection) bool {
+		return c.Kind == "Local files" || c.NeedsCredential
+	})
 }
 
 // Connections lists every configured connection.
@@ -264,6 +350,9 @@ func (p *Providers) Revision() string {
 // FileBroken is why the policy file is there but cannot be read, or nil.
 func (p *Providers) FileBroken() error { return p.fileErr }
 
+// SavedBroken is why the saved connections are there but cannot be read, or nil.
+func (p *Providers) SavedBroken() error { return p.savedErr }
+
 // Get returns one saved connection, without its credential, or false when it is
 // not saved (it may be from the file, or not there).
 func (p *Providers) Get(id string) (Saved, bool, error) {
@@ -282,15 +371,6 @@ func (p *Providers) Get(id string) (Saved, bool, error) {
 	return Saved{}, false, nil
 }
 
-// Credential returns one saved credential, for an edit that keeps it.
-func (p *Providers) Credential(id string) (secrets.Credential, bool, error) {
-	if p.store == nil {
-		return secrets.Credential{}, false, nil
-	}
-	c, ok, err := p.store.credential(id)
-	return c.secret(), ok, err
-}
-
 // Check validates one connection and its credential and tries it, so a save
 // that would fail can be refused first. Nothing is written.
 func (p *Providers) Check(c Saved, cred secrets.Credential) error {
@@ -303,9 +383,11 @@ func (p *Providers) Check(c Saved, cred secrets.Credential) error {
 }
 
 // Save validates and tries c, then saves it and its credential, only where the
-// saved connections are still as expect. A connection whose name the file takes
-// is refused.
-func (p *Providers) Save(c Saved, cred secrets.Credential, expect string) error {
+// saved connections are still as expect. add says this is a new connection: a
+// name that is already taken is refused. An edit cannot change the kind, and an
+// edit that changes the address or authority must give the credential again; an
+// edit that does not may leave the field empty and keep the saved credential.
+func (p *Providers) Save(c Saved, typed secrets.Credential, expect string, add bool) error {
 	if p.store == nil {
 		return ErrNoStore
 	}
@@ -315,17 +397,105 @@ func (p *Providers) Save(c Saved, cred secrets.Credential, expect string) error 
 	if expect != p.Revision() {
 		return ErrChanged
 	}
-	if err := p.Check(c, cred); err != nil {
+
+	// Try the connection first, with the credential as it stands, without
+	// holding the mutation lock.
+	probe, err := p.peekCredential(c, typed, add)
+	if err != nil {
 		return err
 	}
-	if err := p.store.save(c, savedCredential{ID: c.ID, Token: cred.Token, ClientID: cred.ClientID, ClientSecret: cred.ClientSecret}, expect); err != nil {
+	if err := p.Check(c, probe); err != nil {
+		return err
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	conns, savedCreds, err := p.store.list()
+	if err != nil {
+		return err
+	}
+	if p.store.revision(conns) != expect {
+		return ErrChanged
+	}
+	cred, err := resolveCredential(conns, savedCreds, c, typed, add)
+	if err != nil {
+		return err
+	}
+	// Build the would-be state before writing anything.
+	if _, err := p.build(conns, savedCreds, &c, cred, ""); err != nil {
+		return err
+	}
+	if err := p.store.put(c, toSavedCredential(c, cred)); err != nil {
 		return err
 	}
 	return p.reload()
 }
 
+// peekCredential resolves the credential to try with, reading the saved one
+// where the field is left empty and nothing sensitive changed.
+func (p *Providers) peekCredential(c Saved, typed secrets.Credential, add bool) (secrets.Credential, error) {
+	conns, savedCreds, err := p.store.list()
+	if err != nil {
+		return secrets.Credential{}, err
+	}
+	cred, err := resolveCredential(conns, savedCreds, c, typed, add)
+	if err != nil {
+		return secrets.Credential{}, err
+	}
+	if cred == nil {
+		return secrets.Credential{}, nil
+	}
+	return *cred, nil
+}
+
+// resolveCredential resolves the credential a save writes: the typed one, or,
+// for an edit that leaves it empty and changes nothing sensitive, the saved one.
+// It refuses an add whose name is taken and an edit that changes the kind.
+func resolveCredential(conns []Saved, savedCreds map[string]savedCredential, c Saved, typed secrets.Credential, add bool) (*secrets.Credential, error) {
+	var existing *Saved
+	for i := range conns {
+		if conns[i].ID == c.ID {
+			existing = &conns[i]
+			break
+		}
+	}
+	empty := typed.Token == "" && typed.ClientID == "" && typed.ClientSecret == ""
+	if add {
+		if existing != nil {
+			return nil, ErrTaken
+		}
+		return &typed, nil
+	}
+	if existing == nil {
+		return nil, ErrNotFound
+	}
+	if existing.Kind != c.Kind {
+		return nil, ErrKindChange
+	}
+	sensitive := existing.Endpoint != c.Endpoint || existing.CAPem != c.CAPem
+	switch {
+	case sensitive && empty:
+		return nil, ErrCredentialAgain
+	case !sensitive && empty:
+		if cred, ok := savedCreds[c.ID]; ok && cred.matches(*existing) {
+			kept := cred.secret()
+			return &kept, nil
+		}
+		return nil, nil // no credential; the probe refuses it
+	}
+	return &typed, nil
+}
+
+func toSavedCredential(c Saved, cred *secrets.Credential) savedCredential {
+	if cred == nil {
+		return savedCredential{ID: c.ID}
+	}
+	return savedCredential{ID: c.ID, Token: cred.Token, ClientID: cred.ClientID, ClientSecret: cred.ClientSecret}
+}
+
 // Remove deletes a saved connection, refusing one from the file, only where the
-// connections are still as expect.
+// connections are still as expect. It builds the would-be state first, so a
+// removal that cannot become a registry changes nothing.
 func (p *Providers) Remove(id, expect string) error {
 	if p.store == nil {
 		return ErrNoStore
@@ -333,29 +503,25 @@ func (p *Providers) Remove(id, expect string) error {
 	if _, fromFile := p.fileCfg.Connections[id]; fromFile {
 		return ErrFromFile
 	}
-	if expect != p.Revision() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	conns, savedCreds, err := p.store.list()
+	if err != nil {
+		return err
+	}
+	if p.store.revision(conns) != expect {
 		return ErrChanged
 	}
-	if err := p.store.remove(id, expect); err != nil {
+	if !slices.ContainsFunc(conns, func(c Saved) bool { return c.ID == id }) {
+		return ErrNotFound
+	}
+	if _, err := p.build(conns, savedCreds, nil, nil, id); err != nil {
+		return err
+	}
+	if err := p.store.delete(id); err != nil {
 		return err
 	}
 	return p.reload()
-}
-
-func connectionRows(fileCfg secrets.Config, saved []Saved, savedCreds map[string]savedCredential) []Connection {
-	out := []Connection{}
-	for id, c := range fileCfg.Connections {
-		out = append(out, Connection{ID: id, FromFile: true, Kind: kindOf(c), Endpoint: endpointOf(c), Scope: scopeOf(c), Folder: folderOf(c)})
-	}
-	for _, sc := range saved {
-		if _, fromFile := fileCfg.Connections[sc.ID]; fromFile {
-			continue // the file's wins; a saved one cannot take its name
-		}
-		_, hasCred := savedCreds[sc.ID]
-		out = append(out, Connection{ID: sc.ID, NeedsCredential: !hasCred, Kind: sc.displayKind(), Endpoint: sc.Endpoint, Scope: sc.scope(), Folder: sc.Folder})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
 }
 
 func kindOf(c secrets.ConnectionConfig) string {

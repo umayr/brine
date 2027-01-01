@@ -100,9 +100,11 @@ const (
 
 // Providers acquires values from operator-configured connections.
 type Providers interface {
-	Acquire(context.Context, secrets.Selector) (secrets.Value, error)
 	// ManagedConnections lists the connections a binding may use.
 	ManagedConnections() []secretproviders.Connection
+	// View returns one fixed set of connections for a batch. A batch acquires
+	// everything through it, so a change in the middle never mixes two sets.
+	View() secretproviders.View
 }
 
 // Manager applies managed bindings before operations.
@@ -271,6 +273,9 @@ func (m *Manager) writeBound(ctx context.Context, id store.StackID, stack, targe
 	if providers == nil {
 		return &Error{pending[0].Name, reasonNoProviders}
 	}
+	// One fixed view for the whole batch: a change in the middle of a batch must
+	// not mix two sets, nor send a token to another address.
+	view := providers.View()
 	values := make([]secrets.Value, 0, len(pending))
 	defer func() {
 		for _, v := range values {
@@ -280,7 +285,7 @@ func (m *Manager) writeBound(ctx context.Context, id store.StackID, stack, targe
 	// Acquire everything before writing anything.
 	ctx = secrets.OneSignIn(ctx)
 	for _, r := range pending {
-		value, err := providers.Acquire(ctx, bindings[r.Name].Selector())
+		value, err := view.Acquire(ctx, bindings[r.Name].Selector())
 		if err != nil {
 			var safe secrets.Error
 			if !errors.As(err, &safe) {

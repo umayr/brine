@@ -241,12 +241,19 @@ type provider interface {
 type Credentials map[string]Credential
 
 // Credential is the credential of one connection, as the form takes it. Only the
-// fields its kind uses are set.
+// fields its kind uses are set. It never prints or marshals its value.
 type Credential struct {
 	Token        string // Vault token
 	ClientID     string // Infisical universal-auth client ID
 	ClientSecret string // Infisical universal-auth client secret
 }
+
+func (Credential) String() string   { return redacted }
+func (Credential) GoString() string { return redacted }
+func (Credential) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte(redacted))
+}
+func (Credential) MarshalJSON() ([]byte, error) { return nil, ErrValueSerialization }
 
 // Registry snapshots configuration and is safe for concurrent acquisition.
 // It caches no file contents or HTTP responses, and an authentication token only
@@ -293,8 +300,10 @@ func newRegistry(cfg Config, creds Credentials, testTransport http.RoundTripper)
 				{validRelativePath(c.Mount), "mount", pathRule},
 				{validRelativePath(c.PathPrefix), "pathPrefix", pathRule},
 			}
-			if !hasCred || cred.Token == "" {
+			if c.TokenFile.Path != "" {
 				rules = append(rules, rule{validFileRef(c.TokenFile), "tokenFile.path", fileRule})
+			} else {
+				rules = append(rules, rule{hasCred && validCredential(cred.Token), "token", credentialRule})
 			}
 			if err := firstBroken("connections.<name>.vault.", rules); err != nil {
 				return nil, err
@@ -314,8 +323,13 @@ func newRegistry(cfg Config, creds Credentials, testTransport http.RoundTripper)
 				{validFolder(c.Folder), "folder", "must be / or a folder like /app/web"},
 			}
 			hasDirect := hasCred && (cred.ClientID != "" || cred.ClientSecret != "")
-			if !hasDirect {
+			if c.ClientIDFile.Path != "" || c.ClientSecretFile.Path != "" {
 				rules = append(rules, rule{validFileRef(c.ClientIDFile), "clientIdFile.path", fileRule}, rule{validFileRef(c.ClientSecretFile), "clientSecretFile.path", fileRule})
+			} else {
+				rules = append(rules,
+					rule{hasCred && validCredential(cred.ClientID), "clientId", credentialRule},
+					rule{hasCred && validCredential(cred.ClientSecret), "clientSecret", credentialRule},
+				)
 			}
 			if err := firstBroken("connections.<name>.infisical.", rules); err != nil {
 				return nil, err
@@ -351,10 +365,11 @@ func (e *ConfigError) Error() string     { return ErrInvalidConfig.Error() + ": 
 func (e *ConfigError) Is(err error) bool { return err == ErrInvalidConfig }
 
 const (
-	originRule = "must be an https:// address with a host and at most a port: no path, query or user"
-	nameRule   = "must be letters, digits, _, - or ., not starting with ."
-	pathRule   = "must be a relative path of names of letters, digits, _, - or ., none starting with ."
-	fileRule   = "must be a clean absolute path"
+	originRule     = "must be an https:// address with a host and at most a port: no path, query or user"
+	nameRule       = "must be letters, digits, _, - or ., not starting with ."
+	pathRule       = "must be a relative path of names of letters, digits, _, - or ., none starting with ."
+	fileRule       = "must be a clean absolute path"
+	credentialRule = "must be one line of printable ASCII, at most 8 KiB"
 )
 
 type rule struct {

@@ -256,7 +256,7 @@ func TestProviderFormRefusesANonCertificateAuthority(t *testing.T) {
 	form := p.vaultForm()
 	form.Set("ca_pem", "/etc/ssl/certs/some.pem")
 	form.Set("revision", p.revision(t))
-	if w := p.save(t, form); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Not saved") {
+	if w := p.save(t, form); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Certificate authority") {
 		t.Fatalf("a path was accepted as a certificate: %d %s", w.Code, w.Body.String())
 	}
 	if len(p.f.s.secrets.Service().List()) != 0 {

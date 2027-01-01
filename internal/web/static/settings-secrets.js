@@ -5,11 +5,15 @@ if (page) {
   const kindInput = document.getElementById('provider-kind');
   const nameInput = document.getElementById('provider-name');
   const idInput = document.getElementById('provider-id');
+  const title = document.getElementById('secrets-add');
+  const tabsBar = document.getElementById('provider-tabs');
   const submit = form.querySelector('button[type="submit"]');
   const opener = document.querySelector('[data-opens][aria-controls="add-provider"]');
   const tabs = [...page.querySelectorAll('[role="tab"]')];
   const fieldsets = { vault: document.getElementById('provider-vault'), infisical: document.getElementById('provider-infisical') };
-  const set = (name, value) => { const el = form.querySelector(`[name="${name}"]`); if (el) el.value = value ?? ''; };
+  const vaultToken = document.getElementById('provider-vault-token');
+  const infisicalClientID = document.getElementById('provider-infisical-client-id');
+  const infisicalClientSecret = document.getElementById('provider-infisical-client-secret');
 
   function choose(kind, focus) {
     kindInput.value = kind;
@@ -37,25 +41,39 @@ if (page) {
     });
   }
 
+  const setField = (fieldset, name, value) => {
+    const el = fieldset.querySelector(`[name="${name}"]`);
+    if (el) el.value = value ?? '';
+  };
+  const clearCredential = () => {
+    for (const el of [vaultToken, infisicalClientID, infisicalClientSecret]) el.value = '';
+  };
+  const credentialPlaceholder = (kind, text) => {
+    if (kind === 'vault') vaultToken.placeholder = text;
+    else { infisicalClientID.placeholder = text; infisicalClientSecret.placeholder = text; }
+  };
+
   function reset() {
     idInput.value = '';
     nameInput.value = '';
     nameInput.disabled = false;
-    set('endpoint', '');
-    set('mount', 'kv');
-    set('path_prefix', '');
-    set('project_id', '');
-    set('environment', '');
-    set('folder', '');
-    set('token', '');
-    set('client_id', '');
-    set('client_secret', '');
-    set('ca_pem', '');
+    title.textContent = 'Add a provider';
+    tabsBar.hidden = false;
+    setField(fieldsets.vault, 'endpoint', '');
+    setField(fieldsets.vault, 'mount', 'kv');
+    setField(fieldsets.vault, 'path_prefix', '');
+    setField(fieldsets.infisical, 'endpoint', '');
+    setField(fieldsets.infisical, 'project_id', '');
+    setField(fieldsets.infisical, 'environment', '');
+    setField(fieldsets.infisical, 'folder', '');
+    clearCredential();
+    credentialPlaceholder('vault', '');
+    document.getElementById('provider-ca').value = '';
     submit.textContent = 'Add';
     choose('vault', false);
   }
 
-  // Opening "Add provider" always starts from nothing; closing keeps nothing.
+  // Opening "Add provider" always starts from nothing.
   opener?.addEventListener('click', () => {
     if (opener.getAttribute('aria-expanded') !== 'true') reset();
   }, true);
@@ -63,22 +81,25 @@ if (page) {
   for (const button of document.querySelectorAll('[data-provider-change]')) {
     button.addEventListener('click', () => {
       const kind = button.dataset.kind;
+      const fieldset = fieldsets[kind];
       idInput.value = button.dataset.id;
       nameInput.value = button.dataset.id;
       nameInput.disabled = true; // its name is its identity: a change keeps it
-      set('endpoint', button.dataset.endpoint);
-      set('ca_pem', button.dataset.caPem);
+      title.textContent = `Change ${button.dataset.id}`;
+      tabsBar.hidden = true; // the kind cannot change
       if (kind === 'vault') {
-        set('mount', button.dataset.mount);
-        set('path_prefix', button.dataset.pathPrefix);
-        set('token', '');
+        setField(fieldset, 'endpoint', button.dataset.endpoint);
+        setField(fieldset, 'mount', button.dataset.mount);
+        setField(fieldset, 'path_prefix', button.dataset.pathPrefix);
       } else {
-        set('project_id', button.dataset.projectId);
-        set('environment', button.dataset.environment);
-        set('folder', button.dataset.folder);
-        set('client_id', '');
-        set('client_secret', '');
+        setField(fieldset, 'endpoint', button.dataset.endpoint);
+        setField(fieldset, 'project_id', button.dataset.projectId);
+        setField(fieldset, 'environment', button.dataset.environment);
+        setField(fieldset, 'folder', button.dataset.folder);
       }
+      clearCredential();
+      credentialPlaceholder(kind, button.dataset.needsCredential === 'true' ? '' : 'Saved');
+      document.getElementById('provider-ca').value = button.dataset.caPem;
       submit.textContent = 'Save';
       choose(kind, false);
       page.hidden = false;
@@ -87,4 +108,11 @@ if (page) {
       nameInput.focus();
     });
   }
+
+  // A refused save empties the credential fields: a token that failed is not
+  // kept in the field.
+  document.body.addEventListener('htmx:afterSwap', event => {
+    if (event.target.id !== 'secrets-add-result' || !event.target.querySelector('.ui-alert-wrong')) return;
+    clearCredential();
+  });
 }

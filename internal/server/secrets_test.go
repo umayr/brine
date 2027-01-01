@@ -42,6 +42,7 @@ func (p *fakeProviders) Acquire(context.Context, secrets.Selector) (secrets.Valu
 func (p *fakeProviders) ManagedConnections() []secretproviders.Connection {
 	return []secretproviders.Connection{{ID: "vault", Kind: "Vault KV v2"}}
 }
+func (p *fakeProviders) View() secretproviders.View { return p }
 
 // secretHost is the synthetic Brine's own agent with secret files. It records
 // each call in order, and the values it was sent apart from them.

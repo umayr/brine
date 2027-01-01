@@ -47,6 +47,7 @@ func (oneValue) Acquire(context.Context, secrets.Selector) (secrets.Value, error
 func (oneValue) ManagedConnections() []secretproviders.Connection {
 	return []secretproviders.Connection{{ID: "vault", Kind: "Vault KV v2"}}
 }
+func (oneValue) View() secretproviders.View { return oneValue{} }
 
 // Start, restart and teardown send the project: Dill refuses them without it,
 // so they never fall back to the stack's labels.

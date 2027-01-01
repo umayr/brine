@@ -25,8 +25,10 @@ type secretSettingsData struct {
 	// through the provider need not give the local owner's password while their
 	// sign-in is fresh.
 	Password, Person bool
-	Rows             []providerRow
-	Revision         string
+	// Unreadable says the saved connections are there but cannot be read.
+	Unreadable bool
+	Rows       []providerRow
+	Revision   string
 }
 
 func (h *secretPages) secretSettings(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +45,7 @@ func (h *secretPages) secretSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Available = true
+	d.Unreadable = svc.SavedBroken() != nil
 	d.Revision = svc.Revision()
 	for _, c := range svc.List() {
 		row := providerRow{Connection: c}
@@ -56,10 +59,9 @@ func (h *secretPages) secretSettings(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "settings/secrets.html", &d)
 }
 
-// providerForm admits only the owner's browser session, with CSRF and the owner
-// password or a fresh provider sign-in, as making an API token asks.
-func (h *secretPages) providerForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
-	done, ok := h.credentialForm(w, r, "Sign in with a browser session to manage secret providers.")
+// providerSession admits only the owner's browser session, with CSRF.
+func (h *secretPages) providerSession(w http.ResponseWriter, r *http.Request, signIn string) (func(), bool) {
+	done, ok := h.credentialForm(w, r, signIn)
 	if !ok {
 		return nil, false
 	}
@@ -67,6 +69,17 @@ func (h *secretPages) providerForm(w http.ResponseWriter, r *http.Request) (func
 		done()
 		audit.Failed(w)
 		h.renderAlert(w, "error", "Only the owner may change secret providers. Nothing was changed.")
+		return nil, false
+	}
+	return done, true
+}
+
+// saveForm is providerSession plus the owner password or a fresh provider
+// sign-in, as making an API token asks. A removal sends nothing anywhere, so it
+// does not ask for the password.
+func (h *secretPages) saveForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
+	done, ok := h.providerSession(w, r, "Sign in with a browser session to manage secret providers.")
+	if !ok {
 		return nil, false
 	}
 	if err := h.Auth.Confirm(r, r.PostForm.Get("password")); err != nil {
@@ -81,7 +94,7 @@ func (h *secretPages) providerForm(w http.ResponseWriter, r *http.Request) (func
 // saveProvider adds or changes one saved connection. It tries the connection
 // first and writes nothing when that fails.
 func (h *secretPages) saveProvider(w http.ResponseWriter, r *http.Request) {
-	done, ok := h.providerForm(w, r)
+	done, ok := h.saveForm(w, r)
 	if !ok {
 		return
 	}
@@ -93,16 +106,18 @@ func (h *secretPages) saveProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	f := r.PostForm
 	id := strings.TrimSpace(f.Get("id"))
-	if id == "" { // a new connection: its name is its ID
+	add := id == ""
+	if add {
 		id = strings.TrimSpace(f.Get("name"))
 	}
 	if id == "" {
 		h.renderAlert(w, "error", "Give the connection a name. Nothing was changed.")
 		return
 	}
+	kind := f.Get("kind")
 	saved := secretproviders.Saved{
 		ID:          id,
-		Kind:        f.Get("kind"),
+		Kind:        kind,
 		Endpoint:    strings.TrimSpace(f.Get("endpoint")),
 		Mount:       strings.TrimSpace(f.Get("mount")),
 		PathPrefix:  strings.TrimSpace(f.Get("path_prefix")),
@@ -112,42 +127,18 @@ func (h *secretPages) saveProvider(w http.ResponseWriter, r *http.Request) {
 		CAPem:       strings.TrimSpace(f.Get("ca_pem")),
 	}
 	cred := secrets.Credential{Token: f.Get("token"), ClientID: f.Get("client_id"), ClientSecret: f.Get("client_secret")}
-	// An edit keeps the saved credential when the field is left empty, unless
-	// something deciding where or how the credential is sent changed: then it
-	// must be typed again.
-	if existing, isEdit, err := svc.Get(saved.ID); err != nil {
-		h.renderAlert(w, "error", "The saved connections cannot be read. Nothing was changed.")
-		return
-	} else if isEdit {
-		credentialEmpty := cred.Token == "" && cred.ClientID == "" && cred.ClientSecret == ""
-		sensitiveChanged := existing.Kind != saved.Kind || existing.Endpoint != saved.Endpoint || existing.CAPem != saved.CAPem
-		switch {
-		case sensitiveChanged && credentialEmpty:
-			h.renderAlert(w, "error", "The address or certificate authority changed: give the credential again. Nothing was changed.")
-			return
-		case !sensitiveChanged && credentialEmpty:
-			kept, ok, err := svc.Credential(saved.ID)
-			if err != nil {
-				h.renderAlert(w, "error", "The saved credential cannot be read. Nothing was changed.")
-				return
-			}
-			if ok {
-				cred = kept
-			}
-		}
-	}
-	if err := svc.Save(saved, cred, f.Get("revision")); err != nil {
-		h.renderProviderError(w, err)
+	if err := svc.Save(saved, cred, f.Get("revision"), add); err != nil {
+		h.renderProviderError(w, kind, err)
 		return
 	}
 	audit.NoteObject(r.Context(), saved.ID)
 	w.Header().Set("HX-Redirect", "/settings/secrets")
 }
 
-// removeProvider removes one saved connection, refusing one a stack's secret
-// uses, and one from the policy file.
+// removeProvider removes one saved connection, refusing one a stack's secret or
+// a backup destination uses, and one from the policy file.
 func (h *secretPages) removeProvider(w http.ResponseWriter, r *http.Request) {
-	done, ok := h.providerForm(w, r)
+	done, ok := h.providerSession(w, r, "Sign in with a browser session to manage secret providers.")
 	if !ok {
 		return
 	}
@@ -158,19 +149,35 @@ func (h *secretPages) removeProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(r.PostForm.Get("id"))
-	if users, err := h.Secrets.Store.Using(id); err != nil {
+	users, err := h.Secrets.Store.Using(id)
+	if err != nil {
 		h.renderAlert(w, "error", "The secret bindings cannot be read. Nothing was changed.")
 		return
-	} else if len(users) > 0 {
-		var names []string
-		for _, stack := range users {
-			names = append(names, h.Stacks.Label(stack))
+	}
+	var names []string
+	for _, stack := range users {
+		names = append(names, h.Stacks.Label(stack))
+	}
+	// A backup destination names connections too.
+	places, err := h.Destinations.List()
+	if err != nil {
+		h.renderAlert(w, "error", "The backup destinations cannot be read. Nothing was changed.")
+		return
+	}
+	for _, place := range places {
+		for _, credential := range place.Credentials {
+			if b := credential.Binding(); b != nil && b.Connection == id {
+				names = append(names, place.Name)
+				break
+			}
 		}
+	}
+	if len(names) > 0 {
 		h.renderAlert(w, "error", "The "+id+" connection is used by "+strings.Join(names, ", ")+". Bind those secrets elsewhere first. Nothing was removed.")
 		return
 	}
 	if err := svc.Remove(id, r.PostForm.Get("revision")); err != nil {
-		h.renderProviderError(w, err)
+		h.renderProviderError(w, "", err)
 		return
 	}
 	audit.NoteObject(r.Context(), id)
@@ -178,25 +185,83 @@ func (h *secretPages) removeProvider(w http.ResponseWriter, r *http.Request) {
 }
 
 // renderProviderError writes one fixed, safe line for a save or remove that was
-// refused. No value is ever repeated.
-func (h *secretPages) renderProviderError(w http.ResponseWriter, err error) {
+// refused. It never repeats a value, a name, a file path or the policy file.
+func (h *secretPages) renderProviderError(w http.ResponseWriter, kind string, err error) {
 	audit.Failed(w)
+	h.renderAlert(w, "error", providerErrorText(kind, err))
+}
+
+func providerErrorText(kind string, err error) string {
 	var cfg *secrets.ConfigError
 	var se secrets.Error
 	switch {
 	case errors.Is(err, secretproviders.ErrChanged):
-		h.renderAlert(w, "error", "The connections changed since this page was loaded. Reload it. Nothing was changed.")
+		return "The connections changed since this page was loaded. Reload it."
 	case errors.Is(err, secretproviders.ErrFromFile):
-		h.renderAlert(w, "error", "That connection is set by the policy file. Nothing was changed.")
+		return "That name is set by the policy file."
+	case errors.Is(err, secretproviders.ErrTaken):
+		return "A connection with that name is already there."
+	case errors.Is(err, secretproviders.ErrKindChange):
+		return "A connection's kind cannot change."
+	case errors.Is(err, secretproviders.ErrCredentialAgain):
+		return "The address or certificate authority changed: give the credential again."
 	case errors.Is(err, secretproviders.ErrNotFound):
-		h.renderAlert(w, "error", "That connection is gone. Nothing was changed.")
+		return "That connection is gone."
 	case errors.Is(err, secretproviders.ErrUnreadable), errors.Is(err, secretproviders.ErrNoStore):
-		h.renderAlert(w, "error", "The saved connections cannot be read or written. Nothing was changed.")
+		return "The saved connections cannot be read or written."
 	case errors.As(err, &cfg):
-		h.renderAlert(w, "error", "Not saved: "+sentence(cfg.Rule)+" Nothing was changed.")
+		return fieldMessage(cfg.Rule)
 	case errors.As(err, &se):
-		h.renderAlert(w, "error", "Not saved: "+sentence(se.Error())+" Nothing was changed.")
+		switch se {
+		case secrets.ErrDenied:
+			if kind == "vault" {
+				return "Vault refused the token."
+			}
+			return "Infisical refused the client ID and secret."
+		default:
+			return "Could not reach the address or verify its certificate."
+		}
 	default:
-		h.renderAlert(w, "error", "Not saved. Nothing was changed.")
+		return "Not saved."
+	}
+}
+
+// fieldMessage turns a configuration rule into one short line about the field it
+// names, so the form speaks of its own fields and never of "<name>".
+func fieldMessage(rule string) string {
+	switch {
+	case strings.HasPrefix(rule, "connections takes at most"):
+		return "At most 256 connections."
+	case strings.Contains(rule, "name under connections"):
+		return "Name must be letters, digits, _, - or ., not starting with ."
+	}
+	field := rule
+	if at := strings.IndexByte(rule, ' '); at >= 0 {
+		field = rule[:at]
+	}
+	if i := strings.LastIndexByte(field, '.'); i >= 0 {
+		field = field[i+1:]
+	}
+	switch field {
+	case "endpoint":
+		return "Address must be an https:// origin with a host, no path or query."
+	case "mount":
+		return "Mount must be a relative path of names."
+	case "pathPrefix":
+		return "Path prefix must be a relative path of names."
+	case "projectId":
+		return "Project ID must be letters, digits, _, - or ., not starting with ."
+	case "environment":
+		return "Environment must be letters, digits, _, - or ., not starting with ."
+	case "folder":
+		return "Folder must be / or a folder like /app/web."
+	case "token":
+		return "Give the token."
+	case "clientId", "clientSecret":
+		return "Give the client ID and secret."
+	case "caPem":
+		return "Certificate authority must hold certificates in PEM form."
+	default:
+		return "Not saved."
 	}
 }

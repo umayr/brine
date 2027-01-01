@@ -43,7 +43,7 @@ func vaultSaved(t *testing.T, id string) Saved {
 
 func TestSavedConnectionsRoundTrip(t *testing.T) {
 	p, _ := newService(t)
-	if err := p.Save(vaultSaved(t, "vault"), secrets.Credential{Token: "fixture-vault-token"}, p.Revision()); err != nil {
+	if err := p.Save(vaultSaved(t, "vault"), secrets.Credential{Token: "fixture-vault-token"}, p.Revision(), true); err != nil {
 		t.Fatal(err)
 	}
 	rows := p.List()
@@ -63,7 +63,7 @@ func TestSavedConnectionsRoundTrip(t *testing.T) {
 func TestSavedConnectionNeedsCredentialAfterRestore(t *testing.T) {
 	p, dir := newService(t)
 	cred := secrets.Credential{Token: "fixture-vault-token"}
-	if err := p.Save(vaultSaved(t, "vault"), cred, p.Revision()); err != nil {
+	if err := p.Save(vaultSaved(t, "vault"), cred, p.Revision(), true); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(dir, credentialsFile)); err != nil {
@@ -98,7 +98,7 @@ func TestFileConnectionsWin(t *testing.T) {
 	if err := p.Remove("file-vault", p.Revision()); err != ErrFromFile {
 		t.Fatalf("removing a file connection: %v", err)
 	}
-	if err := p.Save(Saved{ID: "file-vault", Kind: "vault", Endpoint: "https://other.example", Mount: "kv", PathPrefix: "app"}, secrets.Credential{Token: "t"}, p.Revision()); err != ErrFromFile {
+	if err := p.Save(Saved{ID: "file-vault", Kind: "vault", Endpoint: "https://other.example", Mount: "kv", PathPrefix: "app"}, secrets.Credential{Token: "t"}, p.Revision(), true); err != ErrFromFile {
 		t.Fatalf("taking a file connection's name: %v", err)
 	}
 }
@@ -107,10 +107,10 @@ func TestFileConnectionsWin(t *testing.T) {
 func TestConcurrentSavesRefuseTheSecond(t *testing.T) {
 	p, _ := newService(t)
 	expect := p.Revision()
-	if err := p.Save(vaultSaved(t, "vault"), secrets.Credential{Token: "fixture-vault-token"}, expect); err != nil {
+	if err := p.Save(vaultSaved(t, "vault"), secrets.Credential{Token: "fixture-vault-token"}, expect, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Save(Saved{ID: "infisical", Kind: "infisical", Endpoint: "https://inf.example", ProjectID: "p", Environment: "prod", Folder: "/"}, secrets.Credential{ClientID: "id", ClientSecret: "s"}, expect); err != ErrChanged {
+	if err := p.Save(Saved{ID: "infisical", Kind: "infisical", Endpoint: "https://inf.example", ProjectID: "p", Environment: "prod", Folder: "/"}, secrets.Credential{ClientID: "id", ClientSecret: "s"}, expect, true); err != ErrChanged {
 		t.Fatalf("a stale save was not refused: %v", err)
 	}
 	if len(p.List()) != 1 {
@@ -118,21 +118,25 @@ func TestConcurrentSavesRefuseTheSecond(t *testing.T) {
 	}
 }
 
-// A saved store file that is there but unreadable is an error, never none, and
-// is never overwritten by a save.
+// A saved store file that is there but unreadable is never taken for none, and
+// never overwritten by a save. The start goes on with the file's connections.
 func TestUnreadableSavedStoreIsNeverOverwritten(t *testing.T) {
 	p, dir := newService(t)
-	if err := p.Save(vaultSaved(t, "vault"), secrets.Credential{Token: "fixture-vault-token"}, p.Revision()); err != nil {
+	if err := p.Save(vaultSaved(t, "vault"), secrets.Credential{Token: "fixture-vault-token"}, p.Revision(), true); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(filepath.Join(dir, connectionsFile), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenService("", dir); err == nil {
-		t.Fatal("an unreadable connections file was read as no connections")
+	restored, err := OpenService("", dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := p.Save(vaultSaved(t, "other"), secrets.Credential{Token: "fixture-vault-token"}, p.Revision()); err == nil {
-		t.Fatal("a save overwrote an unreadable file")
+	if restored.SavedBroken() == nil {
+		t.Fatal("an unreadable saved file was read as no connections")
+	}
+	if err := restored.Save(vaultSaved(t, "other"), secrets.Credential{Token: "fixture-vault-token"}, restored.Revision(), true); err != ErrUnreadable {
+		t.Fatalf("a save overwrote an unreadable file: %v", err)
 	}
 }
 
@@ -142,7 +146,7 @@ func TestSaveRefusesAnUnreachableConnection(t *testing.T) {
 	p, _ := newService(t)
 	saved := vaultSaved(t, "vault")
 	saved.Endpoint = "https://vault.example" // no server answers here
-	if err := p.Save(saved, secrets.Credential{Token: "fixture-vault-token"}, p.Revision()); err == nil {
+	if err := p.Save(saved, secrets.Credential{Token: "fixture-vault-token"}, p.Revision(), true); err == nil {
 		t.Fatal("an unreachable connection was saved")
 	}
 	if len(p.List()) != 0 {
@@ -156,7 +160,7 @@ func TestSaveTrustsAPastedCA(t *testing.T) {
 	endpoint, caPem := fakeVault(t)
 	p, _ := newService(t)
 	saved := Saved{ID: "vault", Kind: "vault", Endpoint: endpoint, Mount: "kv", PathPrefix: "app", CAPem: caPem}
-	if err := p.Save(saved, secrets.Credential{Token: "fixture-vault-token"}, p.Revision()); err != nil {
+	if err := p.Save(saved, secrets.Credential{Token: "fixture-vault-token"}, p.Revision(), true); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.List()) != 1 {

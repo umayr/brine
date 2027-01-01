@@ -58,6 +58,7 @@ func (oneValue) Acquire(context.Context, secrets.Selector) (secrets.Value, error
 	return secrets.NewValue([]byte("synthetic"))
 }
 func (oneValue) ManagedConnections() []secretproviders.Connection { return nil }
+func (oneValue) View() secretproviders.View                       { return oneValue{} }
 
 // A file the host refuses to overwrite is not one Brine wrote.
 func TestRefusedExternalFileIsNotRecordedAsWritten(t *testing.T) {

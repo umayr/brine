@@ -44,6 +44,7 @@ func (p pairedProvider) Acquire(context.Context, secrets.Selector) (secrets.Valu
 func (pairedProvider) ManagedConnections() []secretproviders.Connection {
 	return []secretproviders.Connection{{ID: "vault", Kind: "Vault KV v2"}}
 }
+func (p pairedProvider) View() secretproviders.View { return p }
 
 func containerLogs(t *testing.T, address, stack string) string {
 	t.Helper()

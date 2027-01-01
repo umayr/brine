@@ -2,7 +2,10 @@ package secrets
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -56,7 +59,8 @@ func (p infisicalProvider) acquire(ctx context.Context, s Selector) (Value, erro
 		folder = ref.Folder
 	}
 	kept, _ := ctx.Value(signInsKey{}).(signIns)
-	if token := kept[p.name]; token != "" {
+	key := p.signInKey()
+	if token := kept[key]; token != "" {
 		// A token can end, or allow only so many reads: then sign in again.
 		if v, err := p.read(ctx, folder, ref, token); err != ErrDenied {
 			return v, err
@@ -67,15 +71,34 @@ func (p infisicalProvider) acquire(ctx context.Context, s Selector) (Value, erro
 		return Value{}, err
 	}
 	if kept != nil {
-		kept[p.name] = token
+		kept[key] = token
 	}
 	return p.read(ctx, folder, ref, token)
+}
+
+// signInKey is this connection's identity for one sign-in: the same name,
+// address, authority and credential share an access token; anything else does
+// not, so a token got at one address is never sent to another.
+func (p infisicalProvider) signInKey() string {
+	h := sha256.New()
+	write := func(s string) { _, _ = io.WriteString(h, s); _, _ = io.WriteString(h, "\x00") }
+	write(p.name)
+	write(p.origin.String())
+	write(p.cfg.CAPem)
+	if p.cfg.CAFile != nil {
+		write(p.cfg.CAFile.Path)
+	}
+	write(p.cfg.ClientIDFile.Path)
+	write(p.cfg.ClientSecretFile.Path)
+	write(p.clientID)
+	write(p.clientSecret)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 type signInsKey struct{}
 
 // signIns are the access tokens of the connections already signed in to, by
-// connection name.
+// connection identity.
 type signIns map[string]string
 
 // OneSignIn makes acquisitions with the returned context sign in to each

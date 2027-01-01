@@ -66,6 +66,7 @@ func (oneValue) Acquire(context.Context, secrets.Selector) (secrets.Value, error
 	return secrets.NewValue([]byte("synthetic"))
 }
 func (oneValue) ManagedConnections() []secretproviders.Connection { return nil }
+func (oneValue) View() secretproviders.View                       { return oneValue{} }
 
 type writesAll struct{ refuse string }
 
