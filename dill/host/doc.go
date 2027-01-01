@@ -932,7 +932,8 @@
 // it, and so is asked too, before either is stopped.
 //
 // [Plan.Asks] names who would be asked; planning asks nothing, and it is no part
-// of the Digest. [ApplyRequest.StopAnyway] names services that are not asked.
+// of the Digest. [Plan.AsksFirst] names every service of the recipe that has a
+// canStop hook. [ApplyRequest.StopAnyway] names services that are not asked.
 // Every other service is asked, also after one said no, before anything is
 // stopped: under the stack's lock, where the runs in the way are judged, before
 // anything is pulled and again before the first change unless the yes is less

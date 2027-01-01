@@ -166,6 +166,9 @@ type Plan struct {
 	// name order, see "Asking before a stop". Planning asks nothing. They are
 	// not part of Digest, as they follow what runs.
 	Asks []PlanAsk `json:",omitempty"`
+	// AsksFirst are the services of the request's recipe that have a canStop
+	// hook, running or not, in name order. It is no part of Digest.
+	AsksFirst []string `json:",omitempty"`
 	// Jobs are the jobs of the recipe of an [Up] that are not as the last up on
 	// this host left them, in name order. No container changes with them, but
 	// only an Up has this host know of them. They are not part of Digest, which

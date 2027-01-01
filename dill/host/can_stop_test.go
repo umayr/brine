@@ -119,6 +119,9 @@ func TestANoChangesNothing(t *testing.T) {
 			if !slices.Contains(askedOf(plan), "game:idle") || len(r.asked()) != 0 {
 				t.Fatal(askedOf(plan), r.asked())
 			}
+			if !slices.Equal(plan.AsksFirst, []string{"game", "web"}) {
+				t.Fatal(plan.AsksFirst)
+			}
 
 			res, err := r.send(asked)
 			got := notNow(t, res, err)

@@ -38,6 +38,11 @@ func planAsks(ctx context.Context, engine orchestrator.Engine, stack string, pla
 	if cfg == nil || len(cfg.Asked()) == 0 {
 		return nil
 	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		if len(cfg.CanStop(name)) > 0 {
+			plan.AsksFirst = append(plan.AsksFirst, name)
+		}
+	}
 	does, err := touches(ctx, engine, stack, *plan, cfg, bindRoot)
 	if err != nil {
 		return err
