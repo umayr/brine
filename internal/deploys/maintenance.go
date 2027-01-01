@@ -5,15 +5,24 @@ package deploys
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/store"
 )
 
-// Containers are the containers on a host, read now, by stack name.
+// Containers are all containers on a host, read now, by stack name, those of no
+// stack under "".
 func (s *Service) Containers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
-	return s.containers(ctx, host)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	list, err := hostengine.New(s.Requests.Dir, host).ListContainers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return byStack(list), nil
 }
 
 // Running are the services of a stack that run, and whether every service that

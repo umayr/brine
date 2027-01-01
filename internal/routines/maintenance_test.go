@@ -3,6 +3,8 @@ package routines
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -152,7 +154,7 @@ func TestHaltAndBringBack(t *testing.T) {
 	}
 
 	must(t, s.Dismiss("nas"))
-	if m = mustRead(t, s); m.Run != nil || len(m.Stopped) != 0 || s.Holds("id:b") {
+	if m = mustRead(t, s); m.Run != nil || len(m.Stopped) != 0 || held(s, "id:b") {
 		t.Fatalf("%+v", m)
 	}
 }
@@ -174,10 +176,26 @@ func TestMaintenanceIsNoRoutine(t *testing.T) {
 			t.Errorf("reached as a routine: %v", err)
 		}
 	}
-	if len(all) != 0 || !s.Holds("id:a") || s.Holds("id:b") {
+	if len(all) != 0 || !held(s, "id:a") || held(s, "id:b") {
 		t.Fatalf("listed %+v", all)
 	}
 	if _, err := s.Maintain(context.Background(), "nas", Stop, nil, alice, yes); !errors.Is(err, ErrNothing) {
 		t.Errorf("nothing to stop: %v", err)
+	}
+}
+
+func held(s *Service, identity string) bool {
+	_, ok := s.Held(identity)
+	return ok
+}
+
+// While the routines cannot be read, no stack is known not to be stopped for
+// maintenance.
+func TestUnreadableRoutinesHoldEveryStack(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "routines.json")
+	must(t, os.WriteFile(path, []byte("{broken"), 0o600))
+	if !held(Open(path, &fake{}), "id:a") {
+		t.Fatal("a stack counts as not stopped for maintenance")
 	}
 }

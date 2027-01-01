@@ -596,6 +596,9 @@ func alertChanges(e Event) []alertChange {
 	one := func(c alertChange) []alertChange { c.item = item; return []alertChange{c} }
 	switch e.Type {
 	case OperationCompleted, OperationUnknown, OperationRejected:
+		if e.Reason == ReasonMaintenance {
+			return nil
+		}
 		succeeded := e.Type == OperationCompleted && e.Outcome == OutcomeSuccess
 		unknown := e.Type == OperationUnknown
 		c := alertChange{}

@@ -56,14 +56,21 @@ func (s *Service) Maintenance(host string) (Maintenance, error) {
 	return out, nil
 }
 
-// Holds reports whether Stop all has stopped the stack, as identity names it,
-// and it has not been brought back.
-func (s *Service) Holds(identity string) bool {
+// Held is what is kept of the stack, as identity names it, where Stop all has
+// stopped it and it has not been brought back. While the routines cannot be
+// read, every stack may be such a one.
+func (s *Service) Held(identity string) (Target, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.all, func(r *saved) bool {
-		return slices.ContainsFunc(r.Stopped, func(m Target) bool { return m.Identity == identity })
-	})
+	if s.broken {
+		return Target{}, true
+	}
+	for _, r := range s.all {
+		if i := slices.IndexFunc(r.Stopped, func(m Target) bool { return m.Identity == identity }); i >= 0 {
+			return r.Stopped[i], true
+		}
+	}
+	return Target{}, false
 }
 
 // Maintain starts a Stop all (the action Stop) or a Bring back (Start) of the

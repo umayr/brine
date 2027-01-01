@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // StackJobs is what the Jobs tab needs to know and do. An error is an unknown
@@ -325,7 +326,7 @@ func (row *jobRow) ofSchedule(job StackJob, now time.Time) {
 		row.LeftOut = at + ", a deploy waited"
 	case job.DueWhy == "nothing_running":
 		row.LeftOut = at + ", nothing was running"
-	case job.DueWhy == "maintenance":
+	case job.DueWhy == webhooks.ReasonMaintenance:
 		row.LeftOut = at + ", stopped for maintenance"
 	case job.Current != nil, job.Last != nil && job.Last.Asked.After(job.Due):
 	default:

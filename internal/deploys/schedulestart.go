@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/jobclock"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // scheduleActor is who the records say started a job by its schedule.
@@ -29,7 +30,7 @@ const (
 	whyBusy   = "stack_busy"
 	whyOpen   = "request_unresolved"
 	// A job of a stack stopped for maintenance would find its services down.
-	whyMaintenance = "maintenance"
+	whyMaintenance = webhooks.ReasonMaintenance
 )
 
 // ending is what becomes of a due time.

@@ -612,6 +612,11 @@ func (r routineDoes) Schedule(ctx context.Context, routine routines.Routine, m r
 		return refusedItem(it, "stack_gone")
 	}
 	it.Stack, it.Host = st.Name, host
+	// A step that stops leaves it too: its stop would count as somebody's, and
+	// the next start would take the stack out of maintenance.
+	if r.s.maintained(st) {
+		return as(it, routines.Skipped, webhooks.ReasonMaintenance)
+	}
 	if r.stopped(ctx, st, &it, before) {
 		return it
 	}
@@ -621,10 +626,6 @@ func (r routineDoes) Schedule(ctx context.Context, routine routines.Routine, m r
 	// What Brine sends itself, without a queued request: to where the stack was
 	// when the routine was saved, and nowhere else.
 	if it.Action == routines.Backup || it.Action == routines.Job {
-		// It would find the services down that it needs.
-		if r.s.maintained(st) {
-			return as(it, routines.Skipped, "maintenance")
-		}
 		var why string
 		job := it.Job
 		if it.Action == routines.Backup {

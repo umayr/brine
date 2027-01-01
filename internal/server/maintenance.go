@@ -19,10 +19,20 @@ const (
 	runsAlready  = "running"
 )
 
-// maintained reports whether Stop all stopped the stack and nothing has started
-// it since.
+// maintained reports whether the stack is stopped for maintenance: Stop all
+// stopped it, and nothing has started or stopped it since. Everything that acts
+// by itself asks this and leaves such a stack alone. What cannot be read counts
+// as a yes.
 func (s *Server) maintained(st *store.Stack) bool {
-	return s.routines.Holds(webhookStackID(st)) && s.deploys.Stops(st).Any()
+	m, held := s.routines.Held(webhookStackID(st))
+	if !held || !s.deploys.Stops(st).Any() {
+		return false
+	}
+	if m.Since == "" {
+		return true
+	}
+	changed, err := s.deploys.StartedOrStopped(st, m.Since)
+	return err != nil || !changed
 }
 
 func (r routineDoes) Maintain(ctx context.Context, who routines.Person, on string, m routines.Target, it routines.Item, sent func(routines.Item) bool) routines.Item {

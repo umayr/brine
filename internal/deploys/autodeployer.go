@@ -161,7 +161,7 @@ func (g *AutoDeployer) pass(ctx context.Context, id store.StackID) (out AutoDepl
 	// Told once the lock is free: it reads the stack and writes the store.
 	defer func() {
 		// What waits has not passed yet.
-		if g.tell == nil || ctx.Err() != nil || errors.Is(err, ErrAutoDeployOff) || out.Held != nil {
+		if g.tell == nil || ctx.Err() != nil || errors.Is(err, ErrAutoDeployOff) || errors.Is(err, ErrMaintained) || out.Held != nil {
 			return
 		}
 		reason := ""
@@ -222,6 +222,8 @@ func gitAutoStatus(out AutoDeployResult, err error, reason func(error) string, n
 	switch {
 	case errors.Is(err, ErrAutoDeployOff):
 		return AutoDeployStatus{}, false
+	case errors.Is(err, ErrMaintained):
+		return AutoDeployStatus{State: "maintenance", At: now}, true
 	case out.Held != nil:
 		return AutoDeployStatus{Commit: out.Commit, State: "waits", Job: out.Held.Job(), At: now}, true
 	case out.Cancelled:

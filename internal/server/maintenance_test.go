@@ -8,9 +8,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +27,7 @@ import (
 	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 var maintenanceRoutes = []string{
@@ -330,22 +335,141 @@ func TestBringBackLeavesWhatAPersonTouched(t *testing.T) {
 	}
 }
 
-// A backup or job step of a scheduled routine leaves a stack that is stopped for
-// maintenance.
-func TestScheduledRoutineLeavesJobsOfAStoppedStack(t *testing.T) {
+// A routine that acts by itself takes no step on a stack stopped for
+// maintenance, not even one that stops it.
+func TestScheduledRoutineLeavesAMaintainedStack(t *testing.T) {
 	t.Parallel()
 	s, host := maintenanceRig(t)
 	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
 	stopAllContainers(host)
+	asked(host)
 	st := onEdge(t, s, "example")
 	m := routines.Target{Stack: st.ID, Name: st.Name, Identity: webhookStackID(st), TargetID: hostTargetID("h1")}
-	for _, action := range []string{routines.Backup, routines.Job} {
+	for _, action := range []string{routines.Backup, routines.Job, routines.Update, routines.Restart, routines.Stop} {
 		m.Job = "copy"
-		got := routineDoes{s}.Schedule(t.Context(), routines.Routine{Name: "nightly"}, m, routines.Item{Action: action, ID: st.ID}, routines.Before{},
-			func(routines.Item) bool { return true })
-		if got.State != routines.Skipped || got.Reason != "maintenance" {
+		got := routineDoes{s}.Schedule(t.Context(), routines.Routine{Name: "nightly"}, m, routines.Item{Action: action, ID: st.ID},
+			routines.Before{Stopped: true}, func(routines.Item) bool { return true })
+		if got.State != routines.Skipped || got.Reason != webhooks.ReasonMaintenance {
 			t.Errorf("%s: %+v", action, got)
 		}
+	}
+	if got := asked(host); len(got) != 0 {
+		t.Errorf("sent %v", got)
+	}
+}
+
+// A stack's schedules, webhooks and update rules all come as triggers. None
+// starts a stack stopped for maintenance, and none raises an alert. A person's
+// own Start takes it out.
+func TestNoTriggerStartsAMaintainedStack(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	var kinds []string
+	for _, kind := range webhooks.AlertKinds() {
+		kinds = append(kinds, kind.ID)
+	}
+	_, err := s.webhooks.SaveAlertDestination(t.Context(), webhooks.AlertInput{Kind: webhooks.AlertNtfy, Address: "https://ntfy.example.invalid/a", Kinds: kinds})
+	testutil.OK(t, err)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	asked(host)
+	st := onEdge(t, s, "example")
+	d := s.webhookDispatcher.(*webhookDispatcher)
+	n := 0
+	trigger := func(action string, schedule *webhooks.DailySchedule) webhooks.TriggerResult {
+		n++
+		return run(d, webhooks.Trigger{Name: "nightly", StackID: webhookStackID(st), TargetID: hostTargetID("h1"), Action: action,
+			Schedule: schedule, Enabled: true}, fmt.Sprint("maintained", n))
+	}
+	for _, action := range []string{"deploy", webhooks.ActionUpdate, webhooks.ActionAutoUpdate, "start", "restart", "stop"} {
+		for _, schedule := range []*webhooks.DailySchedule{nil, {At: "03:00", Zone: "UTC"}} {
+			if got := trigger(action, schedule); got.Status != webhooks.StatusRejected || got.Reason != webhooks.ReasonMaintenance {
+				t.Errorf("%s, schedule %t: %+v", action, schedule != nil, got)
+			}
+		}
+	}
+	if got := asked(host); len(got) != 0 {
+		t.Errorf("sent %v", got)
+	}
+	destinations, err := s.webhooks.AlertDestinations(t.Context())
+	testutil.OK(t, err)
+	if destinations[0].Waiting != 0 {
+		t.Errorf("%d alerts", destinations[0].Waiting)
+	}
+
+	// A person starts it and stops it again: that is their own stop, and no
+	// longer maintenance.
+	for _, action := range []hostdeploy.Action{hostdeploy.ActionStart, hostdeploy.ActionStop} {
+		_, err := s.deploys.Run(t.Context(), st.ID, "admin", action, "", nil)
+		testutil.OK(t, err)
+	}
+	asked(host)
+	if s.maintained(st) {
+		t.Error("still maintained")
+	}
+	if got := trigger("start", nil); got.Reason == webhooks.ReasonMaintenance || len(asked(host)) != 1 {
+		t.Errorf("a start after a person's own: %+v", got)
+	}
+}
+
+// What the confirmation listed is stopped, and nothing that started after it.
+// What is outside the stacks is counted and left.
+func TestOnlyWhatWasConfirmedIsStopped(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	loose := &agentapi.Container{Id: "loose", Name: "loose", State: "running", Status: "Up 1 hour"}
+	theirs := stackContainer("by-hand", "web", "running")
+	host.existing = append(host.existing, loose, theirs)
+	review := asOwner(s, http.MethodGet, "/web/hosts/h1/stop-all").Body.String()
+	if !strings.Contains(review, "2 other containers") {
+		t.Error("the confirmation does not say what else stays", review)
+	}
+	form := url.Values{}
+	for _, m := range regexp.MustCompile(`name="stack" value="([^"]+)"`).FindAllStringSubmatch(review, -1) {
+		form.Add("stack", html.UnescapeString(m[1]))
+	}
+	if len(form["stack"]) != 2 {
+		t.Fatal(form, review)
+	}
+	// idle starts between the two presses.
+	for _, c := range host.existing {
+		if c.Stack == "idle" {
+			c.State, c.Status = "running", "Up 1 second"
+		}
+	}
+	post := func(form url.Values) int {
+		r := httptest.NewRequest(http.MethodPost, "/web/hosts/h1/stop-all", strings.NewReader(form.Encode()))
+		r.Host = "localhost"
+		r.Header.Set("Authorization", "Bearer fixture-token")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		s.router.ServeHTTP(w, r)
+		s.routines.Wait()
+		return w.Code
+	}
+	if code := post(url.Values{}); code != http.StatusConflict || len(asked(host)) != 0 {
+		t.Fatal("a form that confirms nothing", code)
+	}
+	if code := post(form); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	if got := asked(host); strings.Join(got, ",") != "stop example,stop db" {
+		t.Fatalf("asked %v", got)
+	}
+	// The API has no confirmation to hold to, and reads what runs then.
+	var answer struct {
+		Stops  []string
+		Others int `json:"other_containers"`
+	}
+	stopAllContainers(host)
+	for _, c := range host.existing {
+		if c.Stack == "idle" || c.Stack == "" || c.Stack == "by-hand" {
+			c.State, c.Status = "running", "Up 1 second"
+		}
+	}
+	if code := maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", &answer); code != http.StatusAccepted ||
+		strings.Join(answer.Stops, ",") != "idle" || answer.Others != 2 {
+		t.Fatal(code, answer)
 	}
 }
 

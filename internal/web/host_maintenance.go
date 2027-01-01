@@ -49,6 +49,7 @@ func (h *maintenancePages) routes(r router) {
 
 var (
 	errNoHost  = errors.New("there is no such host")
+	errUnread  = errors.New("the host's containers cannot be read")
 	errWorking = errors.New("Stop all or Bring back is still working")
 )
 
@@ -81,42 +82,66 @@ func (h *Handler) stacksOn(host string) ([]store.Stack, error) {
 	return h.Groups.Order(there)
 }
 
-// stopList is what Stop all would stop, in that order, and what it would leave.
-func (h *Handler) stopList(r *http.Request, host string) (stops []routines.Target, left []leftStack, err error) {
+// stopPlan is what Stop all would do.
+type stopPlan struct {
+	// Stops are the stacks it would stop, in that order, and Left those it
+	// would not.
+	Stops []routines.Target
+	Left  []leftStack
+	// Others are the running containers that belong to no stack Brine deploys
+	// there, which it does not touch.
+	Others int
+}
+
+func (h *Handler) stopList(r *http.Request, host string) (plan stopPlan, err error) {
 	if !h.knownHost(r.Context(), host) {
-		return nil, nil, errNoHost
+		return plan, errNoHost
 	}
 	read, err := h.Deploys.Containers(r.Context(), host)
 	if err != nil {
-		return nil, nil, errors.New("the host's containers cannot be read")
+		return plan, errUnread
 	}
 	stacks, err := h.stacksOn(host)
 	if err != nil {
-		return nil, nil, err
+		return plan, err
 	}
-	needed := h.needed(r, host, read)
+	needed, err := h.needed(r, host, read)
+	if err != nil {
+		return plan, err
+	}
+	for name, list := range read {
+		if slices.ContainsFunc(stacks, func(st store.Stack) bool { return st.Name == name }) {
+			continue
+		}
+		for _, c := range list {
+			if c.State == "running" || c.State == "restarting" {
+				plan.Others++
+			}
+		}
+	}
 	for _, st := range slices.Backward(stacks) {
 		running, all := deploys.Running(st.Name, read[st.Name])
 		switch {
 		case needed[st.Name]:
-			left = append(left, leftStack{st.Name, "runs Brine"})
+			plan.Left = append(plan.Left, leftStack{st.Name, "runs Brine"})
 		case len(running) == 0:
-			left = append(left, leftStack{st.Name, "stopped"})
+			plan.Left = append(plan.Left, leftStack{st.Name, "stopped"})
 		default:
 			m := routines.Target{Stack: st.ID, Name: st.Name, Identity: webhooks.StackID(st.ID, st.CreatedAt)}
 			if !all {
 				m.Services = running
 			}
-			stops = append(stops, m)
+			plan.Stops = append(plan.Stops, m)
 		}
 	}
-	return stops, left, nil
+	return plan, nil
 }
 
 // needed are the stacks of a host that Brine cannot do without, where it can
 // tell: the one it runs in, and on its own host the one whose network it shares,
-// the one its engine address names and the proxy this request came through.
-func (h *Handler) needed(r *http.Request, host string, read map[string][]engine.ContainerInfo) map[string]bool {
+// the one its engine address names and the proxy this request came through. Where a
+// container has to be looked at and cannot be, that is an error.
+func (h *Handler) needed(r *http.Request, host string, read map[string][]engine.ContainerInfo) (map[string]bool, error) {
 	out, shares := map[string]bool{}, ""
 	for stack, list := range read {
 		for _, c := range list {
@@ -126,7 +151,7 @@ func (h *Handler) needed(r *http.Request, host string, read map[string][]engine.
 		}
 	}
 	if host != hostdeploy.LocalHost {
-		return out
+		return out, nil
 	}
 	var engineName string
 	var addresses []netip.Addr
@@ -149,10 +174,14 @@ func (h *Handler) needed(r *http.Request, host string, read map[string][]engine.
 			case shares != "" && c.ID == shares,
 				engineName != "" && (strings.TrimPrefix(c.Name, "/") == engineName || c.Labels["dill.service"] == engineName):
 				out[stack] = true
-			case len(addresses) > 0 && c.State == "running" && h.Agent != nil:
-				// The list says no addresses. One that cannot be read is not at one.
+			case len(addresses) > 0 && c.State == "running" && stack != "":
+				// The list says no addresses. Of one that cannot be read
+				// nobody knows that it is not at one.
 				info, err := h.Agent.Engine().InspectContainer(ctx, c.ID)
-				if err == nil && slices.ContainsFunc(info.Networks, func(n engine.NetworkAttachment) bool {
+				if err != nil {
+					return nil, errUnread
+				}
+				if slices.ContainsFunc(info.Networks, func(n engine.NetworkAttachment) bool {
 					return slices.ContainsFunc(addresses, func(a netip.Addr) bool { return n.IPv4 == a.String() || n.IPv6 == a.String() })
 				}) {
 					out[stack] = true
@@ -160,15 +189,21 @@ func (h *Handler) needed(r *http.Request, host string, read map[string][]engine.
 			}
 		}
 	}
-	return out
+	return out, nil
 }
 
-// stopAll starts Stop all of the host, as whoever r is.
+// stopAll starts Stop all of the host, as whoever r is: of the stacks that the
+// confirmation listed, those that still run and may be stopped.
 func (h *Handler) stopAll(r *http.Request, host string) (routines.Run, error) {
-	stops, _, err := h.stopList(r, host)
+	plan, err := h.stopList(r, host)
 	if err != nil {
 		return routines.Run{}, err
 	}
+	if err := r.ParseForm(); err != nil {
+		return routines.Run{}, err
+	}
+	confirmed := r.PostForm["stack"]
+	stops := slices.DeleteFunc(plan.Stops, func(m routines.Target) bool { return !slices.Contains(confirmed, m.Identity) })
 	return h.maintain(r, host, routines.Stop, stops)
 }
 
@@ -219,6 +254,8 @@ func maintenanceStatus(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, routines.ErrNothing), errors.Is(err, errWorking):
 		return http.StatusConflict
+	case errors.Is(err, errUnread):
+		return http.StatusServiceUnavailable
 	}
 	return routinesStatus(err)
 }
@@ -238,6 +275,18 @@ type maintenanceBar struct {
 	// Short are the stacks the last run did not get to, under Report.
 	Report string
 	Short  []leftStack
+}
+
+// Forgets is what Dismiss asks before it forgets which stacks to bring back,
+// or empty where there is only a report to clear.
+func (b maintenanceBar) Forgets() string {
+	switch b.Stopped {
+	case 0:
+		return ""
+	case 1:
+		return "Forget which 1 stack to bring back? It stays stopped."
+	}
+	return "Forget which " + strconv.Itoa(b.Stopped) + " stacks to bring back? They stay stopped."
 }
 
 // Shown reports whether there is anything to say.
@@ -315,14 +364,13 @@ func (h *maintenancePages) review(w http.ResponseWriter, r *http.Request) {
 	}
 	data := struct {
 		Host, CSRF, Problem string
-		Stops               []routines.Target
-		Left                []leftStack
+		stopPlan
 	}{Host: host, CSRF: h.csrf(r)}
 	var err error
 	if kept, e := h.Routines.Maintenance(host); e == nil && kept.Run != nil && kept.Run.Active() {
 		err = errWorking
 	} else {
-		data.Stops, data.Left, err = h.stopList(r, host)
+		data.stopPlan, err = h.stopList(r, host)
 	}
 	if err != nil {
 		data.Problem = sentence(err.Error()) + "."
@@ -407,20 +455,20 @@ func (h *maintenancePages) apiStopAll(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	stops, left, err := h.stopList(r, host)
+	plan, err := h.stopList(r, host)
 	var run routines.Run
 	if err == nil {
-		run, err = h.maintain(r, host, routines.Stop, stops)
+		run, err = h.maintain(r, host, routines.Stop, plan.Stops)
 	}
 	if err != nil {
 		routinesReply(w, maintenanceStatus(err), err)
 		return
 	}
-	names := make([]string, len(stops))
-	for i, m := range stops {
+	names := make([]string, len(plan.Stops))
+	for i, m := range plan.Stops {
 		names[i] = m.Name
 	}
-	hooksReply(w, http.StatusAccepted, map[string]any{"run": run.ID, "stops": names, "leaves": left})
+	hooksReply(w, http.StatusAccepted, map[string]any{"run": run.ID, "stops": names, "leaves": plan.Left, "other_containers": plan.Others})
 }
 
 func (h *maintenancePages) apiBringBack(w http.ResponseWriter, r *http.Request) {

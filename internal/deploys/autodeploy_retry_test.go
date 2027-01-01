@@ -7,6 +7,9 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // A deploy the host declined for a passing reason changed nothing, so the same
@@ -60,5 +63,39 @@ func TestGitAutoDeploySaysTheStackIsBusy(t *testing.T) {
 	_, err := r.AutoDeployGit(ctx, "g")
 	if !errors.Is(err, ErrGitBusy) || errors.Is(err, ErrGitPull) || r.host.Applies != 0 {
 		t.Fatalf("%v (applies %d)", err, r.host.Applies)
+	}
+}
+
+// A stack that Stop all stopped is not deployed by Git auto-deploy, which says
+// why and raises no alert.
+func TestGitAutoDeployLeavesAStackStoppedForMaintenance(t *testing.T) {
+	r := newRig(t)
+	push := r.gitRepo(t)
+	stopped := true
+	r.Maintained = func(*store.Stack) bool { return stopped }
+	push("amends \"x\"\n// newer\n")
+	checkout := func() string {
+		t.Helper()
+		text, err := r.stacks.ReadFile("g", "compose.pkl")
+		testutil.OK(t, err)
+		return text
+	}
+	was, told := checkout(), 0
+	g := NewAutoDeployer(r.Service, func(context.Context, store.StackID, string) { told++ })
+	g.Poll(t.Context())
+	g.workers.Wait()
+	st, err := r.stacks.Get("g")
+	testutil.OK(t, err)
+	last := r.LastAutoDeploy(st)
+	if r.host.Applies != 0 || checkout() != was || told != 0 || last == nil || last.State != "maintenance" {
+		t.Fatalf("applies %d, told %d, last %+v, checkout %q", r.host.Applies, told, last, checkout())
+	}
+	if _, err := r.AutoDeployGit(t.Context(), "g"); !errors.Is(err, ErrMaintained) || r.Reason(err) != webhooks.ReasonMaintenance {
+		t.Fatalf("%v, %q", err, r.Reason(err))
+	}
+	// Once it is back, the commit is deployed.
+	stopped = false
+	if out, err := r.AutoDeployGit(t.Context(), "g"); err != nil || !out.Deploy.Sent {
+		t.Fatalf("%+v %v", out, err)
 	}
 }

@@ -6,13 +6,17 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Brine leaves the stack it runs in, the one whose network it shares, the one
@@ -32,7 +36,12 @@ func TestWhatBrineNeedsIsLeft(t *testing.T) {
 	needed := func(host, peer string) []string {
 		var out []string
 		next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			out = slices.Sorted(maps.Keys(h.needed(r, host, read)))
+			found, err := h.needed(r, host, read)
+			if err != nil {
+				out = []string{err.Error()}
+				return
+			}
+			out = slices.Sorted(maps.Keys(found))
 		})
 		r := httptest.NewRequest(http.MethodPost, "/", nil)
 		r.RemoteAddr = peer + ":1234"
@@ -48,5 +57,40 @@ func TestWhatBrineNeedsIsLeft(t *testing.T) {
 	}
 	if got := needed("h1", "172.18.0.5"); !slices.Equal(got, []string{"brine"}) {
 		t.Errorf("a paired host: %v", got)
+	}
+
+	// A container that has to be looked at and cannot be is not "not the proxy".
+	unread := []string{errUnread.Error()}
+	read["web"] = []engine.ContainerInfo{{ID: "vanished", Name: "web-1", State: "running"}}
+	if got := needed(hostdeploy.LocalHost, "172.18.0.5"); !slices.Equal(got, unread) {
+		t.Errorf("a container that cannot be inspected: %v", got)
+	}
+}
+
+// What acts by itself on a stack stopped for maintenance says so where it says
+// why it did nothing.
+func TestMaintenanceSaysWhyNothingWasDone(t *testing.T) {
+	t.Parallel()
+	if got := routineReason(webhooks.ReasonMaintenance); got != "stopped for maintenance" {
+		t.Errorf("a routine: %q", got)
+	}
+	auto := autoStatus{deploys.AutoDeployStatus{State: "maintenance"}}
+	if auto.Label() != "Stopped for maintenance" || auto.Tone() != "info" {
+		t.Errorf("Git auto-deploy: %q, %q", auto.Label(), auto.Tone())
+	}
+}
+
+// Dismiss asks first while there are stacks to forget, and not to clear a report.
+func TestDismissAsksWhileStacksAreListed(t *testing.T) {
+	t.Parallel()
+	bar := maintenanceBar{Host: "h1", May: true, Stopped: 3, At: time.Now()}
+	out := renderPart(t, "ui/host-maintenance", bar)
+	if !strings.Contains(out, `data-confirm="Forget which 3 stacks to bring back? They stay stopped."`) || !strings.Contains(out, "ui-alert-under") ||
+		strings.Index(out, "host-maintenance-dismiss") < strings.Index(out, "host-bring-back") {
+		t.Error(out)
+	}
+	bar.Stopped, bar.Report, bar.Short = 0, "Not stopped", []leftStack{{"web", "disk full"}}
+	if out = renderPart(t, "ui/host-maintenance", bar); strings.Contains(out, "data-confirm") || !strings.Contains(out, "host-maintenance-dismiss") {
+		t.Error(out)
 	}
 }
