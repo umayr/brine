@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -96,4 +98,75 @@ func TestAPlanThatChangesNothingCountsAsDeployed(t *testing.T) {
 	r.deploy(t)
 	write("// one\n")
 	undeployed("after another deploy", true)
+}
+
+// variablesAhead marks a stack only when its recipe reads a changed variable;
+// where the recipe cannot be read or reads something else, the mark stays.
+func TestVariablesAhead(t *testing.T) {
+	t.Parallel()
+	new := func(t *testing.T, recipe string) (*rig, *configvars.Store) {
+		t.Helper()
+		var vars *configvars.Store
+		r := newRig(t, func(d *Deps) {
+			v, err := configvars.New(t.TempDir(), d.Stacks)
+			if err != nil {
+				t.Fatal(err)
+			}
+			vars = v
+			dd := dill.New()
+			dd.Variables = vars
+			d.Dill = dd
+		})
+		testutil.OK(t, r.stacks.WriteFile("web", "compose.pkl", recipe))
+		return r, vars
+	}
+	// recorded is the last deploy's record, as a real one keeps per-variable
+	// digests. The fake host leaves them out, so write them as plan.go does.
+	recorded := func(t *testing.T, r *rig, vars map[string]string) *hostdeploy.Record {
+		t.Helper()
+		r.deploy(t)
+		all, err := r.Requests.Store.List("web")
+		testutil.OK(t, err)
+		rec := all[0]
+		rec.VariableDigests = map[string]string{}
+		for name, value := range vars {
+			rec.VariableDigests[name], err = r.Requests.Store.Digest(map[string]string{name: value})
+			testutil.OK(t, err)
+		}
+		testutil.OK(t, r.Requests.Store.Save(rec))
+		return rec
+	}
+	t.Run("reads the changed variable", func(t *testing.T) {
+		r, vars := new(t, "amends \"x\"\nimport \"dill:helpers\" as dill\nservices { [\"web\"] { image = \"nginx\"; environment { [\"A\"] = dill.variable(\"ADDED\", \"1\") } } }\n")
+		rec := recorded(t, r, map[string]string{"DILL_VAR_ADDED": "old"})
+		testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "new", false, nil))
+		eff, err := r.Variables("web")
+		testutil.OK(t, err)
+		ahead, known := r.variablesAhead(context.Background(), r.stack(t), rec, eff)
+		if !ahead || !known {
+			t.Fatalf("reads: ahead=%v known=%v", ahead, known)
+		}
+	})
+	t.Run("does not read the changed variable", func(t *testing.T) {
+		r, vars := new(t, "amends \"x\"\nservices { [\"web\"] { image = \"nginx\" } }\n")
+		rec := recorded(t, r, nil)
+		testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "new", false, nil))
+		eff, err := r.Variables("web")
+		testutil.OK(t, err)
+		ahead, known := r.variablesAhead(context.Background(), r.stack(t), rec, eff)
+		if ahead || !known {
+			t.Fatalf("does not read: ahead=%v known=%v", ahead, known)
+		}
+	})
+	t.Run("cannot tell when the recipe reads other things", func(t *testing.T) {
+		r, vars := new(t, "amends \"x\"\nlocal f = read(\"other.txt\")\nservices { [\"web\"] { image = \"nginx\" } }\n")
+		rec := recorded(t, r, map[string]string{"DILL_VAR_ADDED": "old"})
+		testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "new", false, nil))
+		eff, err := r.Variables("web")
+		testutil.OK(t, err)
+		ahead, known := r.variablesAhead(context.Background(), r.stack(t), rec, eff)
+		if ahead || known {
+			t.Fatalf("cannot tell: ahead=%v known=%v", ahead, known)
+		}
+	})
 }

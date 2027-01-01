@@ -326,9 +326,9 @@ func TestDriftCheckCutOffIsNotKept(t *testing.T) {
 	}
 }
 
-// What is not compared says why in the same line: a variable added since the
-// deploy is enough, whether or not a file reads it. The Variables tab offers
-// the plan.
+// What is not compared says why in the same line, and where per-variable
+// digests cannot tell whether the stack reads a changed variable, the Variables
+// tab keeps the plan.
 func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
