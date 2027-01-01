@@ -1620,9 +1620,15 @@ def routines(case):
     two.expect(1)
     ensure((one.checksums(), two.checksums()) == data, "a routine changes no data")
 
-    # Stop all and Bring back, with two the foundation of one.
+    # Stop all and Bring back, with two the foundation of one. Brine writes this
+    # host by its own name.
+    def names(stacks):
+        return sorted(at.split("/")[-1] for at in stacks)
+
     status, answer, _ = brine.post("/settings/foundations", {"stack": [two.at]})
-    ensure(status == 200 and ask("GET", "/api/foundations", None, 200)["stacks"] == [two.at], "two is a foundation", (status, answer[:300]))
+    ensure(status == 200, "POST /settings/foundations", (status, page_text(answer)[:300]))
+    first = ask("GET", "/api/foundations", None, 200)["stacks"]
+    ensure(names(first) == [two.name], "two is the one foundation", first)
 
     def kept():
         got = ask("GET", "/api/hosts/local", None, 200)["maintenance"]
@@ -1631,7 +1637,7 @@ def routines(case):
     stopped = ask("POST", "/api/hosts/local/stop-all", None, 202)
     ensure(stopped["stops"] == [one.name, two.name], "the foundation is stopped last", stopped)
     done = wait_for(kept, 600, "Stop all to end")
-    ensure(done["run"]["state"] == "done" and sorted(done["stopped"]) == sorted([one.at, two.at]), "Stop all succeeds", done)
+    ensure(done["run"]["state"] == "done" and names(done["stopped"]) == sorted([one.name, two.name]), "Stop all succeeds", done)
     ensure(not one.running() and not two.running(), "both stacks are stopped", (one.service(), two.service()))
     ensure(case.engine.run("inspect", brine.name, "--format", "{{.State.Running}}") == "true", "Brine itself still runs")
 
