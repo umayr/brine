@@ -7,7 +7,7 @@
 {{- else}}<b>{{.Report}}</b> <span>{{len .Short}} stack{{if ne (len .Short) 1}}s{{end}}</span>{{end}}
 {{- if .May}}{{template "ui/alert-buttons"}}
 {{- if .Working}}{{template "host-maintenance-button" (dict "Bar" . "Do" "maintenance/stop" "ID" "host-maintenance-stop" "Label" "Stop")}}
-{{- else}}{{if .Stopped}}{{template "host-maintenance-button" (dict "Bar" . "Do" "bring-back" "ID" "host-bring-back" "Label" "Bring back" "Primary" true)}}{{end}}
+{{- else}}{{if .Stopped}}{{template "host-maintenance-button" (dict "Bar" . "Do" "bring-back" "ID" "host-bring-back" "Label" "Bring back")}}{{end}}
 {{- template "host-maintenance-button" (dict "Bar" . "Do" "maintenance/dismiss" "ID" "host-maintenance-dismiss" "Label" "Dismiss")}}{{end}}{{end}}
 {{- if .Short}}{{template "ui/alert-more"}}
 <ul aria-label="{{.Report}}">{{range .Short}}<li><bdi>{{.Stack}}</bdi>: {{.Why}}</li>{{end}}</ul>{{end}}
@@ -18,7 +18,7 @@
 {{/* host-maintenance-button: one action of the notice. */ -}}
 {{define "host-maintenance-button"}}<form method="post" action="/web/hosts/{{.Bar.Host}}/{{.Do}}">
   <input type="hidden" name="_csrf" value="{{.Bar.CSRF}}">
-  <button type="submit" id="{{.ID}}" class="ui-button ui-button-sm {{if .Primary}}ui-button-primary{{else}}ui-button-ghost{{end}}">{{.Label}}</button>
+  <button type="submit" id="{{.ID}}" class="ui-button ui-button-sm ui-button-ghost">{{.Label}}</button>
 </form>{{end}}
 
 {{/* ui/host-stop-all: what Stop all would do, in the order it would, to confirm. */ -}}

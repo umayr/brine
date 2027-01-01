@@ -103,7 +103,11 @@ func main() {
 		pages.Moves = p.Moves
 	}
 	if *withRoutines {
-		if err := fixtureRoutines(&pages); err != nil {
+		var alpha *hosttest.Engine
+		if control != nil {
+			alpha = control.engines["alpha"]
+		}
+		if err := fixtureRoutines(&pages, alpha); err != nil {
 			log.Fatal(err)
 		}
 	}

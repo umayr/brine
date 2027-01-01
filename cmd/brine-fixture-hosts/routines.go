@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -127,7 +128,7 @@ func (takes) Execute(context.Context, webhooks.Trigger, webhooks.IncomingRequest
 
 // fixtureRoutines gives the real routines over new stacks on alpha, with a
 // history, whose runs change nothing. "offsite" has a job.
-func fixtureRoutines(d *web.Deps) error {
+func fixtureRoutines(d *web.Deps, eng *hosttest.Engine) error {
 	alpha := ""
 	for _, h := range d.Paired.List() {
 		if h.Name == "alpha" {
@@ -147,6 +148,10 @@ func fixtureRoutines(d *web.Deps) error {
 			return err
 		}
 		targets[name] = routines.Target{Stack: st.ID, Name: name, Identity: webhooks.StackID(st.ID, st.CreatedAt)}
+	}
+	// Some of them run, for Stop all on alpha's page.
+	for _, name := range []string{"photos", "documents", "notes"} {
+		eng.Add(managed(ctr(name+"-web-1", "example/"+name+":1", "running", "Up 3 hours"), name, "web"))
 	}
 	// What Brine last deployed of offsite, which is where its job is known from.
 	jobs := &agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: "example/copy:1", Services: []string{"web"}, Jobs: []string{"copy"}}}}}
