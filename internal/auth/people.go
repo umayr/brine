@@ -353,6 +353,7 @@ func (a *Authenticator) endTokenLocked(id string) {
 func (a *Authenticator) endPersonLocked(handle string) {
 	for id, sess := range a.sessions {
 		if sess.person == handle {
+			a.ended[id] = endedSession{sess.user, sess.role, sess.expires}
 			a.endLocked(id, sess)
 		}
 	}

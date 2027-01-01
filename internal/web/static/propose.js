@@ -83,8 +83,13 @@
   root.addEventListener('htmx:beforeOnLoad', event => {
     if (event.detail.xhr.getResponseHeader('HX-Redirect')) sent = true;
   });
+  const typed = () => added || areas().some(area => area.value !== area.defaultValue);
   window.addEventListener('beforeunload', event => {
-    if (!sent && (added || areas().some(area => area.value !== area.defaultValue))) event.preventDefault();
+    if (!sent && typed()) event.preventDefault();
+  });
+  // What the page asked by itself does not move text that is being written.
+  root.addEventListener('htmx:beforeSwap', event => {
+    if (event.detail.requestConfig.elt.matches('[data-propose-kept]') && typed()) event.detail.shouldSwap = false;
   });
 
   attach(form.querySelector('[data-propose-file]:not([hidden]) textarea'));

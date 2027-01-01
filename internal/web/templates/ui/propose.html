@@ -6,13 +6,16 @@
     <p class="set-note">The stack's files changed since you proposed.</p>
     {{template "ui/file-diffs" .Since}}
   </div>{{end}}
-  <form id="propose-form" class="nf-editor" autocomplete="off" hx-post="/web/stacks/{{.Ref}}/propose" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:drop">
+  <form id="propose-form" class="nf-editor" autocomplete="off" hx-post="/web/stacks/{{.Ref}}/propose" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:drop" hx-disinherit="hx-confirm"{{if .Removes}} data-ask="Propose" hx-confirm="The stack's files changed since. Lines saved since are removed."{{end}}>
     <input type="hidden" name="base" value="{{.Base}}">
     <div class="nf-actions">
       <input class="ui-input nf-note" type="text" name="note" maxlength="1000" autocomplete="off" aria-label="Note" placeholder="Note (optional)" value="{{.Note}}">
       <button type="button" id="propose-validate" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{.Ref}}/propose/check" hx-include="#propose-form" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this">Validate</button>
       <button type="submit" id="propose-save" class="ui-button ui-button-primary ui-button-sm">Propose</button>
+      {{- if and .Mine (not .Outdated)}}
+      <span class="sr-only" data-propose-kept data-tell hx-post="/web/stacks/{{.Ref}}/propose/check" hx-vals='{"kept":"1"}' hx-trigger="intersect once" hx-sync="this:replace" hx-disabled-elt="#propose-validate"></span>{{end}}
     </div>
+    {{template "compose-diagnostic"}}
     <div class="nf-bar">
       <div class="nf-tabs" role="group" aria-label="Stack files">{{range $i, $f := .Files}}<button type="button" class="nf-tab" data-propose-tab="{{$f.Name}}" aria-pressed="{{eq $i 0}}">{{$f.Name}}{{if and $f.Entrypoint (gt (len $.Files) 1)}} <small>entrypoint</small>{{end}}</button>{{end}}</div>
       <button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" data-propose-add title="Add file" aria-label="Add file" aria-expanded="false">{{icon "plus"}}</button>
@@ -29,6 +32,9 @@
 {{- end}}
 </div>
 <script src="{{static "propose.js"}}" defer></script>{{end}}
+
+{{/* compose-diagnostic: what a check or a refusal says, above the files. */ -}}
+{{define "compose-diagnostic"}}<div id="compose-diagnostic" class="stack-diagnostic" role="status" aria-live="polite"></div>{{end}}
 
 {{/* ui/proposed: the state of their own proposal, and taking it back. */ -}}
 {{define "ui/proposed"}}{{with .Mine}}<div id="propose-state" class="nf-actions">

@@ -20,7 +20,7 @@ import (
 var (
 	// ErrNoLevel is the answer once the person's line is gone, or they are
 	// disabled.
-	ErrNoLevel  = &Problem{409, "they no longer have Propose for this stack; discard the draft"}
+	ErrNoLevel  = &Problem{409, "they no longer have Propose for this stack; discard the proposal"}
 	ErrNotYours = &Problem{403, "you no longer have Propose for this stack"}
 	// ErrAccessUnread answers the author and the owner while it cannot be told
 	// which of the two above holds.

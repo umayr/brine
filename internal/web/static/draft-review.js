@@ -22,7 +22,7 @@
   findings.addEventListener('htmx:afterSwap', () => {
     const about = findings.querySelector('[data-reviewed]');
     if (about?.dataset.reviewed === findings.dataset.digest) shown(about.dataset.reviewed, about.dataset.unchecked);
-    else line.textContent = 'This is not the draft any more. Reload to see it.';
+    else line.textContent = `This is not the ${findings.dataset.word} any more. Reload to see it.`;
   });
   for (const [event, why] of [
     ['htmx:sendError', 'Brine did not answer'],
@@ -30,7 +30,7 @@
     ['htmx:responseError', 'the check failed'],
   ]) {
     findings.addEventListener(event, () => {
-      findings.textContent = 'Nothing is known about what this draft does. Reload to ask again.';
+      findings.textContent = `Nothing is known about what this ${findings.dataset.word} does. Reload to ask again.`;
       shown(findings.dataset.digest, why);
     });
   }

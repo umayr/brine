@@ -40,6 +40,10 @@ func TestEveryHoldReasonIsSaid(t *testing.T) {
 		if len(records) != 1 || !strings.HasPrefix(records[0].Note, "Refused, because ") || !strings.Contains(records[0].Note, "keeps running") {
 			t.Errorf("%s in Activity: %+v", code, records)
 		}
+		// The list of requests under Settings, Webhooks.
+		if heldNotes[code] == "" {
+			t.Error(code, "shows as a code in the list of requests")
+		}
 		// What a rule left, and a scheduled run that did not happen.
 		if ruleReason(code) == "Reason: "+code+"." || ruleReasons[code] == "" {
 			t.Error(code, "has no words for an update rule")

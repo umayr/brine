@@ -95,7 +95,7 @@ func (i attentionItem) Level() string {
 		return "unknown"
 	}
 	switch i.Kind {
-	case "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired", "No backup":
+	case "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Proposal to review", "Proposals to review", "Webhook retrying", "Backup overdue", "Trigger expired", "No backup":
 		return "waiting"
 	}
 	return "wrong"

@@ -41,6 +41,9 @@ type proposeView struct {
 	// Since what it changes of the files as they are now.
 	Outdated bool
 	Since    []draftFile
+	// Removes is an outdated proposal that could not be put onto the files as
+	// they are now: proposed again, it takes back what was saved since.
+	Removes bool
 }
 
 type proposeFile struct {
@@ -92,13 +95,19 @@ func (h *accountPages) proposeView(r *http.Request, stack *store.Stack) *propose
 		}
 		return view
 	}
-	if mine != nil {
-		if mine.Base != source.Digest {
-			view.Outdated, view.Since = true, draftFiles(source.Files, files)
+	if mine != nil && mine.Base != source.Digest {
+		merged, ok := h.movedOnto(r.Context(), stack, mine, source.Files)
+		if ok {
+			files = merged
+		}
+		view.Outdated, view.Since = true, draftFiles(source.Files, files)
+		if !ok {
 			// Proposed again over the new base, their text takes back what was
 			// changed since. So only a page that shows the difference carries it.
 			if draftUnshown(view.Since) != "" {
 				view.Base = mine.Base
+			} else {
+				view.Removes = true
 			}
 		}
 	}
@@ -202,8 +211,18 @@ func (h *accountPages) proposeCheck(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// kept is the page asking by itself what is wrong with the proposal it shows.
+	// Where that cannot be told it gets no answer, and says nothing.
+	kept := r.PostForm.Get("kept") != ""
+	if kept {
+		audit.Quiet(r.Context())
+	}
 	answer, err := h.Agents.CheckChange(r.Context(), handle, stack.ID, change)
 	if err != nil {
+		if kept {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		h.refuseProposal(w, err)
 		return
 	}

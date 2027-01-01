@@ -1,4 +1,5 @@
-// The forms of the Variables tab's secrets.
+// The forms of the Variables tab's secrets. And staying on the stack's page once
+// signed out, while something is typed there or in a proposal.
 (() => {
   document.addEventListener('toggle', event => {
     const warning = event.target.querySelector('[data-insecure]');
@@ -35,20 +36,21 @@
     text.textContent = words;
     note.replaceChildren(box);
   }
-  const signedOut = 'Not saved: you were signed out. Copy what you typed before you reload.';
+  const proposal = () => document.getElementById('propose-form');
+  const signedOut = () => proposal() ? 'Not proposed: you were signed out. Copy your text before you reload.' : 'Not saved: you were signed out. Copy what you typed before you reload.';
   // One notice for the whole page, fixed where every tab shows it.
   function stayed() {
     const toasts = document.getElementById('toasts');
     if (toasts.querySelector('[data-signed-out]')) return;
     const { box, text } = BrineUI.alert(document, 'wrong', 'alert');
     box.setAttribute('data-signed-out', '');
-    text.textContent = signedOut;
+    text.textContent = signedOut();
     toasts.append(box);
   }
   // The form whose save is on its way, which the message goes below.
   let saving;
   document.addEventListener('brine:signed-out', event => {
-    const fields = document.querySelectorAll('#panel-Variables input:not([type="hidden"], [type="checkbox"]), #panel-Variables textarea');
+    const fields = document.querySelectorAll('#panel-Variables input:not([type="hidden"], [type="checkbox"]), #panel-Variables textarea, #propose-form .nf-note, #propose-form textarea[name]');
     if (![...fields].some(field => field.value !== field.defaultValue)) return;
     event.preventDefault();
     stayed();
@@ -57,8 +59,9 @@
   // whatever waits for it, as a failure is, so that nothing goes on waiting.
   document.addEventListener('htmx:beforeOnLoad', event => {
     const { elt, xhr, target } = event.detail;
-    if (!event.defaultPrevented || xhr.status !== 401 || !document.getElementById('panel-Variables')) return;
-    window.htmx.trigger(elt, 'htmx:responseError', { ...event.detail });
+    if (!event.defaultPrevented || xhr.status !== 401 || !(document.getElementById('panel-Variables') || proposal())) return;
+    // The proposal waits for nothing, and the notice has said why it failed.
+    if (!elt.closest('#propose')) window.htmx.trigger(elt, 'htmx:responseError', { ...event.detail });
     for (const loading of target?.querySelectorAll('.stack-loading, p.ui-none[role="status"]') ?? []) loading.textContent = 'Not read: you were signed out.';
   });
   // A variable is saved in place, so that a refusal leaves what was typed. A save
@@ -111,7 +114,7 @@
       const xhr = event.detail.xhr;
       const said = type === 'htmx:responseError' && xhr.status < 500;
       const { box, text } = BrineUI.alert(document, said ? 'wrong' : 'unknown', '');
-      text.textContent = said && xhr.status === 401 ? signedOut : said ? xhr.responseText : 'Not known whether it was saved. Reload before relying on it.';
+      text.textContent = said && xhr.status === 401 ? signedOut() : said ? xhr.responseText : 'Not known whether it was saved. Reload before relying on it.';
       result.replaceChildren(box);
       result.hidden = false;
     });
