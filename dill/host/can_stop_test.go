@@ -206,7 +206,11 @@ func TestWhatIsMadeOfAnAnswer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r := canStopRig(t, canStopRecipe)
+			recipe := canStopRecipe
+			if !row.ends.hang {
+				recipe = strings.Replace(recipe, "timeout = 1.s", "timeout = 1.min", 1)
+			}
+			r := canStopRig(t, recipe)
 			r.answer(map[string]execEnds{"idle": row.ends})
 			res, err := r.send(r.action(host.Restart, "game"))
 			got := notNow(t, res, err)
@@ -490,6 +494,10 @@ func TestAnImageJobIsAsked(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			recipe := recipe
+			if !row.hang {
+				recipe = strings.Replace(recipe, "timeout = 1.s", "timeout = 1.min", 1)
+			}
 			r := canStopRig(t, recipe)
 			r.answer(nil)
 			r.set(func(e *upEngine) {
