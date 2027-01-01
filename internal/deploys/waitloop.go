@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // A host is asked about a stack's runs at most every askEvery, and less often
@@ -105,25 +106,37 @@ func (s *Service) waitStack(ctx context.Context, id store.StackID) time.Time {
 	}
 	review, later := s.waitingReview(ctx, stack, w.Review)
 	deploy := s.wanted(ctx, stack, w.Deploy)
+	// What was told not now is made again in a while, whatever runs.
+	var ask time.Time
+	if deploy != nil && deploy.NotNow {
+		ask = deploy.Since.Add(askSlow)
+		if !s.now().Before(ask) {
+			ask = s.now().Add(askEvery)
+			if !s.Requests.Occupied(stack.ID, stack.CreatedAt) {
+				s.again(ctx, stack, deploy)
+			}
+		}
+		deploy = nil
+	}
 	if review == nil && deploy == nil {
 		if later {
-			return s.now().Add(askEvery)
+			return sooner(ask, s.now().Add(askEvery))
 		}
-		return time.Time{}
+		return ask
 	}
 	if at := s.waiter.next[id]; s.now().Before(at) {
-		return at
+		return sooner(ask, at)
 	}
 	s.waiter.next[id] = s.now().Add(askEvery)
 	// A request under way holds the stack, and ends before anything is made.
 	if s.Requests.Occupied(stack.ID, stack.CreatedAt) {
-		return s.waiter.next[id]
+		return sooner(ask, s.waiter.next[id])
 	}
 	holding, running, err := s.currentRuns(ctx, stack)
 	if err != nil {
 		pause := min(max(askEvery, s.waiter.pause[id]*2), askSlow)
 		s.waiter.pause[id], s.waiter.next[id] = pause, s.now().Add(pause)
-		return s.waiter.next[id]
+		return sooner(ask, s.waiter.next[id])
 	}
 	delete(s.waiter.pause, id)
 	over := func(runs []hostdeploy.HeldRun) bool {
@@ -139,7 +152,15 @@ func (s *Service) waitStack(ctx context.Context, id store.StackID) time.Time {
 	case deploy != nil && over(deploy.Runs):
 		s.again(ctx, stack, deploy)
 	}
-	return s.waiter.next[id]
+	return sooner(ask, s.waiter.next[id])
+}
+
+// sooner is the earlier of two times, of which the zero one is never.
+func sooner(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
 }
 
 func (s *Service) currentRuns(ctx context.Context, stack *store.Stack) (map[string]hostdeploy.HeldRun, map[string]bool, error) {
@@ -210,7 +231,11 @@ func (s *Service) again(ctx context.Context, stack *store.Stack, h *Held) {
 			return
 		}
 		// Not yet noted as waiting, or not stored: the next pass asks again.
-		if err := hooks.ResumeWaiting(ctx, h.Request); err != nil {
+		reason := webhooks.ReasonJobWaiting
+		if h.NotNow {
+			reason = webhooks.ReasonNotNow
+		}
+		if err := hooks.ResumeWaiting(ctx, h.Request, reason); err != nil {
 			return
 		}
 		s.unlist(stack.ID, h)
@@ -306,8 +331,8 @@ func (s *Service) applyWaiting(ctx context.Context, stack *store.Stack, rec *hos
 		return
 	}
 	run, _, err := s.Apply(person, stack, hostdeploy.ApplyInput{RequestID: id, Actor: wait.Actor, TakeOver: wait.TakeOver,
-		SendOptions: hostdeploy.SendOptions{Confirm: wait.Confirm, RestoreUnrecorded: wait.RestoreUnrecorded, StopRuns: wait.StopRuns, Waited: true}}, wait.Pause)
-	if held := hostdeploy.HeldBy(hostdeploy.AutomateResult{}, err); held != nil {
+		SendOptions: hostdeploy.SendOptions{Confirm: wait.Confirm, RestoreUnrecorded: wait.RestoreUnrecorded, StopRuns: wait.StopRuns, StopAnyway: wait.StopAnyway, Waited: true}}, wait.Pause)
+	if held := hostdeploy.HeldBy(hostdeploy.AutomateResult{}, err); held != nil && !held.NotNow {
 		if err := s.Requests.StillHeld(ctx, stack.ID, id, held.Runs); err != nil {
 			log.Printf("stack %s: what a wait is for could not be saved: %v", stack.Name, err)
 		}

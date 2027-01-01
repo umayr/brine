@@ -1,6 +1,7 @@
 {
   "hosts": [
     "agents.spec.js",
+    "host-maintenance.spec.js",
     "hosts-attention.spec.js",
     "hosts-containers.spec.js",
     "hosts-history.spec.js",
@@ -37,6 +38,7 @@
     "stack-idle-actions.spec.js",
     "stack-inventory-responsive.spec.js",
     "stack-job-held.spec.js",
+    "can-stop.spec.js",
     "stack-job.spec.js",
     "stack-jobs-tab.spec.js",
     "stack-lifecycle-unknown.spec.js",

@@ -162,8 +162,9 @@ func (s *Service) heldFromSave(id store.StackID, records []*hostdeploy.Record) b
 		return true
 	}
 	w, err := s.held.get(id)
-	// Nothing waits while it cannot be read.
-	return err == nil && w.waits()
+	// Nothing waits while it cannot be read. What was told not now holds no save
+	// up: a save asks for itself.
+	return err == nil && (w.Review != "" || w.Deploy != nil && !w.Deploy.NotNow)
 }
 
 // saveUnanswered asks after earlier saves of the stack that have no answer, and
@@ -231,10 +232,22 @@ func LastSaves(records []*hostdeploy.Record, service string) (last, succeeded *h
 // running is a save that a run of a job is in the way of: it waits as long as a
 // due job may, and is then left out, not missed.
 func (d due) running() (ending, string) {
-	if d.late {
+	switch {
+	case d.late && d.before == whyNotNow:
+		return endMissed, whyNotNow
+	case d.late:
 		return endSkipped, whyRuns
 	}
 	return endAgain, whyRuns
+}
+
+// notNow is a save that a service said not now to: it is tried as long as a due
+// job may wait, and is then missed, not left out.
+func (d due) notNow() (ending, string) {
+	if d.late {
+		return endMissed, whyNotNow
+	}
+	return endAgain, whyNotNow
 }
 
 // sendSaves saves the data of the services with what was last deployed, as the
@@ -297,6 +310,8 @@ func (s *Service) sendSaves(ctx context.Context, dues []due) {
 		end = func(d due) (ending, string) { return d.later("host_no_answer") }
 	case record.Outcome == hostdeploy.OutcomeDeclined && record.Reason == host.ReasonJobRunning:
 		end = due.running
+	case record.NotNowDeclined() != nil:
+		end = due.notNow
 	case record.Outcome == hostdeploy.OutcomeDeclined:
 		refused := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: string(record.Reason), Detail: hostdeploy.ResultOf(record).GetDetail(), Job: hostdeploy.ResultOf(record).GetJob()}}
 		end = func(d due) (ending, string) { return d.failed(refused, string(record.Reason)) }

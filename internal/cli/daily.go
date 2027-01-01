@@ -239,7 +239,7 @@ func goBack(ctx context.Context, c *call) (int, error) {
 			return 0, &failure{exitRefused, "not confirmed. Nothing was done"}
 		}
 	}
-	data, err := c.whole(ctx, http.MethodPost, c.path("/goback"), map[string]string{"request": to.ID}, nil)
+	data, err := c.whole(ctx, http.MethodPost, c.path("/goback"), c.body(map[string]any{"request": to.ID}), nil)
 	if err != nil {
 		return 0, c.changing(err)
 	}

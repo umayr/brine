@@ -133,12 +133,17 @@ var auditActions = map[string]string{
 	"group.update":      "Change group",
 	"group.update-rule": "Change update rule of group",
 
+	"host.bring-back":      "Bring back stacks",
 	"host.join.create":     "Create join command",
 	"host.rename":          "Rename host",
 	"host.revoke":          "Remove host",
+	"host.stop-all":        "Stop all stacks",
 	"host.upgrade":         "Upgrade host",
 	"host.upgrade.request": "Ask to upgrade host",
-	"limits.set":           "Change limits",
+
+	"host.maintenance.dismiss": "Dismiss maintenance",
+	"host.maintenance.stop":    "Stop maintenance work",
+	"limits.set":               "Change limits",
 
 	"image.pull":          "Pull image",
 	"image.remove":        "Remove image",

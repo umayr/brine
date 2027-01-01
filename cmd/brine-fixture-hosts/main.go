@@ -103,7 +103,11 @@ func main() {
 		pages.Moves = p.Moves
 	}
 	if *withRoutines {
-		if err := fixtureRoutines(&pages, "http://127.0.0.1:"+*port); err != nil {
+		var alpha *hosttest.Engine
+		if control != nil {
+			alpha = control.engines["alpha"]
+		}
+		if err := fixtureRoutines(&pages, alpha, "http://127.0.0.1:"+*port); err != nil {
 			log.Fatal(err)
 		}
 		// Without the routes, every page is the owner's.

@@ -71,6 +71,7 @@ var builtinAlerts = []AlertKind{
 	{"auto_deploy_waiting", "An automatic deploy is waiting for you", true},
 	// A run waits without a time limit, so someone has to hear of it.
 	{RoutineAsking, "A routine asks what to do", true},
+	{"not_now", "An app has said not now for a day", true},
 	{"deploy_succeeded", "A deploy succeeded", false},
 }
 
@@ -596,8 +597,16 @@ func alertChanges(e Event) []alertChange {
 	item := alertItem{Type: e.Type, Stack: e.Stack, Target: e.Target, Action: e.Action}
 	where := e.Stack.ID + "|" + e.Target.ID
 	one := func(c alertChange) []alertChange { c.item = item; return []alertChange{c} }
+	// Work that is told not now is made again, and nothing is wrong yet: its
+	// finding says when it has gone on for a day.
+	if e.Type == OperationRejected && e.Reason == ReasonNotNow {
+		return nil
+	}
 	switch e.Type {
 	case OperationCompleted, OperationUnknown, OperationRejected:
+		if e.Reason == ReasonMaintenance {
+			return nil
+		}
 		succeeded := e.Type == OperationCompleted && e.Outcome == OutcomeSuccess
 		unknown := e.Type == OperationUnknown
 		c := alertChange{}

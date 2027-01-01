@@ -71,6 +71,7 @@ type node struct {
 	begun  bool          // its container is stopped or gone, and is to run again
 	needed bool          // what has begun waits for it
 	slot   bool          // it holds one
+	fresh  bool          // this run started it, and it has an afterStart hook
 	old    *replaced     // with rollback: the container being replaced
 	ended  chan struct{} // closed once it has failed, softly or not
 }
@@ -105,6 +106,10 @@ type Options struct {
 	// AfterStart when it has been created and started, before it is waited for.
 	BeforeAction func(context.Context, string, Action) error
 	AfterStart   func(context.Context, string) error
+	// Started is told, when the run is over, of each service with an afterStart
+	// hook whose container the run started and saw ready: also of one it put
+	// back. It is not called for one that ran already.
+	Started func(service string)
 	// Check is called once every service is ready, before a previous container
 	// is removed. Its error fails the run, which with Rollback puts the
 	// previous containers back.

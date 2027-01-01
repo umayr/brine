@@ -20,7 +20,7 @@ func (h *stackHandler) goBack(w http.ResponseWriter, r *http.Request) {
 		Pause   *bool  `json:"pause_auto_deploy"`
 		// TakeOverVolumes confirms taking over these existing volumes.
 		TakeOverVolumes []string `json:"take_over_volumes"`
-		StopRuns        []string `json:"stop_runs"`
+		agreement
 	}
 	if !updateBody(w, r, &body) || body.Request == "" {
 		writeError(w, http.StatusBadRequest, "send the request ID of the deploy to go back to as {\"request\": ...}. No operation was started.")
@@ -32,7 +32,7 @@ func (h *stackHandler) goBack(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	var back deploys.GoBackResult
-	run := h.run(agreed(r, body.StopRuns), stack.ID, func(ctx context.Context, by string) (_ hostdeploy.AutomateResult, err error) {
+	run := h.run(agreed(r, body.agreement), stack.ID, func(ctx context.Context, by string) (_ hostdeploy.AutomateResult, err error) {
 		back, err = h.Deploys.GoBack(ctx, stack.ID, by, body.Request, body.Pause == nil || *body.Pause, body.TakeOverVolumes...)
 		return back.AutomateResult, err
 	})

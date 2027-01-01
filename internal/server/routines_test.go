@@ -115,13 +115,15 @@ func TestRoutineStepsAfterAStop(t *testing.T) {
 		s, d, host, tr := hostAutomationRig(t)
 		host.images = &agentapi.PlanImages{}
 		running(t, d, host, tr)
+		host.hooks = []*agentapi.PlannedHook{{Phase: "beforeStop", Job: "save-world", Services: []string{"web"}}}
 		id := saveSteps(t, s, step(tr, routines.Stop), step(tr, action))
 		planned := planRoutine(t, s, id)
 		if planned.State != routines.Planned {
 			t.Fatalf("%s plan: %+v", action, planned)
 		}
-		// As the host lists it once the stop has run.
+		// As the host lists it once the stop has run: nothing is left to stop.
 		host.existing = []*agentapi.Container{exampleContainer("web", "exited", "Exited (0) 1 second ago")}
+		host.hooks = nil
 		got := sendRoutine(t, s, id, planned)
 		if got.State != routines.Done || host.applies != 2 || got.Items[1].RequestID == planned.Items[1].RequestID {
 			t.Errorf("%s after stop: %v applies=%d", action, itemStates(got), host.applies)

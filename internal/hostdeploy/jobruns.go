@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -62,16 +63,33 @@ func (r *Record) HeldUpBy() ([]HeldRun, error) {
 	return planHolds(plan), nil
 }
 
-// JobsError refuses a request that runs of jobs are in the way of. Its reason is
-// Dill's, job_running.
-type JobsError struct {
+// HeldError refuses a request that something holds up: runs of jobs, or
+// services that say not now. Its reason is Dill's, job_running or not_now.
+type HeldError struct {
 	Runs []HeldRun
-	// Gone is set when a run to stop is not one of the plan's.
+	// NotNow says services said no, and Asked which, as far as the host said.
+	NotNow bool
+	Asked  []NotNow
+	// Gone is set when a run to stop is not one of the plan's, or a service to
+	// stop anyway has not said no.
 	Gone bool
 }
 
-func (e *JobsError) Error() string {
-	if e.Gone {
+// Reason is Dill's word for what holds the request up.
+func (e *HeldError) Reason() host.Reason {
+	if e.NotNow {
+		return host.ReasonNotNow
+	}
+	return host.ReasonJobRunning
+}
+
+func (e *HeldError) Error() string {
+	switch {
+	case e.NotNow && e.Gone:
+		return "A service to stop anyway has not said not now. Review the stack again."
+	case e.NotNow:
+		return NotNowTitle(e.Asked) + "."
+	case e.Gone:
 		return "A run to stop has ended or is not in this plan. Review the stack again."
 	}
 	switch jobs := e.JobNames(); len(jobs) {
@@ -85,7 +103,7 @@ func (e *JobsError) Error() string {
 }
 
 // JobNames are the jobs that are in the way, each once.
-func (e *JobsError) JobNames() []string {
+func (e *HeldError) JobNames() []string {
 	var out []string
 	for _, r := range e.Runs {
 		if !slices.Contains(out, r.Job) {
@@ -96,28 +114,30 @@ func (e *JobsError) JobNames() []string {
 }
 
 // Unwrap makes it a refusal of Dill's that sent nothing, under Dill's word.
-func (e *JobsError) Unwrap() []error {
-	refused := &Refused{Refusal: &agentapi.Refusal{Reason: string(host.ReasonJobRunning), Detail: e.Error()}}
-	return []error{Named(string(host.ReasonJobRunning), refused), &NotSent{e.Error()}}
+func (e *HeldError) Unwrap() []error {
+	reason := string(e.Reason())
+	refused := &Refused{Refusal: &agentapi.Refusal{Reason: reason, Detail: e.Error()}}
+	return []error{Named(reason, refused), &NotSent{e.Error()}}
 }
 
 // JobsDeclined is the refusal of a request Dill declined over a run that its
 // plan did not have, or nil.
-func (r *Record) JobsDeclined() *JobsError {
+func (r *Record) JobsDeclined() *HeldError {
 	if r == nil || r.Outcome != OutcomeDeclined || r.Reason != host.ReasonJobRunning {
 		return nil
 	}
-	return &JobsError{Runs: r.Held}
+	return &HeldError{Runs: r.Held}
 }
 
-// HeldBy is the job refusal err is, or that the sent request of out ended with.
-func HeldBy(out AutomateResult, err error) *JobsError {
-	if held := (*JobsError)(nil); errors.As(err, &held) {
+// HeldBy is the refusal err is, or that the sent request of out ended with, of
+// a request that runs of jobs or a "not now" held up.
+func HeldBy(out AutomateResult, err error) *HeldError {
+	if held := (*HeldError)(nil); errors.As(err, &held) {
 		return held
 	}
 	// A job's own start is declined while it runs, which holds nothing up.
 	if out.Sent && out.Record != nil && !IsJob(out.Record.ActionName()) {
-		return out.Record.JobsDeclined()
+		return cmp.Or(out.Record.JobsDeclined(), out.Record.NotNowDeclined())
 	}
 	return nil
 }
@@ -185,7 +205,7 @@ func (s *Service) jobsInTheWay(ctx context.Context, rec *Record, plan *agentapi.
 		listed[r.GetRun()] = true
 	}
 	if slices.ContainsFunc(stop, func(id string) bool { return !listed[id] }) {
-		return &JobsError{Runs: planHolds(plan), Gone: true}
+		return &HeldError{Runs: planHolds(plan), Gone: true}
 	}
 	held := slices.DeleteFunc(planHolds(plan), func(h HeldRun) bool { return h.CanStop() && slices.Contains(stop, h.ID) })
 	if len(held) == 0 {
@@ -199,7 +219,7 @@ func (s *Service) jobsInTheWay(ctx context.Context, rec *Record, plan *agentapi.
 	if len(held) == 0 {
 		return nil
 	}
-	return &JobsError{Runs: held}
+	return &HeldError{Runs: held}
 }
 
 // runsNow are the runs that would hold a request up now, for one Dill declined

@@ -142,6 +142,13 @@ type snapshotRun struct {
 	stopped  map[string]*snapshotNeed // services stopped for their save
 	halted   map[string]bool          // those the engine said it stopped
 	kept     map[string]bool          // those that are not to be started again
+	// hooked are the services with an afterStart hook, and resumed those of
+	// them that restart started and saw ready.
+	hooked  map[string]*config.Service
+	resumed []string
+	// unhealthy says of those of them that were started again and did not
+	// become healthy.
+	unhealthy map[string]error
 }
 
 // snapshotCandidates are the services whose replacement may need a save.
@@ -545,9 +552,12 @@ func (r *snapshotRun) startAgain(ctx context.Context, id string, running func(st
 }
 
 // restart starts again what was stopped for a save and not replaced. A service
-// whose snapshot may still be writing stays down.
+// whose snapshot may still be writing stays down. Once all are started, it
+// waits for those with an afterStart hook to be healthy: what comes of that is
+// in resumed and unhealthy, and no part of its error.
 func (r *snapshotRun) restart(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
+	waiting := context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(waiting, snapshotStopTimeout)
 	defer cancel()
 	// What depends on a restored service that was not created stays stopped.
 	for name := range r.restored {
@@ -586,6 +596,31 @@ func (r *snapshotRun) restart(ctx context.Context) error {
 		}
 	}
 	r.report(up, started)
+	// Past the bound of the starts, and only now: one service may need another
+	// to be healthy.
+	for _, name := range slices.Sorted(maps.Keys(started)) {
+		svc := r.hooked[name]
+		if svc == nil {
+			continue
+		}
+		if err := dag.AwaitHealthy(waiting, r.engine, r.stopped[name].containerID, name, svc); err != nil {
+			if r.unhealthy == nil {
+				r.unhealthy = map[string]error{}
+			}
+			r.unhealthy[name] = fmt.Errorf("service %q was started again and did not become healthy, so its afterStart jobs did not run: %w", name, err)
+			continue
+		}
+		r.resumed = append(r.resumed, name)
+	}
+	return errors.Join(errs...)
+}
+
+// cameUpUnhealthy are the errors of unhealthy, in the order of the services.
+func (r *snapshotRun) cameUpUnhealthy() error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(r.unhealthy)) {
+		errs = append(errs, r.unhealthy[name])
+	}
 	return errors.Join(errs...)
 }
 

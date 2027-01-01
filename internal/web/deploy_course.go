@@ -80,6 +80,7 @@ var courseWords = map[string][3]string{
 	string(host.StepSaving):     {"Saving data of %s", "Saved data of %s"},
 	string(host.StepRestoring):  {"Restoring data of %s", "Restored data of %s"},
 	string(host.StepJob):        {"Running %s", "Ran %s"},
+	string(host.StepExec):       {"Running %s", "Ran %s"},
 	string(host.StepCheck):      {"Running check %s", "Check %s passed", "Check %s failed"},
 	string(host.StepReplacing):  {"Replacing %s", "Replaced %s"},
 	string(host.StepStarting):   {"Starting %s", "Started %s"},

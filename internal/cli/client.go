@@ -147,6 +147,8 @@ type answerError struct {
 	text   string
 	// details are the lines Brine says beside it.
 	details []string
+	// asked are the services that said not now.
+	asked []notNow
 }
 
 func (e *answerError) Error() string { return e.text }
@@ -192,11 +194,12 @@ func (c *client) do(ctx context.Context, method, path string, body any) (*http.R
 	var said struct {
 		Error   string   `json:"error"`
 		Details []string `json:"details"`
+		Asked   []notNow `json:"asked"`
 	}
 	text, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	switch {
 	case json.Unmarshal(text, &said) == nil && said.Error != "":
-		out.brine, out.text, out.details = true, said.Error, said.Details
+		out.brine, out.text, out.details, out.asked = true, said.Error, said.Details, said.Asked
 	case resp.StatusCode/100 == 3:
 		out.text = c.host + " answered with a redirect, which is not followed; use the address it leads to"
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed:

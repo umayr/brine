@@ -132,7 +132,7 @@ func checkPinned(ctx context.Context, engine orchestrator.Engine, ev *evaluated,
 	var run func(string)
 	run = func(name string) {
 		job := ev.cfg.Jobs[name]
-		if job == nil || job.Manual() || jobs[name] != nil {
+		if job == nil || job.Manual() || job.RunIn != "" || jobs[name] != nil {
 			return
 		}
 		jobs[name] = job

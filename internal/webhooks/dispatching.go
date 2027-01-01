@@ -104,7 +104,7 @@ func (s *dispatching) claimIncoming(ctx context.Context) (IncomingRequest, error
 			return e
 		}
 		r.UpdatedAt = s.now()
-		reason, late := r.Binding.late(r.since(), r.UpdatedAt)
+		reason, late := r.tooLate(r.UpdatedAt)
 		switch {
 		case !stands:
 			r.Status, r.Reason = StatusCancelled, ReasonTriggerRevoked
@@ -294,7 +294,7 @@ func (s *requests) admitIncoming(ctx context.Context, r *IncomingRequest) (bool,
 			return e
 		}
 		r.UpdatedAt = s.now()
-		reason, late := r.Binding.late(r.since(), r.UpdatedAt)
+		reason, late := r.tooLate(r.UpdatedAt)
 		switch {
 		case !allowed:
 			r.Status, r.Reason = StatusCancelled, ReasonTriggerRevoked

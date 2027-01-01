@@ -60,6 +60,8 @@ type Routine struct {
 	// Written is a digest of the steps as the settings file writes them, by which
 	// a run of other steps than the file's is told.
 	Written string `json:"written,omitempty"`
+	// Host is set on the routine of a host's maintenance: see Maintain.
+	Host string `json:"host,omitempty"`
 }
 
 // Step does one thing to stacks, one after the other.
@@ -80,6 +82,10 @@ type Target struct {
 	TargetID string `json:"target_id,omitempty"`
 	// Job is set in a step with the action Job.
 	Job string `json:"job,omitempty"`
+	// Services are those that ran when Stop all was pressed, none where all did.
+	Services []string `json:"services,omitempty"`
+	// Since names the request that Stop all stopped the stack with.
+	Since string `json:"since,omitempty"`
 }
 
 // State is where a run or a part of it is.

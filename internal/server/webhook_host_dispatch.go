@@ -208,6 +208,11 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		}
 		defer cancel()
 	}
+	// Every trigger comes through here: a stack's schedules, webhooks, update
+	// rules and the queued steps of routines. A plan changes nothing.
+	if t.Action != "plan" && d.s.maintained(st) {
+		return run.refuse(webhooks.ReasonMaintenance)
+	}
 	actor := triggerActor(t)
 	// One that was held, or whose host was not ready once it had started, is
 	// journaled as started already.
@@ -254,7 +259,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		if out.Sent {
 			d.settleRule(runCtx, t, request, out.Record)
 		}
-		waits, err := d.hold(runCtx, st, t, request, held.Runs, "")
+		waits, err := d.hold(runCtx, st, t, request, held, "")
 		if err != nil {
 			return run.refuse(d.s.deploys.Reason(err))
 		}

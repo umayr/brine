@@ -69,7 +69,7 @@ func (f *classFixture) on(t *testing.T, want map[switches.Name]bool) {
 }
 
 var fromTheStart = map[switches.Name]bool{switches.Webhooks: true, switches.MetricsHistory: true, switches.Backup: true, switches.Metrics: false, switches.Console: false,
-	switches.WarnNoBackup: true, switches.WarnChangedOutside: true, switches.WarnDiskFull: true, switches.WarnTriggerExpired: true}
+	switches.WarnNoBackup: true, switches.WarnChangedOutside: true, switches.WarnDiskFull: true, switches.WarnTriggerExpired: true, switches.WarnNotNow: true}
 
 func TestFeaturesAreThereFromTheStart(t *testing.T) {
 	t.Parallel()
@@ -243,7 +243,7 @@ func TestUnreadableSwitchesAreSaid(t *testing.T) {
 	f.s = remake(t, f.s, func(*Deps) {})
 	// It turns no warning off.
 	f.on(t, map[switches.Name]bool{switches.Console: false, switches.Metrics: false, switches.Webhooks: false, switches.MetricsHistory: true, switches.Backup: true,
-		switches.WarnNoBackup: true, switches.WarnChangedOutside: true, switches.WarnDiskFull: true, switches.WarnTriggerExpired: true})
+		switches.WarnNoBackup: true, switches.WarnChangedOutside: true, switches.WarnDiskFull: true, switches.WarnTriggerExpired: true, switches.WarnNotNow: true})
 	for _, path := range []string{"/settings/general", "/settings/webhooks", "/settings/backup"} {
 		if page := f.page(path).Body.String(); !strings.Contains(page, "Saved switches not readable") {
 			t.Error(path, "does not say so")

@@ -28,7 +28,7 @@
     <input type="hidden" name="run" value="{{.Run}}">
     <input type="hidden" name="question" value="{{.Question}}">
     <input type="hidden" name="item" value="{{.Item}}">
-    {{template "ui/alert-open" (dict "Level" "wrong")}}{{template "ui/alert-head" (dict "Subject" .Subject "Text" .Text)}}
+    {{template "ui/alert-open" (dict "Level" "wrong" "Under" .May)}}{{template "ui/alert-head" (dict "Subject" .Subject "Text" .Text)}}
     {{- if .May}}{{template "ui/alert-buttons"}}
       <button type="submit" id="routine-again" name="answer" value="again" class="ui-button ui-button-outline ui-button-sm">Try again</button>
       <button type="submit" id="routine-skip" name="answer" value="skip" class="ui-button ui-button-outline ui-button-sm">Skip</button>

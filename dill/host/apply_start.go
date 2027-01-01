@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -89,6 +90,9 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 	if err := a.checkStartStorage(ctx); err != nil {
 		return a.finish(ctx, err)
 	}
+	if err := a.ask(ctx, found.plan, ""); err != nil {
+		return a.finish(ctx, err)
+	}
 	if err := a.clearLeftovers(ctx, engine, found.left, clearing{accepting: accepting(r)}); err != nil {
 		return a.finish(ctx, err)
 	}
@@ -106,6 +110,9 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 		applyHook("started")
 	}
 	if err := a.stopRuns(ctx, runs); err != nil {
+		return a.finish(ctx, err)
+	}
+	if err := a.beforeStop(ctx); err != nil {
 		return a.finish(ctx, err)
 	}
 	return a.finish(ctx, a.runStartSteps(ctx, ev.timeout()))
@@ -170,8 +177,12 @@ func (a *applyRun) runStartSteps(ctx context.Context, timeout time.Duration) err
 	for name := range s.selected {
 		actions[name] = dag.ActionStart
 	}
-	return errors.Join(stopErr, s.graph.Run(ctx, dag.Options{Engine: a.wrap(a.engine), Stack: a.stack, Timeout: timeout, Actions: actions,
-		Progress: a.progress, RecoverPanics: true}))
+	var started []string
+	err := errors.Join(stopErr, s.graph.Run(ctx, dag.Options{Engine: a.wrap(a.engine), Stack: a.stack, Timeout: timeout, Actions: actions,
+		Progress: a.progress, RecoverPanics: true, Started: func(name string) { started = append(started, name) }}))
+	// What was started has its hooks, also when something else failed.
+	hooks := a.around().AfterStart(ctx, started)
+	return cmp.Or(err, hooks)
 }
 
 // stopForRestart stops the containers to restart by the IDs reviewed, dependents

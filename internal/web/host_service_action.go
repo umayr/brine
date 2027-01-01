@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -50,15 +51,21 @@ func (h *containerPages) hostServiceOK(host hosts.Host, c *engine.ContainerInfo)
 // as the stack's own actions do. What a person would have to review first is
 // refused with its reason, and nothing is sent. The record is the request as it
 // was left, which may not be final. jobs is the Jobs tab of a stack whose job
-// is in the way.
-func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal, jobs string) {
+// is in the way, and asked the dialog of a service that said not now.
+func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal, jobs string, asked *notNowAsked) {
 	st, err := h.Stacks.Find(storedHost(host), stack)
 	if err != nil {
-		return nil, "The stack cannot be read. Nothing was started.", ""
+		return nil, "The stack cannot be read. Nothing was started.", "", nil
+	}
+	if services := strings.Fields(r.PostFormValue("stop_anyway")); len(services) > 0 {
+		ctx = hostdeploy.AgreedAnyway(ctx, services)
 	}
 	out, err := h.Deploys.RunServices(ctx, st.ID, auth.Identity(r), action, []string{service})
 	if held := hostdeploy.HeldBy(out, err); held != nil {
-		return nil, jobsRunning(held.JobNames()) + " Nothing was changed.", "/stacks/" + h.at(st) + "?tab=jobs"
+		if held.NotNow {
+			return nil, held.Error() + " Nothing was changed.", "", newNotNowAsked(held.Asked, actionLabel(action))
+		}
+		return nil, jobsRunning(held.JobNames()) + " Nothing was changed.", "/stacks/" + h.at(st) + "?tab=jobs", nil
 	}
 	if err != nil && !out.Sent {
 		n := h.hostMessage(r.Context(), err)
@@ -67,9 +74,20 @@ func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, 
 			msg += " Nothing was sent."
 		}
 		held, _ := hostdeploy.HeldReason(err)
-		return nil, strings.TrimSpace(msg + heldStopHint(held, action)), ""
+		return nil, strings.TrimSpace(msg + heldStopHint(held, action)), "", nil
 	}
-	return out.Record, "", ""
+	return out.Record, "", "", nil
+}
+
+// refuseNotNow answers a row action that a service said not now to with what
+// its dialog says (ui.js).
+func refuseNotNow(w http.ResponseWriter, asked *notNowAsked) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Brine-Not-Now", "1")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(asked)
 }
 
 // hostServiceChange runs a managed container's start, stop or restart on its
@@ -78,8 +96,10 @@ func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, host, 
 func (h *containerPages) hostServiceChange(w http.ResponseWriter, r *http.Request, host hosts.Host, c *engine.ContainerInfo, stack, service, verb string) {
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	rec, refusal, jobs := h.serviceRun(ctx, r, host.ID, stack, service, hostdeploy.Action(verb))
+	rec, refusal, jobs, asked := h.serviceRun(ctx, r, host.ID, stack, service, hostdeploy.Action(verb))
 	switch {
+	case asked != nil:
+		refuseNotNow(w, asked)
 	case jobs != "":
 		refuseForJobs(w, refusal, jobs)
 	case refusal != "":

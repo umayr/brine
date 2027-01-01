@@ -913,6 +913,88 @@
 // [Host.MarkMove] is refused while a run has a container. [Host.WriteSecret] and
 // [Host.RemoveSecret] are not held back.
 //
+// # Asking before a stop
+//
+// A service's canStop hook names jobs that may say "not now". Before a request
+// stops, replaces, restarts or removes the running container of such a service,
+// the jobs of the request's recipe are run in order, and the first that does not
+// exit 0 is that service's no. A job with runIn is run in the container that is
+// there now; another runs in a container of its own, which is removed. A job
+// named by several services is run once per look.
+//
+// A service that does not run is not asked, nor is one that is restarting, or
+// stopped by Podman with a restart pending: nobody uses it. One that is paused
+// cannot be asked, so its check fails. Going back after a failed update,
+// [Host.Recover], a take-over and a service that the recipe no longer has are
+// not asked, and a request without a recipe has nothing to ask.
+//
+// A service that shares the network of another is recreated or restarted with
+// it, and so is asked too, before either is stopped.
+//
+// [Plan.Asks] names who would be asked; planning asks nothing, and it is no part
+// of the Digest. [Plan.AsksFirst] names every service of the recipe that has a
+// canStop hook. [ApplyRequest.StopAnyway] names services that are not asked.
+// Every other service is asked, also after one said no, before anything is
+// stopped: under the stack's lock, where the runs in the way are judged, before
+// anything is pulled and again before the first change unless the yes is less
+// than 10 s old.
+//
+// Any no declines the request with [ReasonNotNow] and changes nothing.
+// [Error.NotNow] holds, for each service, the job and the last line it printed,
+// which is a container's own text. CheckFailed marks a check that could not
+// answer: it did not start, exited 126 or 127, or took longer than its timeout.
+// An engine cannot end a command it runs in a container, so such a command may
+// go on; the service is never stopped for it.
+// A canceled request stops waiting in the same way.
+//
+// # Before a stop and after a start
+//
+// A service's beforeStop and afterStart hooks name jobs that may change things,
+// run in order. A job with runIn is run in a container, as for canStop, and is
+// a [StepExec]; it has five minutes unless the recipe gives it a timeout. One
+// with an image is a job like any other. A job named by several services is run
+// once.
+//
+// A job of either hook with runIn that takes longer than its timeout, or than
+// the request's where that is shorter, has failed. The limit ends no command in
+// a container: it may still run there, so a second try can run beside it. The
+// time the jobs take is not counted in the deployment's time limit.
+//
+// beforeStop runs for the requests and services that canStop is asked of, once
+// every service has said yes: after the request is recorded as running, and
+// before anything is stopped, saved or replaced. All of the jobs run first, so
+// the first that fails or cannot be run ends the request as failed with
+// [ReasonJobFailed], and every service still runs. What the jobs before it did
+// stays done. The Detail names the job, its service and the last
+// line it printed; the rest is in [Host.FailedOutput]. For a service in
+// [ApplyRequest.StopAnyway] the job runs too, and its failure is recorded and
+// stops nothing.
+//
+// Only what the engine does not tell is unknown: a job of either hook whose
+// answer was lost, or whose exit code the engine lost, leaves the outcome
+// unknown, StopAnyway or not. For canStop such a job is a check that failed, as
+// nothing has been changed then. A request canceled while a job runs ends as
+// canceled requests do. What is started after a cancel still has its afterStart
+// jobs run, each with five minutes at most.
+//
+// afterStart runs after every start of the service's container that Dill makes:
+// created, replaced, started, restarted, started again after a save or a
+// restore, and put back when a failed update goes back. It waits for the
+// service to be ready and for its afterUp jobs. It does not run for a container
+// that ran already and was left alone, nor in [Host.Recover]. A failure leaves
+// what was applied and ends the request as failed, as one of afterUp does: it
+// makes no update go back. In an update that has failed already, the Detail
+// says both.
+//
+// A save or restore starts all that it stopped before it waits for any of them.
+// One that does not become healthy has no afterStart jobs run. A [Save] is what
+// it was all the same, and the Detail of the service's [Snapshot] says so; an
+// update ends as one whose afterStart failed.
+//
+// [Plan.Hooks] lists both, with the phases "beforeStop" and "afterStart", of
+// what runs when the plan is made and of what the plan starts. They recreate
+// nothing and are in no label of a container.
+//
 // # Panics
 //
 // A panic in a goroutine Dill starts is recovered and returned as an error with

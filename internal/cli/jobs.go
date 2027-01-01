@@ -275,7 +275,7 @@ func backup(ctx context.Context, c *call) (int, error) {
 		Job       string `json:"backup_job"`
 		RequestID string `json:"request_id"`
 	}
-	if _, err := c.whole(ctx, http.MethodPost, c.path("/backup"), nil, &started); err != nil {
+	if _, err := c.whole(ctx, http.MethodPost, c.path("/backup"), c.body(nil), &started); err != nil {
 		return 0, c.changing(err)
 	}
 	switch {

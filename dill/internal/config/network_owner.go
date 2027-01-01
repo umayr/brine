@@ -50,8 +50,8 @@ func validNamespace(cfg *DillConfig, name string, s *Service) error {
 	if cfg.Services[owner] == nil || name == owner || cfg.Services[owner].NetworkOwner != "" {
 		return fmt.Errorf("service %q: network { service = %q } must name another service that shares no network itself", name, owner)
 	}
-	if cfg.Services[owner].NetworkMode != "" || cfg.Services[owner].RequiresPrivilege() || s.NetworkMode != "" || len(s.Ports) != 0 || s.RequiresPrivilege() || s.Hooks != nil || cfg.Services[owner].Hooks != nil {
-		return fmt.Errorf("service %q: the network of %q cannot be shared with ports, privilege or lifecycle hooks, or when either has a network of the engine", name, owner)
+	if cfg.Services[owner].NetworkMode != "" || cfg.Services[owner].RequiresPrivilege() || s.NetworkMode != "" || len(s.Ports) != 0 || s.RequiresPrivilege() || runsHooks(s) || runsHooks(cfg.Services[owner]) {
+		return fmt.Errorf("service %q: the network of %q cannot be shared with ports, privilege or hooks other than canStop, beforeStop and afterStart, or when either has a network of the engine", name, owner)
 	}
 	p := s.Policies[owner]
 	if p.Optional || (p.OnReplace != "" && p.OnReplace != "recreate") || s.Conditions[owner] == Completed {
@@ -59,6 +59,14 @@ func validNamespace(cfg *DillConfig, name string, s *Service) error {
 	}
 	return nil
 }
+
+// runsHooks is whether a service has a hook besides canStop, beforeStop and
+// afterStart, which go with a container that is replaced for its network.
+func runsHooks(s *Service) bool {
+	h := s.Hooks
+	return h != nil && len(h.BeforeUp)+len(h.Check)+len(h.AfterUp)+len(h.BeforeDown)+len(h.AfterDown) > 0
+}
+
 func validateNetworkOwner(cfg *DillConfig, name string, s *Service) error {
 	if s.NamespaceID != "" {
 		return fmt.Errorf("service %q: a container ID is not part of a recipe", name)

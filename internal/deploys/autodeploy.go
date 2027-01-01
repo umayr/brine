@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // ErrPauseAutoDeploy means Git auto-deploy could not be turned off, so the go
@@ -54,6 +55,10 @@ func (s *Service) AutoDeploys(stack *store.Stack) bool {
 // Git stack, auto-deploy is off, or it does not deploy through an agent (a local
 // stack while local deploys are off).
 var ErrAutoDeployOff = hostdeploy.Named("auto_deploy_off", hostdeploy.NewNotSent("Git auto-deploy does not run for this stack"))
+
+// ErrMaintained means Stop all stopped the stack, so nothing was pulled or
+// deployed.
+var ErrMaintained = hostdeploy.Named(webhooks.ReasonMaintenance, hostdeploy.NewNotSent("the stack is stopped for maintenance"))
 
 // ErrGitPull means the checkout could not be pulled, so nothing was deployed.
 // The pull's own words go to the stack's Git status, as a person's pull does.
@@ -96,7 +101,8 @@ type AutoDeployResult struct {
 type AutoDeployStatus struct {
 	// Commit is the checkout's revision; empty when the pull failed.
 	Commit string
-	// State is succeeded, failed, refused (nothing was sent), waiting (planned,
+	// State is succeeded, failed, refused (nothing was sent), maintenance (Stop
+	// all stopped the stack), waiting (planned,
 	// for a person to approve), waits (for runs of jobs), unknown (sent, with no
 	// final outcome) or superseded (sent, but another commit was deployed since).
 	State string
@@ -159,6 +165,10 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 	// Before anything is pulled. It is not a failure: the move turns it off.
 	if err := s.Requests.NotMoving(ctx, id); err != nil {
 		return out, fmt.Errorf("%w: %w", ErrAutoDeployOff, err)
+	}
+	// The checkout stays as it is too, for Bring back.
+	if s.maintained(stack) {
+		return out, ErrMaintained
 	}
 	host, _ := s.Host(stack)
 	repo, err := s.stacks.RepoDir(id)
@@ -243,7 +253,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 		return nil
 	})
 	if refused := hostdeploy.HeldBy(out.Deploy, err); refused != nil {
-		h := Held{Kind: HeldGit, Host: host, Action: "deploy", For: GitActor + out.Commit, Commit: out.Commit, Runs: refused.Runs}
+		h := Held{Kind: HeldGit, Host: host, Action: "deploy", For: GitActor + out.Commit, Commit: out.Commit}.Over(refused)
 		if err := s.HoldWork(ctx, stack, h); err != nil {
 			return out, err
 		}
@@ -251,14 +261,6 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 		return out, nil
 	}
 	return out, err
-}
-
-// Job is the name of the first job h waits for, or "".
-func (h *Held) Job() string {
-	if len(h.Runs) == 0 {
-		return ""
-	}
-	return h.Runs[0].Job
 }
 
 // gitPass is a pass of Git auto-deploy outside its schedule.
@@ -299,6 +301,11 @@ func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (sent, 
 	tries, again := 0, true
 	for _, r := range records { // newest first
 		if r.Host != host || !hostdeploy.IsDeploy(r.ActionName()) || r.SentAt == nil {
+			continue
+		}
+		// What automatic work was told not now changed nothing, and is sent
+		// again.
+		if r.PlannedBy == hostdeploy.AutomaticPlanner && r.NotNowDeclined() != nil {
 			continue
 		}
 		if !stack.AtCommit(r.Revision, commit) {

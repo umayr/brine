@@ -179,6 +179,13 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 			// A backup's run has the backup's own alert.
 			t.Quiet = f.Backup || f.Acknowledged || f.Kind == findings.DeployCancelled
 			add(t)
+		case findings.NotNowForADay:
+			t, _, ok := ofStack(f, webhooks.TroubleNotNow)
+			if !ok {
+				continue
+			}
+			t.Subject, t.State = webhooks.TroubleNotNow+"|"+t.Stack.ID, f.Word
+			add(t)
 		case findings.JobOverdue:
 			t, _, ok := ofStack(f, webhooks.TroubleMissed)
 			if !ok {
@@ -217,6 +224,9 @@ func troublesOf(facts findings.Facts, judged findings.Result, held func(*store.S
 		}
 		if isHeld(id) {
 			return false
+		}
+		if of == webhooks.TroubleNotNow {
+			return jobsRead
 		}
 		_, job, _ := strings.Cut(rest, "|")
 		if of == webhooks.TroubleMissed || of == webhooks.TroubleUnsaved {

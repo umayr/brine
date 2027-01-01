@@ -244,3 +244,12 @@ func (s *Service) Apply(ctx context.Context, stack *store.Stack, in hostdeploy.A
 	run, err = s.Requests.Apply(ctx, in)
 	return run, paused, err
 }
+
+// Again is hostdeploy.Service.Again with the stack's saved variables.
+func (s *Service) Again(ctx context.Context, stack *store.Stack, id string) (*hostdeploy.Record, error) {
+	vars, err := s.Variables(stack.ID)
+	if err != nil {
+		return nil, ErrVariables
+	}
+	return s.Requests.Again(ctx, stack.ID, id, vars)
+}

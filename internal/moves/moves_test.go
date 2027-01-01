@@ -1080,7 +1080,7 @@ func TestAMoveIsKeptByTheStacksID(t *testing.T) {
 
 // A move does not wait for a job: it stops and says which.
 func TestAMoveARunIsInTheWayOfIsNotTriedAgainByItself(t *testing.T) {
-	err := on("local", &hostdeploy.JobsError{Runs: []hostdeploy.HeldRun{{Job: "backup"}}})
+	err := on("local", &hostdeploy.HeldError{Runs: []hostdeploy.HeldRun{{Job: "backup"}}})
 	if passing(err) {
 		t.Error("tried again by itself")
 	}

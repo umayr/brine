@@ -31,6 +31,9 @@ func RunHookJobs(ctx context.Context, engine orchestrator.Engine, stack string, 
 // RunJob runs the job the operator named, manual or not. retry allows a new
 // attempt when the last one never reached a known exit and is not running.
 func RunJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, name string, retry bool) error {
+	if cfg != nil && cfg.Jobs[name] != nil && cfg.Jobs[name].RunIn != "" {
+		return fmt.Errorf("job %q has runIn, so only a hook of a service runs it", name)
+	}
 	return runJobs(ctx, engine, stack, cfg, []string{name}, name, retry)
 }
 
@@ -127,6 +130,23 @@ type jobRun struct {
 	// told how each of them ended.
 	checking bool
 	checked  func(string, CheckResult, error)
+
+	made []string // the containers it created
+}
+
+// jobExit is a job that ended without success, and is not tried again.
+type jobExit struct {
+	id, name, job string
+	code          int
+	timedOut      bool
+}
+
+func (e *jobExit) Error() string {
+	reason := fmt.Sprintf("exited %d", e.code)
+	if e.timedOut {
+		reason = "timed out"
+	}
+	return fmt.Sprintf("job %q %s; container %s retained", e.job, reason, e.name)
 }
 
 // CheckResult is how a deployment's check ended.
@@ -139,9 +159,11 @@ const (
 	CheckUnknown             // whether it has ended cannot be told
 )
 
-// errUnknownEnd is matched by the error of a job whose end the engine does not
+// ErrUnknownEnd is matched by the error of a job whose end the engine does not
 // tell.
-var errUnknownEnd = errors.New("outcome unknown")
+//
+// A [HookError] of one that runs in a service matches it too.
+var ErrUnknownEnd = errors.New("outcome unknown")
 
 func (r *jobRun) run(ctx context.Context, names []string) error {
 	r.mu.Lock()
@@ -192,7 +214,7 @@ func (r *jobRun) report(ctx context.Context, n string, err error) error {
 	result := CheckPassed
 	switch {
 	case err == nil:
-	case errors.Is(err, errUnknownEnd):
+	case errors.Is(err, ErrUnknownEnd):
 		result, err = CheckUnknown, fmt.Errorf("check %q: %w", n, err)
 	case ctx.Err() != nil:
 		result, err = CheckStopped, fmt.Errorf("check %q stopped: %w", n, err)
@@ -219,6 +241,9 @@ func (r *jobRun) preflight(ctx context.Context, names []string) error {
 		j := r.cfg.Jobs[n]
 		if j == nil {
 			return fmt.Errorf("unknown job %q", n)
+		}
+		if j.RunIn != "" {
+			return nil // it has no container to be in the way
 		}
 		if j.Manual() {
 			return r.requireSuccess(ctx, n, j)
@@ -335,12 +360,8 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 		if done.outcome == jobSucceeded {
 			return nil
 		}
-		reason := fmt.Sprintf("exited %d", done.exit)
-		if done.timedOut {
-			reason = "timed out"
-		}
 		if attempt >= j.Attempts {
-			return fmt.Errorf("job %q %s; container %s retained", n, reason, name)
+			return &jobExit{id: id, name: name, job: n, code: done.exit, timedOut: done.timedOut}
 		}
 		logger.Warn("job attempt failed; retrying", "name", name)
 		previous = id
@@ -428,6 +449,7 @@ func (r *jobRun) create(ctx context.Context, n, previous string, spec orchestrat
 	if err != nil {
 		return "", fmt.Errorf("create job %q: outcome unknown; inspect container name %s before retry: %w", n, spec.Name, err)
 	}
+	r.made = append(r.made, id)
 	return id, nil
 }
 
@@ -481,7 +503,7 @@ func (r *jobRun) attempt(ctx context.Context, n string, j *config.Job, id, revis
 const jobStopTimeout = time.Minute
 
 func (r *jobRun) unknownEnd(n, id string) error {
-	return fmt.Errorf("job %q %w; inspect container %s (%s)", n, errUnknownEnd, jobContainerName(r.stack, n), id)
+	return fmt.Errorf("job %q %w; inspect container %s (%s)", n, ErrUnknownEnd, jobContainerName(r.stack, n), id)
 }
 
 // unfinished stops a check whose end was not seen, so that nothing is put back
@@ -710,7 +732,7 @@ func (r *jobRun) blocked(ctx context.Context, n string, last jobRecord, retry bo
 		return blockedError{fmt.Errorf("job %q has a run that has not ended: wait for it, or stop it", n)}
 	case last.outcome == jobRunning:
 		return blockedError{fmt.Errorf("job %q is still running in container %s: wait for it, or stop it yourself", n, name)}
-	case !retry && (last.outcome == jobCreated && !r.cfg.Checks()[n] || last.outcome == jobUnknown):
+	case !retry && (last.outcome == jobCreated && !r.checking && !r.cfg.Checks()[n] || last.outcome == jobUnknown):
 		return blockedError{fmt.Errorf("job %q last outcome is %s (container %s): check what it changed, then run `dill job %s --retry`", n, last.outcome, name, n)}
 	}
 	return nil

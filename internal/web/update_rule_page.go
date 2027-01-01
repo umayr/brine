@@ -265,7 +265,7 @@ func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updat
 	case last.Status == "rejected":
 		v.Last, v.LastWhy = last, "Left to you: "+ruleReason(last.Reason)
 	case last.Status == "waiting":
-		v.Last, v.LastWhy = last, webhooks.WaitWords(last.Job)+"."
+		v.Last, v.LastWhy = last, webhooks.WaitWords(last.Job, last.Reason)+"."
 	case last.Status == "unknown":
 		v.Last, v.LastWhy = last, "The outcome of its last update is unknown. Nothing more happens by itself until someone has looked."
 	case last.Status == "completed" && last.Reason == "rolled_back":
@@ -475,6 +475,7 @@ var ruleReasons = map[string]string{
 	"repository_moved":          "The stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan.",
 	"agent_source_unknown":      "Whether an agent wrote the stack's source cannot be read.",
 	"went_back":                 "The stack was taken back to an earlier deploy. Deploy it once for updates to go on.",
+	webhooks.ReasonMaintenance:  "The stack is stopped for maintenance, so it was left as it is.",
 	webhooks.ReasonStackStopped: "The stack is stopped or has no containers, so it was left as it is. Press Update on the stack's page.",
 	"check_cannot_tell":         "The check cannot tell whether an image is newer.",
 	"registry_unavailable":      "The registry could not be asked again before the pull.",

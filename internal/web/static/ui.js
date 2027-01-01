@@ -262,6 +262,56 @@ if (globalThis.htmx) globalThis.htmx.config.defaultSettleDelay = 0;
     }
   });
 
+  // A "not now": the dialog with what each app said, and go once the person
+  // chooses to go ahead anyway. asked is {title, apps: [{service, line}], do}.
+  // The lines are containers' own text.
+  root.BrineUI.notNow = (asked, go) => {
+    if (document.getElementById('not-now-dialog')) return;
+    const back = document.activeElement;
+    const dialog = document.getElementById('not-now-template').content.firstElementChild.cloneNode(true);
+    dialog.querySelector('#not-now-title').textContent = asked.title;
+    const list = dialog.querySelector('#not-now-apps');
+    const one = list.firstElementChild;
+    list.replaceChildren(...asked.apps.map(({ service, line }) => {
+      const app = one.cloneNode(true);
+      app.firstElementChild.textContent = asked.apps.length > 1 ? `${service}: ${line}` : line;
+      app.hidden = !app.textContent;
+      return app;
+    }));
+    const anyway = dialog.querySelector('[data-anyway]');
+    anyway.textContent = `${asked.do} anyway`;
+    anyway.addEventListener('click', () => {
+      dialog.close();
+      go(asked.apps.map(app => app.service));
+    });
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (document.activeElement === document.body && back?.isConnected) back.focus();
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+  };
+
+  // A button that htmx sends is answered with it directly, and sends itself
+  // again without asking its own question twice.
+  document.addEventListener('htmx:afterRequest', event => {
+    const { xhr, requestConfig } = event.detail;
+    if (!xhr?.getResponseHeader('X-Brine-Not-Now')) return;
+    const { path, target } = requestConfig;
+    root.BrineUI.notNow(JSON.parse(xhr.responseText), services => {
+      // The row may have been drawn again since.
+      const source = document.querySelector(`[hx-post="${CSS.escape(path)}"]`) || document.body;
+      const unasked = confirm => {
+        confirm.preventDefault();
+        confirm.stopPropagation();
+        confirm.detail.issueRequest(true);
+      };
+      source.addEventListener('htmx:confirm', unasked);
+      root.htmx.ajax('POST', path, { source, target: target?.isConnected ? target : source, values: { stop_anyway: services.join(' ') } });
+      source.removeEventListener('htmx:confirm', unasked);
+    });
+  });
+
   document.addEventListener('click', event => {
     const button = event.target.closest?.('[data-dialog-open], [data-dialog-close]');
     if (!button) return;

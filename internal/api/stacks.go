@@ -305,7 +305,7 @@ func decodeOptions(w http.ResponseWriter, r *http.Request, targets map[string]an
 func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	var opts deleteOptions
 	ok := decodeOptions(w, r, map[string]any{"remove_containers": &opts.RemoveContainers, "keep_containers": &opts.KeepContainers,
-		"confirm": &opts.Confirm, "forget": &opts.Forget, "remove_secret_files": &opts.RemoveSecretFiles, "stop_runs": &opts.StopRuns})
+		"confirm": &opts.Confirm, "forget": &opts.Forget, "remove_secret_files": &opts.RemoveSecretFiles, "stop_runs": &opts.StopRuns, "stop_anyway": &opts.StopAnyway})
 	if !ok || opts.RemoveContainers && opts.KeepContainers {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
@@ -361,7 +361,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		// Through Brine's own agent, as the stack's down. The typed name lets it
 		// run by labels when the project cannot be used; it is checked again
 		// before anything is sent.
-		run := h.takeDown(agreed(r, opts.StopRuns), stack.ID, opts.Confirm)
+		run := h.takeDown(agreed(r, opts.agreement), stack.ID, opts.Confirm)
 		// Each answer is a fixed sentence with no Dill output, coded so the page
 		// can show it.
 		notDeleted := func(status int, msg string) {
@@ -648,8 +648,9 @@ type deleteOptions struct {
 	Forget         bool
 	// RemoveSecretFiles also removes the files Brine wrote on the host.
 	RemoveSecretFiles bool
-	// StopRuns are the runs of jobs the removal of the containers may stop.
-	StopRuns []string
+	// The runs of jobs the removal of the containers may stop, and the services
+	// it may stop though they said not now.
+	agreement
 }
 
 // lifecycle centralizes the shared authorization, locking, history, and streaming
@@ -673,7 +674,7 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 		writeStackLookupError(w, name, err)
 		return
 	}
-	h.hostLifecycle(w, stopRuns(w, r), stack, action)
+	h.hostLifecycle(w, readAgreement(w, r), stack, action)
 }
 
 // up takes {"rollback": true} to put the previous containers back if the deploy
@@ -681,8 +682,9 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 // succeeded. Without them it does neither, as before.
 func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
 	var rollback, removeSnapshots bool
-	var takeOver, stop []string
-	if !decodeOptions(w, r, map[string]any{"rollback": &rollback, "remove_snapshots": &removeSnapshots, "take_over_volumes": &takeOver, "stop_runs": &stop}) {
+	var takeOver []string
+	var stop agreement
+	if !decodeOptions(w, r, map[string]any{"rollback": &rollback, "remove_snapshots": &removeSnapshots, "take_over_volumes": &takeOver, "stop_runs": &stop.StopRuns, "stop_anyway": &stop.StopAnyway}) {
 		privateResponse(w)
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
@@ -742,8 +744,8 @@ func (h *stackHandler) restart(w http.ResponseWriter, r *http.Request) { h.lifec
 func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	var confirmation string
-	var stop []string
-	if !decodeOptions(w, r, map[string]any{"confirm": &confirmation, "stop_runs": &stop}) {
+	var stop agreement
+	if !decodeOptions(w, r, map[string]any{"confirm": &confirmation, "stop_runs": &stop.StopRuns, "stop_anyway": &stop.StopAnyway}) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

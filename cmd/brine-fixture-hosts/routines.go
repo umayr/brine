@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -77,6 +78,10 @@ func (f fakeDoes) Plan(_ context.Context, _ routines.Person, m routines.Target, 
 	return it
 }
 
+func (f fakeDoes) Maintain(ctx context.Context, who routines.Person, _ string, m routines.Target, it routines.Item, sent func(routines.Item) bool) routines.Item {
+	return f.Apply(ctx, who, m, it, routines.Before{}, sent)
+}
+
 func (f fakeDoes) Apply(_ context.Context, _ routines.Person, m routines.Target, it routines.Item, _ routines.Before, sent func(routines.Item) bool) routines.Item {
 	if it.RequestID == "" {
 		it.RequestID = requestID()
@@ -129,7 +134,7 @@ func (takes) Execute(context.Context, webhooks.Trigger, webhooks.IncomingRequest
 // fixtureRoutines gives the real routines over new stacks on alpha, with a
 // history, whose runs change nothing. "offsite" has a job, and "asks" waits for
 // an answer. A viewer, "vera", can sign in at address.
-func fixtureRoutines(d *web.Deps, address string) error {
+func fixtureRoutines(d *web.Deps, eng *hosttest.Engine, address string) error {
 	// The people file is not read through a link, which a temporary folder may be.
 	dir, err := filepath.EvalSymlinks(d.DataDir)
 	if err != nil {
@@ -159,6 +164,10 @@ func fixtureRoutines(d *web.Deps, address string) error {
 			return err
 		}
 		targets[name] = routines.Target{Stack: st.ID, Name: name, Identity: webhooks.StackID(st.ID, st.CreatedAt)}
+	}
+	// Some of them run, for Stop all on alpha's page.
+	for _, name := range []string{"photos", "documents", "notes"} {
+		eng.Add(managed(ctr(name+"-web-1", "example/"+name+":1", "running", "Up 3 hours"), name, "web"))
 	}
 	// What Brine last deployed of offsite, which is where its job is known from.
 	jobs := &agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: "example/copy:1", Services: []string{"web"}, Jobs: []string{"copy"}}}}}

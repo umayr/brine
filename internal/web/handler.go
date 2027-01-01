@@ -57,6 +57,8 @@ type Deps struct {
 	Groups         *groups.Service
 	Routines       *routines.Service
 	Moves          *moves.Service
+	// EngineAddress is where Brine reaches its own machine's engine.
+	EngineAddress string
 	// RepositoryMoved is told of each stack a sync moved, so that its auto-deploy
 	// need not wait for its next pass.
 	RepositoryMoved func(store.StackID)
@@ -136,6 +138,7 @@ type Handler struct {
 	secrets      *secretPages
 	groups       *groupPages
 	routines     *routinePages
+	maintenance  *maintenancePages
 	repositories *repositoryPages
 	catalog      *catalogPages
 	bring        *bringPages
@@ -176,6 +179,7 @@ func New(d Deps) (*Handler, error) {
 	h.deploys, h.moves, h.updates, h.backups = &deployPages{h}, &movePages{h}, &updatePages{h}, &backupPages{Handler: h}
 	h.secrets, h.groups, h.repositories = &secretPages{h}, &groupPages{Handler: h}, &repositoryPages{h}
 	h.routines = &routinePages{h}
+	h.maintenance = &maintenancePages{h}
 	h.catalog, h.bring = &catalogPages{h}, &bringPages{h, filepath.Join(d.DataDir, "brought-in.json")}
 	h.hosts, h.containers, h.logs, h.console = &hostPages{Handler: h}, &containerPages{h}, &logPages{Handler: h}, &consolePages{Handler: h}
 	h.objects, h.files = &objectPages{h, filepath.Join(d.DataDir, "network-range.json")}, &filePages{h, &hostdeploy.FileSettingsStore{Dir: d.DataDir}}

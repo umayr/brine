@@ -138,6 +138,9 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	case item.Type == "found.engine":
 		is(toneErr, "Unavailable")
 		text, link = "container engine unavailable for over 5 minutes. Check the engine.", "/containers?host=local"
+	case item.Type == "found.notnow":
+		is(toneWarn, "Waiting")
+		text, link = item.State+". Open the stack.", page
 	case item.Type == "found.disk":
 		is(toneErr, "Full")
 		text, link = item.State+" full. Free up space on the engine's disk.", "/hosts/"+url.PathEscape(cmp.Or(name.HostID, "local"))

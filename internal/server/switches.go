@@ -43,7 +43,8 @@ func switchStart(cfg *config.Config, f *settingsfile.File, noAuth bool) switches
 	}
 	// No option names a warning.
 	for name, file := range map[switches.Name]*bool{switches.WarnNoBackup: f.Warnings.NoBackup, switches.WarnChangedOutside: f.Warnings.ChangedOutside,
-		switches.WarnDiskFull: f.Warnings.DiskFull, switches.WarnTriggerExpired: f.Warnings.TriggerExpired} {
+		switches.WarnDiskFull: f.Warnings.DiskFull, switches.WarnTriggerExpired: f.Warnings.TriggerExpired,
+		switches.WarnNotNow: f.Warnings.NotNow} {
 		if file != nil {
 			start.On[name] = switches.Set[bool]{Is: *file, By: switches.ByFile}
 		}

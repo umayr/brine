@@ -569,7 +569,7 @@ func (h *Handler) hostMessage(ctx context.Context, err error) hostNoticeData {
 	n := hostNoticeData{Tone: "err", Title: "Not done"}
 	var refused *hostdeploy.Refused
 	var blocked *hostdeploy.BlockedError
-	var jobs *hostdeploy.JobsError
+	var jobs *hostdeploy.HeldError
 	var secret *secretfiles.Error
 	var refusedHost *hosts.RefusedError
 	var source *hostdeploy.SourceError
@@ -886,7 +886,8 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 	h.noteApplied(r.Context(), stack.ID, r.PostFormValue("request"))
 	in := hostdeploy.ApplyInput{
 		RequestID: r.PostFormValue("request"), Actor: auth.Identity(r), TakeOver: r.PostFormValue("take_over") == "on",
-		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"], StopRuns: r.PostForm["stop_runs"]},
+		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"], StopRuns: r.PostForm["stop_runs"],
+			StopAnyway: strings.Fields(strings.Join(r.PostForm["stop_anyway"], " "))},
 	}
 	pause := r.PostFormValue("pause_auto_deploy") == "on"
 	if len(in.StopRuns) > 0 {
@@ -898,11 +899,28 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 	// The person may have chosen to have the plan applied once the runs that
 	// hold it up have ended.
 	wait := r.PostFormValue("wait") == "on"
-	if wait {
+	// Going ahead after a "not now" or a failed beforeStop names the request
+	// that ended so. Its ID is spent, so another review like it is sent.
+	var again *hostdeploy.Record
+	if len(in.StopAnyway) > 0 {
+		if rec, loadErr := h.Deploys.SeenRecord(r.Context(), stack.ID, in.RequestID); loadErr == nil && rec.MayGoAnyway() {
+			if again, err = h.Deploys.Again(r.Context(), stack, in.RequestID); err == nil {
+				in.RequestID = again.RequestID
+				w.Header().Set("X-Brine-Request", again.RequestID)
+			}
+		}
+	}
+	switch {
+	case err != nil:
+	case wait:
 		audit.NoteOption(r.Context(), "wait for jobs")
 		_, err = h.Deploys.WaitForJobs(r.Context(), stack, in, pause)
-	} else {
+	default:
 		run, paused, err = h.Deploys.Apply(r.Context(), stack, in, pause)
+	}
+	// One that was not sent is not left as a review.
+	if err != nil && again != nil {
+		_ = h.Deploys.Requests.Discard(stack.ID, again.RequestID)
 	}
 	err = hostdeploy.ShownError(r.Context(), err)
 	if errors.Is(err, deploys.ErrVariables) {
@@ -910,10 +928,12 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A run holds it up: the page asks what to do, and keeps its review.
-	var jobs *hostdeploy.JobsError
+	var jobs *hostdeploy.HeldError
 	if errors.As(err, &jobs) && !jobs.Gone && len(jobs.Runs) > 0 {
 		var action hostdeploy.Action
-		if rec, loadErr := h.Deploys.SeenRecord(r.Context(), stack.ID, in.RequestID); loadErr == nil {
+		if again != nil {
+			action = again.ActionName()
+		} else if rec, loadErr := h.Deploys.SeenRecord(r.Context(), stack.ID, in.RequestID); loadErr == nil {
 			action = rec.ActionName()
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -957,7 +977,7 @@ func (h *deployPages) noteApplied(ctx context.Context, stack store.StackID, requ
 // planOutOfDate is whether err says that a plan is no longer of what would be
 // deployed, so that only another plan helps.
 func planOutOfDate(err error) bool {
-	for _, stale := range []error{hostdeploy.ErrNotFound, hostdeploy.ErrEngineChanged, hostdeploy.ErrVariables, hostdeploy.ErrFilesChanged, hostdeploy.ErrBindingsChanged, hostdeploy.ErrNotReviewed} {
+	for _, stale := range []error{hostdeploy.ErrNotFound, hostdeploy.ErrPlanChanged, hostdeploy.ErrEngineChanged, hostdeploy.ErrVariables, hostdeploy.ErrFilesChanged, hostdeploy.ErrBindingsChanged, hostdeploy.ErrNotReviewed} {
 		if errors.Is(err, stale) {
 			return true
 		}

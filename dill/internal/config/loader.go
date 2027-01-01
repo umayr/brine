@@ -84,7 +84,7 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 		var invalid *InvalidError
 		if !bounded && confined == nil && errors.As(retErr, &invalid) {
 			said := invalid.Error()
-			if text := Redact(said, KnownValues(readVariables(path, nil), out)); text != said {
+			if text := Redact(said, KnownValues(ReadVariables(path, nil), out)); text != said {
 				retErr = &InvalidError{Err: errors.New(text)}
 			}
 		}
@@ -152,7 +152,7 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 				if missing, ok := missingSetting([]byte(report), path, filepath.Base(path)); ok {
 					return nil, missing
 				}
-				values := KnownValues(readVariables(path, []byte(report)), nil)
+				values := KnownValues(ReadVariables(path, []byte(report)), nil)
 				report = plainReport(report)
 				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", Redact(report, values)), Diagnostics: ParsePklDiagnostics([]byte(report), filepath.Dir(path), values...)}
 			}
@@ -253,10 +253,10 @@ var readVariable = regexp.MustCompile(`env:([A-Za-z_][A-Za-z0-9_]*)`)
 // dill:helpers reads it by a name that no recipe file has to spell out.
 const variablePrefix = "DILL_VAR_"
 
-// readVariables is the variables of the environment whose values are not to be
+// ReadVariables is the variables of the environment whose values are not to be
 // shown: every variable of the stack that is set, and those that a recipe file
 // and the source lines Pkl quotes in a report say they read.
-func readVariables(path string, report []byte) map[string]string {
+func ReadVariables(path string, report []byte) map[string]string {
 	source, _ := os.ReadFile(path)
 	read := map[string]string{}
 	for _, text := range [][]byte{source, report} {

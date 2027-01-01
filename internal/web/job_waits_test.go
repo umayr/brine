@@ -266,7 +266,7 @@ func TestAServiceActionAJobHoldsUp(t *testing.T) {
 	r := newHeldRig(t, signedIn{})
 	pages := &containerPages{r.handler}
 	req := httpRequest(t)
-	rec, refusal, jobs := pages.serviceRun(t.Context(), req, hostdeploy.LocalHost, "web", "web", hostdeploy.ActionRestart)
+	rec, refusal, jobs, _ := pages.serviceRun(t.Context(), req, hostdeploy.LocalHost, "web", "web", hostdeploy.ActionRestart)
 	if rec != nil || refusal != "Job sync is running. Nothing was changed." || jobs != "/stacks/synthetic/web?tab=jobs" || r.host.Applies != 0 {
 		t.Fatalf("%v %q %q", rec, refusal, jobs)
 	}

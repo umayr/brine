@@ -116,6 +116,9 @@ func Render(p *Plan, w io.Writer, orphans ...string) error {
 		}
 		fmt.Fprintf(w, "  hook %s %s%s: %s\n", step.Phase, step.Job, note, strings.Join(step.Services, ", "))
 	}
+	for _, ask := range p.Asks {
+		fmt.Fprintf(w, "  %s is asked before it stops: %s\n", ask.Service, strings.Join(ask.Jobs, ", "))
+	}
 	fmt.Fprintln(w)
 	if restarts > 0 {
 		fmt.Fprintf(w, "Restart: %d.\n", restarts)
@@ -182,6 +185,7 @@ func RenderJSON(p *Plan, w io.Writer, orphans ...string) error {
 		Networks  []NetworkAction `json:"networks,omitempty"`
 		Hooks     []HookStep      `json:"hooks,omitempty"`
 		Snapshots []string        `json:"snapshots,omitempty"`
+		Asks      []Ask           `json:"asks,omitempty"`
 		Changes   []Change        `json:"changes"`
 		Summary   summary         `json:"summary"`
 		Orphans   []string        `json:"orphans,omitempty"`
@@ -212,7 +216,7 @@ func RenderJSON(p *Plan, w io.Writer, orphans ...string) error {
 
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(output{Engine: p.Engine, Volumes: p.Volumes, Networks: p.Networks, Changes: changes, Summary: s, Hooks: p.Hooks, Snapshots: p.Snapshots, Orphans: orphans})
+	return enc.Encode(output{Engine: p.Engine, Volumes: p.Volumes, Networks: p.Networks, Changes: changes, Summary: s, Hooks: p.Hooks, Snapshots: p.Snapshots, Asks: p.Asks, Orphans: orphans})
 }
 
 func isTerminal(w io.Writer) bool {

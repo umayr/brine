@@ -13,6 +13,7 @@
       {{if and $h.Connected $h.EngineKnown}}<span class="ui-lines-version">{{$h.Engine}}</span>{{end}}
       <span class="ui-head-spacer"></span>
       <button type="button" class="ui-live" data-hosts-refresh data-tip="Read this host again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
+      {{if .StopAll}}<button type="button" id="host-stop-all" class="ui-button ui-button-ghost ui-button-sm stack-quiet" data-dialog-open="host-stop-all-dialog" data-palette-action="Stop all" hx-get="/web/hosts/{{$h.ID}}/stop-all" hx-target="#host-stop-all-body" hx-swap="innerHTML">{{icon "square"}}<span>Stop all</span></button>{{end}}
       {{if $change}}
       <button type="button" class="ui-button ui-button-ghost ui-button-sm stack-quiet" data-host-revoke-open data-palette-action="Remove host">{{icon "x"}}<span>Remove host</span></button>
       {{end}}
@@ -35,6 +36,8 @@
     {{with $h.Shared}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "status" "Attr" (attr "data-host-namesake" ""))}}{{end}}
     <p class="hosts-live" data-live-note hidden></p>
   </div>
+
+  <div id="host-maintenance">{{template "ui/host-maintenance" .Maintenance}}</div>
 
   <nav class="hosts-summary" id="host-summary" aria-label="What {{$h.Name}} holds"{{if and $h.Connected (not $h.Local)}} hx-get="/web/hosts/{{$h.ID}}/summary" hx-trigger="load" hx-swap="innerHTML"{{end}}>{{template "ui/host-summary" .Summary}}</nav>
   <p class="hosts-live" data-hosts-live role="status"></p>
@@ -95,6 +98,16 @@
   </section>
   {{end}}
 </div>
+
+{{if .StopAll}}
+<dialog id="host-stop-all-dialog" class="ui-dialog" aria-labelledby="host-stop-all-title">
+  <div class="ui-dialog-panel">
+    <h3 id="host-stop-all-title" class="ui-dialog-title">Stop all on <bdi>{{$h.Title}}</bdi></h3>
+    <div id="host-stop-all-body"><p class="ui-dialog-text" role="status">Reading…</p></div>
+  </div>
+  <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
+</dialog>
+{{end}}
 
 {{if and .CSRF .CanOwn (not $h.Local)}}
 {{template "ui/host-dialog" (dict "Mode" "edit" "Host" $h.ID "Access" $h.Access "Engine" $h.EditEngine "Console" $h.EditConsole "SelfUpgrade" $h.EditSelfUpgrade)}}

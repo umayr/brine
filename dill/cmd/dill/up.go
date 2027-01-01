@@ -40,6 +40,7 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	fs.Var(&opts.takeOver, "take-over", "replace running containers Dill did not make; they are kept, stopped. Name them, as in --take-over=a,b, or answer the question")
 	skipSnapshots := fs.String("skip-snapshots", "", "comma-separated services with a snapshot block to replace without saving their data")
 	pullPolicy := fs.String("pull", "", "temporarily override pull policy: always, missing, or never")
+	addStopFlag(fs, &opts)
 	addHostDefaultFlags(fs, &opts)
 	addMinFreeDiskFlag(fs, &opts)
 	if err := fs.Parse(args); err != nil {
@@ -178,11 +179,11 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	}
 	err = core.Deploy(held.recordedJobs(ctx, resolveStackNameWithOptions(cfg, opts)), cfg, core.DeployOptions{
 		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: deployOpen,
-		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun,
+		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun, Ask: !opts.stopAnyway, StopAnyway: stoppedAnyway(opts, cfg), Hidden: hiding(opts),
 		Selection:   core.Selection{Services: names, NoDeps: noDeps, NoPrune: opts.NoPrune},
 		Replacement: core.Replacement{PullPolicy: pullPolicy, ForceRecreate: opts.ForceRecreate, Rollback: opts.rollback, TakeOver: replaced, Made: made},
 		SavedData:   core.SavedData{SkipSnapshots: opts.skipSnapshots},
-		Observer: core.Observer{Progress: opts.progress(), PullSink: newMakePullSink(isTTY, &pullMu), Planned: func(p *core.Plan) {
+		Observer: core.Observer{Progress: opts.progress(), Hook: printedHook(opts), PullSink: newMakePullSink(isTTY, &pullMu), Planned: func(p *core.Plan) {
 			if opts.DryRun {
 				p.Engine = taken
 				plan.Render(p, opts.output())

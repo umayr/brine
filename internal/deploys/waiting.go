@@ -157,6 +157,13 @@ func (s *Service) Waiting(stack *store.Stack) (Waiting, error) {
 	return out, nil
 }
 
+// AsksAgain reports whether automatic work of stack waits to ask again after a
+// "not now".
+func (s *Service) AsksAgain(stack *store.Stack) bool {
+	w, err := s.held.get(stack.ID)
+	return err == nil && w.Deploy != nil && w.Deploy.NotNow && s.stillWanted(context.Background(), stack, w.Deploy)
+}
+
 // endedWait is the newest review that says why a wait ended. Of one that was
 // replaced, the record that took its place says it.
 func (s *Service) endedWait(stack *store.Stack) (*hostdeploy.Record, error) {
@@ -212,6 +219,11 @@ func (s *Service) CancelWait(ctx context.Context, stack *store.Stack, by string)
 		return err
 	}
 	s.drop(ctx, stack, was.Deploy, hostdeploy.WaitCancelled)
+	if was.Deploy != nil {
+		if err := s.Requests.EndNotNow(ctx, stack.ID, was.Deploy.Host); err != nil {
+			log.Printf("stack %s: the standing not now could not be ended: %v", stack.Name, err)
+		}
+	}
 	log.Printf("stack %s: %s cancelled the wait for its jobs", stack.Name, by)
 	return nil
 }

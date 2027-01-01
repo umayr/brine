@@ -108,3 +108,52 @@ func TestRestartReports(t *testing.T) {
 		}
 	}
 }
+
+// orderEngine records the starts and the looks at health, and has one container
+// that is never healthy.
+type orderEngine struct {
+	*manyEngine
+	seen []string
+	sick string
+}
+
+func (e *orderEngine) StartExisting(ctx context.Context, id string) error {
+	e.seen = append(e.seen, "start "+id)
+	return e.manyEngine.StartExisting(ctx, id)
+}
+func (e *orderEngine) IsReady(ctx context.Context, id string, _ bool) (bool, error) {
+	e.seen = append(e.seen, "health "+id)
+	return id != e.sick, ctx.Err()
+}
+
+// A service that waits to be healthy keeps none of the others stopped, not even
+// one it needs to get healthy, and is named.
+func TestRestartStartsAllBeforeItWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		engine := &orderEngine{manyEngine: &manyEngine{saveEngine: &saveEngine{}, up: map[string]bool{}}, sick: "app_web"}
+		checked := &config.Service{HealthCheck: &config.HealthCheck{Test: []byte(`["CMD","true"]`)}}
+		run := &snapshotRun{engine: engine, stack: "app", needs: map[string]*snapshotNeed{}, hooked: map[string]*config.Service{}}
+		run.stopped = map[string]*snapshotNeed{}
+		var services []string
+		for _, name := range []string{"web", "api", "db", "cache", "queue", "proxy"} {
+			run.stopped[name] = &snapshotNeed{service: name, container: "app_" + name, containerID: "app_" + name}
+			run.hooked[name] = checked
+			services = append(services, name)
+		}
+		// Starting went well: what did not come up is told apart.
+		if err := run.restart(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if err := run.cameUpUnhealthy(); err == nil || !strings.Contains(err.Error(), `service "web" was started again and did not become healthy, so its afterStart jobs did not run`) {
+			t.Fatal(err)
+		}
+		first := slices.IndexFunc(engine.seen, func(s string) bool { return strings.HasPrefix(s, "health ") })
+		if first != len(services) {
+			t.Fatal(engine.seen)
+		}
+		resumed := slices.Sorted(slices.Values(run.resumed))
+		if !slices.Equal(resumed, []string{"api", "cache", "db", "proxy", "queue"}) {
+			t.Fatal(resumed)
+		}
+	})
+}

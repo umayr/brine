@@ -105,6 +105,10 @@ type syntheticHost struct {
 	images *agentapi.PlanImages
 	// status is the outcome Status reports; "" has no record of the request.
 	status string
+	// declines are the stacks whose Apply is declined, with what the host says,
+	// and asked what every Apply asked for.
+	declines map[string]string
+	asked    []*agentapi.DeployRequest
 	// storage answers CheckStorage.
 	storage *agentapi.CheckStorageResponse
 	// runs are those a plan is in the way of, and jobs what the host lists.
@@ -112,6 +116,8 @@ type syntheticHost struct {
 	jobs *agentapi.Jobs
 	// stopRuns is all that any Apply agreed to stop.
 	stopRuns []string
+	// hooks are every plan's.
+	hooks []*agentapi.PlannedHook
 	// snapshots are the uploads the host kept.
 	snapshots []*agentapi.Snapshot
 	// saves are the data a plan would save.
@@ -270,7 +276,7 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	if h.stopVerb != "" && in.GetRequest().GetAction() == agentapi.DeployAction_DEPLOY_ACTION_STOP {
 		verb = h.stopVerb
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Runs: h.runs, Snapshots: h.saves, Images: h.images, Checks: h.checks, Changes: []*agentapi.PlannedChange{
+	plan := &agentapi.DeployPlan{Digest: "d", Runs: h.runs, Snapshots: h.saves, Images: h.images, Checks: h.checks, Hooks: h.hooks, Changes: []*agentapi.PlannedChange{
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
 	}}
 	if h.pull != "" {
@@ -283,7 +289,11 @@ func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ..
 	h.last, h.logins = in.GetRequest(), in.GetLogins()
 	h.stopRuns = append(h.stopRuns, in.GetStopRuns()...)
 	h.applies++
+	h.asked = append(h.asked, in.GetRequest())
 	h.mu.Unlock()
+	if why, ok := h.declines[in.GetRequest().GetStack()]; ok {
+		return &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: "declined", Reason: "not_now", NotNow: []*agentapi.NotNow{{Service: "web", Job: "idle", Said: why}}}}}}}, nil
+	}
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
 	if h.outcome != "" {
 		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Reason: h.reason, Detail: h.detail, Resources: h.resources, Steps: h.steps}}})
