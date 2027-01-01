@@ -109,6 +109,16 @@
       "on_deploy": "OnDeploy"
     }
   ],
+  "anyway": [
+    {
+      "service": "Service",
+      "job": "Job",
+      "check_failed": true,
+      "said": "Said"
+    }
+  ],
+  "unasked": true,
+  "not_now_since": "2026-03-04T05:06:07Z",
   "waits": {
     "by": "By",
     "since": "2026-03-04T05:06:07Z",
@@ -128,6 +138,9 @@
     ],
     "stop_runs": [
       "StopRuns"
+    ],
+    "stop_anyway": [
+      "StopAnyway"
     ],
     "take_over": true,
     "pause_auto_deploy": true,

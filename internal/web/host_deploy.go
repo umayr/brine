@@ -569,7 +569,7 @@ func (h *Handler) hostMessage(ctx context.Context, err error) hostNoticeData {
 	n := hostNoticeData{Tone: "err", Title: "Not done"}
 	var refused *hostdeploy.Refused
 	var blocked *hostdeploy.BlockedError
-	var jobs *hostdeploy.JobsError
+	var jobs *hostdeploy.HeldError
 	var secret *secretfiles.Error
 	var refusedHost *hosts.RefusedError
 	var source *hostdeploy.SourceError
@@ -910,7 +910,7 @@ func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A run holds it up: the page asks what to do, and keeps its review.
-	var jobs *hostdeploy.JobsError
+	var jobs *hostdeploy.HeldError
 	if errors.As(err, &jobs) && !jobs.Gone && len(jobs.Runs) > 0 {
 		var action hostdeploy.Action
 		if rec, loadErr := h.Deploys.SeenRecord(r.Context(), stack.ID, in.RequestID); loadErr == nil {

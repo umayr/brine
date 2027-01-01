@@ -22,6 +22,7 @@ type Wait struct {
 	Confirm           string   `json:"confirm,omitempty"`
 	RestoreUnrecorded []string `json:"restore_unrecorded,omitempty"`
 	StopRuns          []string `json:"stop_runs,omitempty"`
+	StopAnyway        []string `json:"stop_anyway,omitempty"`
 	TakeOver          bool     `json:"take_over,omitempty"`
 	Pause             bool     `json:"pause_auto_deploy,omitempty"`
 	// Person is who it is applied for, with the standing they have then.
@@ -61,14 +62,17 @@ func (s *Service) MarkWaiting(ctx context.Context, in ApplyInput, w Wait) (*Reco
 	held := planHolds(plan)
 	for _, id := range in.StopRuns {
 		if !slices.ContainsFunc(plan.GetRuns(), func(r *agentapi.PlannedRun) bool { return r.GetRun() == id }) {
-			return nil, &JobsError{Runs: held, Gone: true}
+			return nil, &HeldError{Runs: held, Gone: true}
 		}
 	}
 	w.Runs = slices.DeleteFunc(held, func(h HeldRun) bool { return h.CanStop() && slices.Contains(in.StopRuns, h.ID) })
 	if len(w.Runs) == 0 {
 		return nil, ErrNothingToWaitFor
 	}
-	w.Actor, w.Confirm, w.RestoreUnrecorded, w.StopRuns, w.TakeOver = in.Actor, in.Confirm, in.RestoreUnrecorded, in.StopRuns, in.TakeOver
+	if _, err := s.goingAnyway(rec, in.StopAnyway); err != nil {
+		return nil, err
+	}
+	w.Actor, w.Confirm, w.RestoreUnrecorded, w.StopRuns, w.StopAnyway, w.TakeOver = in.Actor, in.Confirm, in.RestoreUnrecorded, in.StopRuns, in.StopAnyway, in.TakeOver
 	w.Since = time.Now().UTC()
 	// One review of a stack waits.
 	if err := s.replaceWaiting(rec); err != nil {
@@ -153,18 +157,26 @@ func (s *Service) WaitAgain(ctx context.Context, stack store.StackID, id string)
 	if old.Waits == nil || declined == nil {
 		return nil, ErrNotReviewed
 	}
-	again := *old
+	again := reviewedAgain(old)
 	w := *old.Waits
 	if len(declined.Runs) > 0 {
 		w.Runs = declined.Runs
 	}
-	again.RequestID, again.Waits, again.decoded = NewRequestID(), &w, nil
-	again.State, again.Outcome, again.Reason, again.Result = StateReviewed, "", "", nil
-	again.SentAt, again.Actor, again.AppliedByPerson, again.Held = nil, "", false, nil
-	again.Acknowledged, again.CancelRequestedAt = false, nil
-	again.AfterSave, again.HostRemovals, again.HostUnknown = nil, nil, nil
-	if err := s.Store.Save(&again); err != nil {
+	again.Waits = &w
+	if err := s.Store.Save(again); err != nil {
 		return nil, err
 	}
-	return &again, s.endWait(old, "")
+	return again, s.endWait(old, "")
+}
+
+// reviewedAgain is old, which was sent, as a review under a new request ID.
+func reviewedAgain(old *Record) *Record {
+	again := *old
+	again.RequestID, again.decoded = NewRequestID(), nil
+	again.State, again.Outcome, again.Reason, again.Result = StateReviewed, "", "", nil
+	again.SentAt, again.Actor, again.AppliedByPerson, again.Held = nil, "", false, nil
+	again.Anyway, again.NotNowSince = nil, time.Time{}
+	again.Acknowledged, again.CancelRequestedAt = false, nil
+	again.AfterSave, again.HostRemovals, again.HostUnknown = nil, nil, nil
+	return &again
 }

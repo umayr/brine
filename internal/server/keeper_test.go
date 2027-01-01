@@ -479,7 +479,7 @@ func TestKeeperCountsNoRestartAJobIsInTheWayOf(t *testing.T) {
 	t.Parallel()
 	f := newFakeKeeping(t)
 	f.set.Restart = true
-	f.fails = &hostdeploy.JobsError{Runs: []hostdeploy.HeldRun{{ID: heldRunID, Job: "backup"}}}
+	f.fails = &hostdeploy.HeldError{Runs: []hostdeploy.HeldRun{{ID: heldRunID, Job: "backup"}}}
 	f.want(f.runs(8*time.Minute, appIll), "5 restart web", "6 restart web", "7 restart web")
 	if f.kept.Restarts != 0 || f.kept.Spent != "" {
 		t.Fatalf("%+v", f.kept)

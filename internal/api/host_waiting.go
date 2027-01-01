@@ -34,7 +34,7 @@ func heldRuns(runs []hostdeploy.HeldRun) []HeldRun {
 }
 
 // writeHeld refuses a request that runs of jobs hold up, naming them.
-func writeHeld(w http.ResponseWriter, what string, held *hostdeploy.JobsError) {
+func writeHeld(w http.ResponseWriter, what string, held *hostdeploy.HeldError) {
 	writeJSON(w, http.StatusConflict, map[string]any{
 		"error": refusalText(what+" was refused", "job_running", held.Error(), "Nothing was changed."),
 		"code":  "job_running", "runs": heldRuns(held.Runs),

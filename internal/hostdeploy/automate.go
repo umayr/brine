@@ -153,6 +153,13 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, err
 	}
+	if !in.Unasked {
+		in.StopAnyway = anywayOf(ctx, in.StopAnyway)
+		if _, err := s.goingAnyway(rec, in.StopAnyway); err != nil {
+			_ = s.Discard(in.Stack, rec.RequestID)
+			return out, err
+		}
+	}
 	if before != nil {
 		if err := before(); err != nil {
 			_ = s.Discard(in.Stack, rec.RequestID)

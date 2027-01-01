@@ -40,7 +40,7 @@ type HostRun struct {
 	// Note is a fixed sentence about what a failed or unknown update left.
 	Note string
 	// Held is set for a request that runs of jobs hold up.
-	Held *hostdeploy.JobsError `json:"-"`
+	Held *hostdeploy.HeldError `json:"-"`
 	// Checks are those the host declined the request over.
 	Checks []HostCheck
 	// Snapshots is what Dill reported for each save, restore, expiry and

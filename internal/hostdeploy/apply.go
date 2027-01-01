@@ -57,6 +57,12 @@ type SendOptions struct {
 	// StopRuns are the IDs of the runs a person agreed to stop. Nothing that
 	// works by itself sets them.
 	StopRuns []string
+	// StopAnyway are the services a person agreed to stop though they said not
+	// now. Nothing that works by itself sets them.
+	StopAnyway []string
+	// Unasked asks no service whether it may be stopped. Only the keeper sets
+	// it: a broken app would never say yes.
+	Unasked bool
 	// AfterDeploy marks the start of a job that a deploy stopped. Only Brine
 	// sets it, and Waited, which marks the send of a review that waited.
 	AfterDeploy, Waited bool
@@ -162,6 +168,13 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err := s.jobsInTheWay(ctx, rec, plan, in.StopRuns); err != nil {
 		return nil, err
 	}
+	var anyway []NotNow
+	if !in.Unasked {
+		in.StopAnyway = anywayOf(ctx, in.StopAnyway)
+		if anyway, err = s.goingAnyway(rec, in.StopAnyway); err != nil {
+			return nil, err
+		}
+	}
 	// Read now, not kept from the review: a login changed or removed since is
 	// used as it is.
 	pulls, err := s.pullPlan(rec, plan)
@@ -213,6 +226,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		audit.NoteOption(ctx, "delete data")
 		audit.NoteVolumes(ctx, rec.DeletedVolumes())
 	}
+	if len(anyway) > 0 {
+		audit.NoteOption(ctx, "stop anyway")
+	}
+	rec.Anyway, rec.Unasked = anyway, in.Unasked
 	rec.State = StateSending
 	if !in.Waited {
 		rec.Waits = nil
@@ -238,7 +255,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.ActionName() == ActionSave {
 		bound = saveReadBound
 	}
-	apply := &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins, StopRuns: in.StopRuns}
+	apply := &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins, StopRuns: in.StopRuns, StopAnyway: in.StopAnyway}
+	if in.Unasked {
+		apply.StopAnyway = plan.GetAsksFirst()
+	}
 	if rec.ActionName() == ActionJobStart {
 		// The run says who asked for it, which only the start can tell it.
 		apply.Cause, apply.Actor = agentapi.JobRunCause_JOB_RUN_CAUSE_PERSON, ActorName(in.Actor)
@@ -405,8 +425,12 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	}
 	// Dill does not keep why it declined, or why its checks failed: only the
 	// answer of the Apply has it, and a later Status must not lose it.
-	if before := ResultOf(r); (outcome == OutcomeDeclined || outcome == OutcomeFailed) && len(res.GetChecks()) == 0 && res.GetDetail() == "" {
-		res.Checks, res.Detail, res.Job = before.GetChecks(), before.GetDetail(), before.GetJob()
+	if before := ResultOf(r); (outcome == OutcomeDeclined || outcome == OutcomeFailed) && len(res.GetChecks()) == 0 && res.GetDetail() == "" && len(res.GetNotNow()) == 0 {
+		res.Checks, res.Detail, res.Job, res.NotNow = before.GetChecks(), before.GetDetail(), before.GetJob(), before.GetNotNow()
+	}
+	// The detail repeats what the apps said, which not_now has by itself.
+	if Reason(res.GetReason()) == host.ReasonNotNow {
+		res.Detail = ""
 	}
 	// While a request runs, Dill's record holds a step that has begun as it
 	// would read if the process ended in it: unknown, interrupted. It has not.
@@ -427,6 +451,9 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	r.Acknowledged = res.GetAcknowledged()
 	if r.Outcome != "" {
 		r.State = StateRecorded
+	}
+	if !wasFinal && r.Final() && r.PlannedBy == AutomaticPlanner && r.NotNowDeclined() != nil {
+		r.NotNowSince = s.notNowSince(r)
 	}
 	if !wasFinal && r.Final() && s.OnEnded != nil {
 		// Once it is saved.
