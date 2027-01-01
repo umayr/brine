@@ -355,6 +355,9 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			}
 		case "rejected":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Rejected before anything was started."
+			if r.Reason == webhooks.ReasonMaintenance {
+				rec.Note = "The stack is stopped for maintenance, so it was left as it is."
+			}
 			if held := heldNotes[r.Reason]; held != "" {
 				rec.Note = held
 				if b.Action == "stop" {

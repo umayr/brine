@@ -316,7 +316,7 @@ func TestRoutineStepsThroughTheQueue(t *testing.T) {
 	m := step(tr, routines.Stop).On[0]
 	send := func(action string, before routines.Before) routines.Item {
 		var sent string
-		got := does.Schedule(t.Context(), routine, m, routines.Item{Action: action, ID: m.Stack}, before, func(id string) bool { sent = id; return true })
+		got := does.Schedule(t.Context(), routine, m, routines.Item{Action: action, ID: m.Stack}, before, func(it routines.Item) bool { sent = it.RequestID; return true })
 		if got.State == routines.Succeeded && !strings.HasPrefix(sent, "req_") {
 			t.Errorf("%s was not queued: %q", action, sent)
 		}
@@ -354,7 +354,7 @@ func running(t *testing.T, d *webhookDispatcher, host *syntheticHost, tr webhook
 func scheduled(t *testing.T, s *Server, tr webhooks.Trigger, action string) routines.Item {
 	m := step(tr, action).On[0]
 	return routineDoes{s}.Schedule(t.Context(), routines.Routine{ID: "rtn_test", Name: "nightly"}, m,
-		routines.Item{Action: action, ID: m.Stack}, routines.Before{}, func(string) bool { return true })
+		routines.Item{Action: action, ID: m.Stack}, routines.Before{}, func(routines.Item) bool { return true })
 }
 
 // A host without deploy access says so at the plan, and nothing is sent.
@@ -392,7 +392,7 @@ func TestRoutineBacksUpByTheRecipe(t *testing.T) {
 	item := routines.Item{Action: routines.Backup, ID: "example"}
 	plan := func() routines.Item { return does.Plan(t.Context(), planner, member, item, routines.Before{}) }
 	apply := func(planned routines.Item, sent func(string)) routines.Item {
-		return does.Apply(t.Context(), planner, member, planned, routines.Before{}, func(id string) bool { sent(id); return true })
+		return does.Apply(t.Context(), planner, member, planned, routines.Before{}, func(it routines.Item) bool { sent(it.RequestID); return true })
 	}
 	job := &agentapi.JobStatus{Name: "backup", Manual: true, Schedule: at}
 	h.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}}
@@ -411,13 +411,17 @@ func TestRoutineBacksUpByTheRecipe(t *testing.T) {
 		for _, bySchedule := range []bool{false, true} {
 			applies, sent := h.Applies, routines.Item{}
 			// Started is not ended: read meanwhile, as after a restart, it runs.
+			// The ID is written down before the host is asked to start it.
 			told := func(id string) {
-				sent = does.Outcome(t.Context(), routines.Item{ID: "example", State: routines.Running, RequestID: id})
-				h.Runs[0].State, h.Runs[0].Reason = state, map[bool]string{true: "exited"}[want == routines.Failed]
+				h.OnStarted = func() {
+					h.OnStarted = nil
+					sent = does.Outcome(t.Context(), routines.Item{ID: "example", State: routines.Running, RequestID: id})
+					h.Runs[0].State, h.Runs[0].Reason = state, map[bool]string{true: "exited"}[want == routines.Failed]
+				}
 			}
 			var got routines.Item
 			if bySchedule {
-				got = does.Schedule(t.Context(), routines.Routine{ID: "rtn_test"}, member, item, routines.Before{}, func(id string) bool { told(id); return true })
+				got = does.Schedule(t.Context(), routines.Routine{ID: "rtn_test"}, member, item, routines.Before{}, func(it routines.Item) bool { told(it.RequestID); return true })
 			} else {
 				planned := plan()
 				if planned.State != routines.Planned || planned.Job != "backup" || h.Applies != applies {

@@ -447,6 +447,10 @@ type hostDetailData struct {
 	// without one. BoundUnknown is set when the stacks cannot be read.
 	Bound        []string
 	BoundUnknown bool
+	// StopAll says whether to offer Stop all, and Maintenance is the notice of
+	// what it stopped.
+	StopAll     bool
+	Maintenance maintenanceBar
 }
 
 // hostAnswer is what became of a change that was asked of a host's page.
@@ -517,6 +521,8 @@ func (h *hostPages) showHost(w http.ResponseWriter, r *http.Request, id string, 
 			data.Summary.Unlimited = unlimitedSummary(read.Containers)
 		}
 	}
+	data.Maintenance = h.maintenanceBar(r, id)
+	data.StopAll = data.CSRF != "" && mayOf(r).CanRun() && h.knownHost(r.Context(), id) && (local || view.Access == "deploy")
 	stacks, err := h.Stacks.List()
 	data.BoundUnknown = err != nil
 	for _, st := range stacks {

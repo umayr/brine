@@ -151,6 +151,8 @@ func (h *Handler) mendedBy(in attentionInput) func(hidden.Record) bool {
 			return read(findings.SourceAutoDeploys) && passed && (st.Git == nil || st.Git.SyncError == "")
 		case findings.MoveRunning, findings.MoveWaiting, findings.MoveUnknown:
 			return read(findings.SourceMoves)
+		case findings.RoutineWaiting:
+			return read(findings.SourceRoutines)
 		case findings.StackNoBackup:
 			// Nothing is found of a stack without a backup while the records
 			// are not read.

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,6 +71,10 @@ type syntheticHost struct {
 	detail   string
 	applies  int
 	plans    int
+	// away is a host whose agent is not connected.
+	away atomic.Bool
+	// planned, when set, runs as a plan is asked for.
+	planned func()
 	// gate, when set, holds Apply's answer until it is closed.
 	gate chan struct{}
 	mu   sync.Mutex
@@ -105,6 +110,10 @@ type syntheticHost struct {
 	images *agentapi.PlanImages
 	// status is the outcome Status reports; "" has no record of the request.
 	status string
+	// declines are the stacks whose Apply is declined, with what the host says,
+	// and asked what every Apply asked for.
+	declines map[string]string
+	asked    []*agentapi.DeployRequest
 	// storage answers CheckStorage.
 	storage *agentapi.CheckStorageResponse
 	// runs are those a plan is in the way of, and jobs what the host lists.
@@ -262,6 +271,9 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	h.mu.Lock()
 	h.plans++
 	h.mu.Unlock()
+	if h.planned != nil {
+		h.planned()
+	}
 	if h.unevaluable && in.GetRequest().GetRecipe() != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil
 	}
@@ -285,7 +297,11 @@ func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ..
 	h.last, h.logins = in.GetRequest(), in.GetLogins()
 	h.stopRuns = append(h.stopRuns, in.GetStopRuns()...)
 	h.applies++
+	h.asked = append(h.asked, in.GetRequest())
 	h.mu.Unlock()
+	if why, ok := h.declines[in.GetRequest().GetStack()]; ok {
+		return &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: "declined", Reason: "not_now", NotNow: []*agentapi.NotNow{{Service: "web", Job: "idle", Said: why}}}}}}}, nil
+	}
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
 	if h.outcome != "" {
 		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Reason: h.reason, Detail: h.detail, Resources: h.resources, Steps: h.steps}}})
@@ -315,6 +331,9 @@ func (d syntheticDir) Get(id string) (hosts.Host, bool) {
 func (d syntheticDir) Client(id string) (agentapi.HostServiceClient, error) {
 	if id != "h1" {
 		return nil, hosts.ErrNotFound
+	}
+	if d.host.away.Load() {
+		return nil, hosts.ErrNotConnected
 	}
 	if d.host.refused {
 		return nil, &hosts.RefusedError{Reason: "another version"}

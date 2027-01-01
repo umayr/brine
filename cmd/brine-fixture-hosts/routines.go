@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -76,11 +77,15 @@ func (f fakeDoes) Plan(_ context.Context, _ routines.Person, m routines.Target, 
 	return it
 }
 
-func (f fakeDoes) Apply(_ context.Context, _ routines.Person, m routines.Target, it routines.Item, _ routines.Before, sent func(string) bool) routines.Item {
+func (f fakeDoes) Maintain(ctx context.Context, who routines.Person, _ string, m routines.Target, it routines.Item, sent func(routines.Item) bool) routines.Item {
+	return f.Apply(ctx, who, m, it, routines.Before{}, sent)
+}
+
+func (f fakeDoes) Apply(_ context.Context, _ routines.Person, m routines.Target, it routines.Item, _ routines.Before, sent func(routines.Item) bool) routines.Item {
 	if it.RequestID == "" {
 		it.RequestID = requestID()
 	}
-	if !sent(it.RequestID) {
+	if !sent(it) {
 		it.State = routines.NotRun
 		return it
 	}
@@ -99,14 +104,19 @@ func (f fakeDoes) Apply(_ context.Context, _ routines.Person, m routines.Target,
 	return it
 }
 
-func (fakeDoes) Schedule(_ context.Context, _ routines.Routine, _ routines.Target, it routines.Item, _ routines.Before, _ func(string) bool) routines.Item {
+func (fakeDoes) Schedule(_ context.Context, _ routines.Routine, _ routines.Target, it routines.Item, _ routines.Before, _ func(routines.Item) bool) routines.Item {
 	it.State = routines.Refused
 	return it
 }
 func (fakeDoes) Outcome(_ context.Context, it routines.Item) routines.Item { return it }
-func (fakeDoes) Discard(routines.Item)                                     {}
-func (fakeDoes) CanSchedule() bool                                         { return true }
-func (fakeDoes) Missed(context.Context, routines.Routine, string)          {}
+func (fakeDoes) Await(_ context.Context, it routines.Item) routines.Item   { return it }
+func (fakeDoes) Resume(ctx context.Context, _ routines.Person) (context.Context, bool) {
+	return ctx, true
+}
+func (fakeDoes) Asked(context.Context, routines.Routine, routines.Run) {}
+func (fakeDoes) Discard(routines.Item)                                 {}
+func (fakeDoes) CanSchedule() bool                                     { return true }
+func (fakeDoes) Missed(context.Context, routines.Routine, string)      {}
 
 // takes admits every scheduled step.
 type takes struct{}
@@ -118,7 +128,7 @@ func (takes) Execute(context.Context, webhooks.Trigger, webhooks.IncomingRequest
 
 // fixtureRoutines gives the real routines over new stacks on alpha, with a
 // history, whose runs change nothing. "offsite" has a job.
-func fixtureRoutines(d *web.Deps) error {
+func fixtureRoutines(d *web.Deps, eng *hosttest.Engine) error {
 	alpha := ""
 	for _, h := range d.Paired.List() {
 		if h.Name == "alpha" {
@@ -138,6 +148,10 @@ func fixtureRoutines(d *web.Deps) error {
 			return err
 		}
 		targets[name] = routines.Target{Stack: st.ID, Name: name, Identity: webhooks.StackID(st.ID, st.CreatedAt)}
+	}
+	// Some of them run, for Stop all on alpha's page.
+	for _, name := range []string{"photos", "documents", "notes"} {
+		eng.Add(managed(ctr(name+"-web-1", "example/"+name+":1", "running", "Up 3 hours"), name, "web"))
 	}
 	// What Brine last deployed of offsite, which is where its job is known from.
 	jobs := &agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: "example/copy:1", Services: []string{"web"}, Jobs: []string{"copy"}}}}}

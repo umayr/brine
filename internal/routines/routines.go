@@ -22,7 +22,7 @@ import (
 var (
 	ErrNotFound = errors.New("there is no such routine")
 	ErrNoRun    = errors.New("there is no such run")
-	ErrActive   = errors.New("the routine is planning or running")
+	ErrActive   = errors.New("the routine is planning or running, or waits for an answer")
 	ErrChanged  = errors.New("the routine changed since this was shown")
 	ErrFull     = fmt.Errorf("Brine keeps at most %d routines", MaxRoutines)
 	// ErrNotPlanned is a run that cannot be started: it is not a fresh review
@@ -30,8 +30,13 @@ var (
 	ErrNotPlanned     = errors.New("this plan cannot be started; plan the routine again")
 	ErrNotContinuable = errors.New("there is nothing of this run to continue")
 	ErrNotRunning     = errors.New("this run is not running")
-	errStorage        = errors.New("the saved routines cannot be read or written")
-	errStopping       = errors.New("Brine is stopping")
+	// ErrNotAsked is an answer to a question that has been answered, or that the
+	// run never asked.
+	ErrNotAsked     = errors.New("the run no longer asks this")
+	ErrStillUnknown = errors.New("what became of it is still not known, so it cannot be tried again")
+	ErrStillRunning = errors.New("it is still running; answer once it has ended")
+	errStorage      = errors.New("the saved routines cannot be read or written")
+	errStopping     = errors.New("Brine is stopping")
 )
 
 // Invalid is why a routine cannot be saved, in a sentence.
@@ -45,6 +50,10 @@ type saved struct {
 	Slot string `json:"slot,omitempty"`
 	// Runs are newest first.
 	Runs []*Run `json:"runs,omitempty"`
+	// Stopped is what Stop all stopped of a host and has not been brought back,
+	// and StoppedAt when it was last pressed.
+	Stopped   []Target  `json:"stopped,omitempty"`
+	StoppedAt time.Time `json:"stopped_at,omitzero"`
 }
 
 // Service keeps the routines in one private file and works through their runs.
@@ -60,15 +69,19 @@ type Service struct {
 	// file gives the routines of the settings file, as the stacks are now.
 	file func() []Routine
 
+	// left are the runs that were running when Brine stopped, for Resume.
+	left []string
+
 	// life ends when Brine stops: nothing more is sent after that.
 	life context.Context
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 }
 
-// Open reads the routines kept at path. A run an earlier Brine did not finish is
-// interrupted and never goes on by itself. A file that cannot be read is
-// reported by every call, never taken for no routines.
+// Open reads the routines kept at path. A run that an earlier Brine was planning
+// is interrupted; one that was running goes on with Resume, and one that asks
+// still does. A file that cannot be read is reported by every call, never taken
+// for no routines.
 func Open(path string, does Does) *Service {
 	s := &Service{path: path, does: does, now: time.Now}
 	s.life, s.stop = context.WithCancel(context.Background())
@@ -81,8 +94,11 @@ func Open(path string, does Does) *Service {
 	}
 	for _, r := range s.all {
 		for _, run := range r.Runs {
-			if run.Active() {
+			switch run.State {
+			case Planning:
 				run.end(Interrupted, "", s.now())
+			case Running:
+				s.left = append(s.left, run.ID)
 			}
 		}
 	}
@@ -192,12 +208,17 @@ func (s *Service) named(name string) bool {
 	return slices.ContainsFunc(s.all, func(r *saved) bool { return r.Routine.FromFile && r.Routine.Name == name })
 }
 
-// find is the routine of the ID. Callers hold s.mu.
+// find is the routine of the ID, never that of a host's maintenance. Callers
+// hold s.mu.
 func (s *Service) find(id string) (*saved, error) {
 	if err := s.sync(); err != nil {
 		return nil, err
 	}
-	return s.lookup(id)
+	r, err := s.lookup(id)
+	if err == nil && r.Routine.Host != "" {
+		return nil, ErrNotFound
+	}
+	return r, err
 }
 
 // lookup is find without reading the settings file again.
@@ -242,7 +263,7 @@ func (s *Service) List() ([]View, error) {
 	}
 	out := []View{}
 	for _, r := range s.all {
-		if !s.hidden(r) {
+		if !s.hidden(r) && r.Routine.Host == "" {
 			out = append(out, r.view())
 		}
 	}
@@ -306,7 +327,7 @@ func Check(in *Routine) error {
 		switch {
 		case !slices.Contains(Actions, step.Action):
 			return Invalid("Choose an action.")
-		case step.OnFailure != StopHere && step.OnFailure != GoOn:
+		case step.OnFailure != StopHere && step.OnFailure != GoOn && step.OnFailure != Ask:
 			return Invalid("Choose what follows a failure.")
 		case len(step.On) == 0:
 			return Invalid("Pick a stack for each step.")
@@ -360,7 +381,7 @@ func (s *Service) Save(in Routine) (Routine, error) {
 	if was == nil {
 		own := 0
 		for _, r := range s.all {
-			if !r.Routine.FromFile {
+			if !r.Routine.FromFile && r.Routine.Host == "" {
 				own++
 			}
 		}
@@ -408,6 +429,9 @@ func (s *Service) set(id, run string, change func(*Run)) bool {
 		return false
 	}
 	change(found)
+	if r.Routine.Host != "" {
+		r.settle(found)
+	}
 	return s.write() == nil
 }
 

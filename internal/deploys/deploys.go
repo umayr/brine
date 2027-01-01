@@ -123,6 +123,9 @@ type Service struct {
 	auditSave  func(*store.Stack, []string) func(bool)
 	// auto makes the passes of Git auto-deploy, once there is one.
 	auto *AutoDeployer
+	// Maintained, set at startup, reports whether a stack is stopped for
+	// maintenance.
+	Maintained func(*store.Stack) bool
 }
 
 // New returns a Service, and gives d.Dill the rule of what it holds back.

@@ -214,6 +214,9 @@ var commands = []command{
 		f.DurationVar(&c.timeout, "timeout", 2*time.Hour, "how long to wait for the end")
 		f.BoolVar(&c.yes, "yes", false, "do not ask")
 	}},
+	{name: "answer", args: "NAME again|skip|stop", least: 2, most: 2, run: answerRoutine, does: "answer a routine that waits for you", flags: func(f *flag.FlagSet, c *call) {
+		f.DurationVar(&c.timeout, "timeout", 2*time.Hour, "how long to wait for the end")
+	}},
 
 	{name: "version", local: true, run: version, does: "print the version"},
 }
@@ -477,7 +480,7 @@ func (c *call) unknown(why string) error {
 
 // what names what the command does.
 func (c *call) what() string {
-	if c.verb == "run" {
+	if c.verb == "run" || c.verb == "answer" {
 		return "routine"
 	}
 	if c.job != "" && c.verb == "job run" {
@@ -488,7 +491,7 @@ func (c *call) what() string {
 
 // look is the command that shows what became of this one.
 func (c *call) look() string {
-	if c.verb == "run" {
+	if c.verb == "run" || c.verb == "answer" {
 		return "brinectl routines"
 	}
 	if c.job != "" {

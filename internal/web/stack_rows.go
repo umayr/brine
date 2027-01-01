@@ -214,7 +214,7 @@ func (h *stackPages) stackRowOf(r *http.Request, stack *store.Stack, on hostRead
 		said = append(said, saying{levelWaiting, "waits for approval"})
 	}
 	if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {
-		level := levelWaiting
+		level, words := levelWaiting, "auto-deploy "+s.State
 		switch s.State {
 		case "failed", "refused":
 			level = levelWrong
@@ -222,8 +222,10 @@ func (h *stackPages) stackRowOf(r *http.Request, stack *store.Stack, on hostRead
 			level = levelUnknown
 		case "waits": // for a job, after which it goes on by itself
 			level = levelInfo
+		case "maintenance":
+			level, words = levelInfo, "stopped for maintenance"
 		}
-		said = append(said, saying{level, "auto-deploy " + s.State})
+		said = append(said, saying{level, words})
 	}
 	if autoPaused(row) {
 		said = append(said, saying{levelWaiting, "auto-deploy paused"})

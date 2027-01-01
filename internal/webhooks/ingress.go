@@ -65,6 +65,10 @@ func (s *ingress) Ingress(dispatcher TriggerDispatcher) http.Handler {
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
+		if accepted.Binding.Action == ActionRoutine {
+			json.NewEncoder(w).Encode(map[string]string{"run": accepted.OperationID})
+			return
+		}
 		json.NewEncoder(w).Encode(Shown(accepted)[0])
 	})
 }
@@ -187,7 +191,11 @@ func (s *ingress) Accept(ctx context.Context, id, timestamp, signature string, b
 	if closeErr != nil || close != json.Delim('}') || decoder.Decode(new(any)) != io.EOF || !validID(input.ID) {
 		return zero, ErrInvalid
 	}
-	return s.admit(ctx, admission{trigger, config, input.ID, requestDigest(body)}, dispatcher)
+	delivery := admission{trigger, config, input.ID, requestDigest(body)}
+	if trigger.Action == ActionRoutine {
+		return s.startRoutine(ctx, delivery, dispatcher)
+	}
+	return s.admit(ctx, delivery, dispatcher)
 }
 
 // triggerKey reads a trigger, its stored form and its signing secret. An unknown

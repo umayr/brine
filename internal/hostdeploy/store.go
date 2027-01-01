@@ -167,6 +167,8 @@ type Record struct {
 	AppliedByPerson bool `json:"applied_by_person,omitempty"`
 	// Scheduled says that a job's schedule asked for the request.
 	Scheduled bool `json:"scheduled,omitempty"`
+	// NotStopped is PlanInput.NotStopped.
+	NotStopped []string `json:"not_stopped,omitempty"`
 	// BindingsRevision is the revision of the stack's secret bindings at the
 	// plan.
 	BindingsRevision int64 `json:"bindings_revision,omitempty"`

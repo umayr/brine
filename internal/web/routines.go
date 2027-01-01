@@ -100,6 +100,7 @@ var routineReasons = map[string]string{
 	"not_recorded":                "routine not saved",
 	"nothing_running":             "nothing running",
 	"plan_changed":                "the plan changed",
+	"plan_expired":                "the plan expired",
 	"plan_refused":                "plan refused",
 	"project_does_not_evaluate":   "stack file does not evaluate",
 	"pull_failed":                 "image not pulled",

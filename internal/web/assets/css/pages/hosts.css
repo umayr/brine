@@ -17,6 +17,8 @@
 .hosts-settings .hosts-command-wrap { flex: 1 1 100%; min-width: 0; }
 .hosts-facts > .ui-note { margin: var(--space-3) 0 0; }
 .hosts [data-host-revoke-open] { margin-inline-start: var(--space-6); }
+/* Beside Stop all, the gap is that between Refresh and Stop all. */
+.hosts #host-stop-all + [data-host-revoke-open] { margin-inline-start: calc(-1 * var(--space-2)); }
 .hosts-summary { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin-bottom: var(--space-6); }
 .hosts-summary a { color: var(--text-muted); }
 .hosts-summary a:hover { color: var(--text-default); }

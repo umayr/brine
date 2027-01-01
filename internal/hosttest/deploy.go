@@ -112,6 +112,8 @@ type DeployHost struct {
 	Hang, HangUpload, HangDescribe bool
 	// OnPlan and OnApply, when set, run as the host is asked to plan and apply.
 	OnPlan, OnApply func()
+	// OnStarted, when set, runs once a job that Apply starts has its run.
+	OnStarted func()
 	// planErr, when set, is Plan's error, as gRPC returns an agent's.
 	PlanErr error
 	// answer, when it returns changes, is Plan's answer to that request.
@@ -350,6 +352,9 @@ func (d *DeployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 	}
 	if req := in.GetRequest(); req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB_START && outcome == "succeeded" && !d.NoResult && d.ApplyRefusal == nil {
 		d.started(in)
+		if d.OnStarted != nil {
+			d.OnStarted()
+		}
 	}
 	msgs := []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},

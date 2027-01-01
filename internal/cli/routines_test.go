@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -77,6 +78,51 @@ func TestRunARoutineAsksFirst(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	if got := b.run("run", "weekly", "--yes"); got.code != exitRefused || starts != 0 || !strings.Contains(got.err, `there is no routine \"weekly\"`) && !strings.Contains(got.err, `there is no routine "weekly"`) {
+		t.Errorf("%+v", got)
+	}
+}
+
+// A run that asks ends the watch with the command that answers it, and answer
+// names the question it saw.
+func TestAnswerARoutine(t *testing.T) {
+	var starts int
+	var sent []string
+	run := func(state, item string) string {
+		return `{"id":"run_1","state":"` + state + `","question":{"number":2,"item":0},"items":[{"step":0,"action":"restart","stack":"web","host":"nas","state":"` + item + `"}]}`
+	}
+	now := "asking"
+	read := func(w http.ResponseWriter, r *http.Request) {
+		state, item := now, "failed"
+		if starts == 0 && now == "planned" {
+			state, item = "planned", "planned"
+		}
+		// A scheduled time that was skipped is listed before the run that asks.
+		says(200, `{"id":"rtn_1","name":"Nightly backup","runs":[{"id":"run_2","state":"skipped","items":[]},`+run(state, item)+`]}`)(w, r)
+	}
+	b := serve(t, map[string]http.HandlerFunc{
+		"GET /api/routines": func(w http.ResponseWriter, r *http.Request) {
+			says(200, `{"routines":[{"id":"rtn_1","name":"Nightly backup","runs":[{"id":"run_2","state":"skipped","items":[]},`+run(now, "failed")+`]}]}`)(w, r)
+		},
+		"GET /api/routines/rtn_1": read,
+		"POST /api/routines/rtn_1/runs/run_1/answer": func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			sent = append(sent, string(body))
+			now = "failed"
+			says(202, `{"run":"run_1"}`)(w, r)
+		},
+	})
+	if got := b.run("answer", "Nightly backup", "retry"); got.code != exitUse || len(sent) != 0 {
+		t.Errorf("no such answer: %+v %v", got, sent)
+	}
+	got := b.run("answer", "Nightly backup", "skip")
+	if got.code != exitFailed || len(sent) != 1 || !strings.Contains(sent[0], `"question":2`) || !strings.Contains(sent[0], `"answer":"skip"`) || !strings.Contains(sent[0], `"item":0`) {
+		t.Errorf("skip: %+v %v", got, sent)
+	}
+	if got := b.run("answer", "Nightly backup", "skip"); got.code != exitRefused || len(sent) != 1 {
+		t.Errorf("nothing asks: %+v", got)
+	}
+	now = "asking"
+	if got := b.run("routines"); !strings.Contains(got.out, "skipped") {
 		t.Errorf("%+v", got)
 	}
 }

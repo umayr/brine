@@ -46,6 +46,8 @@ func (s autoStatus) Label() string {
 		return "Waiting for approval"
 	case "waits":
 		return webhooks.WaitWords(s.Job, s.Reason)
+	case "maintenance":
+		return "Stopped for maintenance"
 	case "superseded":
 		return "Waiting for a person"
 	}
@@ -60,7 +62,7 @@ func (s autoStatus) Tone() string {
 		return "err"
 	case "waiting", "superseded":
 		return "warn"
-	case "waits":
+	case "waits", "maintenance":
 		return "info"
 	}
 	return "unknown"

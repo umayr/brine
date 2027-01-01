@@ -1560,7 +1560,7 @@ def save(case):
 
 
 def routines(case):
-    """a routine restarts, then updates, two stacks through their own requests"""
+    """a routine restarts, then updates, two stacks through their own requests; Stop all stops them and Bring back starts them"""
     brine = brine_of(case)
     one, _ = deployed(case, brine, suffix="one")
     two, _ = deployed(case, brine, suffix="two")
@@ -1619,6 +1619,40 @@ def routines(case):
     one.expect(2)
     two.expect(1)
     ensure((one.checksums(), two.checksums()) == data, "a routine changes no data")
+
+    # Stop all and Bring back, with two the foundation of one. Brine writes this
+    # host by its own name.
+    def names(stacks):
+        return sorted(at.split("/")[-1] for at in stacks)
+
+    status, answer, _ = brine.post("/settings/foundations", {"stack": [two.at]})
+    ensure(status == 200, "POST /settings/foundations", (status, page_text(answer)[:300]))
+    first = ask("GET", "/api/foundations", None, 200)["stacks"]
+    ensure(names(first) == [two.name], "two is the one foundation", first)
+
+    def kept():
+        got = ask("GET", "/api/hosts/local", None, 200)["maintenance"]
+        return got["run"]["state"] != "running" and got
+
+    stopped = ask("POST", "/api/hosts/local/stop-all", None, 202)
+    ensure(stopped["stops"] == [one.name, two.name], "the foundation is stopped last", stopped)
+    done = wait_for(kept, 600, "Stop all to end")
+    ensure(done["run"]["state"] == "done" and names(done["stopped"]) == sorted([one.name, two.name]), "Stop all succeeds", done)
+    ensure(not one.running() and not two.running(), "both stacks are stopped", (one.service(), two.service()))
+    ensure(case.engine.run("inspect", brine.name, "--format", "{{.State.Running}}") == "true", "Brine itself still runs")
+
+    ask("POST", "/api/hosts/local/bring-back", None, 202)
+    done = wait_for(kept, 600, "Bring back to end")
+    ensure(done["run"]["state"] == "done" and not done["stopped"], "Bring back succeeds", done)
+    ensure([item["stack"] for item in done["run"]["items"]] == [two.name, one.name], "the foundation is started first", done)
+    wait_for(lambda: one.running() and two.running(), 60, "both stacks to run")
+
+    def started_at(s):
+        text = s.engine.run("inspect", f"{s.name}_app", "--format", "{{.State.StartedAt}}")
+        seconds, part = re.match(r"([\d-]+[ T][\d:]+)(\.\d+)?", text).groups()
+        return seconds, float(part or 0)
+
+    ensure(started_at(two) < started_at(one), "the foundation ran before the other started", (started_at(two), started_at(one)))
 
 
 class RuleBrine(BackupBrine):

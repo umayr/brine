@@ -58,9 +58,9 @@ func TestFormat(t *testing.T) {
 		Reliability: settingsfile.Reliability{AlertAfter: &wait},
 		Git:         settingsfile.Git{SubmoduleHosts: &hosts},
 		Groups:      map[string][]string{"home": {"files", "photos"}, "empty": {}},
-		Foundations: []string{"nas/dns", "nas/auth"},
 		Routines: map[string]settingsfile.Routine{"weekly": {Schedule: &settingsfile.Schedule{At: "04:00", Day: "sun", Zone: "Europe/Berlin"},
-			Steps: []settingsfile.Step{{Stop: []string{"local/files", "nas/photos"}, OnFailure: "continue"}, {Job: []string{"local/offsite/copy"}}}}},
+			Steps: []settingsfile.Step{{Stop: []string{"local/files", "nas/photos"}, OnFailure: "continue"}, {Job: []string{"local/offsite/copy"}}, {Start: []string{"local/files"}, OnFailure: "ask"}}}},
+		Foundations: []string{"nas/dns", "nas/auth"},
 		Alerts: map[string]settingsfile.Alert{"chat": {Kind: "slack", WebhookURLFile: settingsfile.NotWritten},
 			"mail": {Kind: "email", Server: "smtp.example.com", From: "a@example.com", To: []string{"b@example.com"}}},
 		Destinations: map[string]settingsfile.Destination{"nas": {Kind: "restic", Address: "rest:https://nas.example.com/app",
@@ -88,7 +88,7 @@ func TestFormat(t *testing.T) {
 		*out.Updates.Check || *out.Updates.WaitDays != 0 || *out.Reliability.AlertAfter != wait || len(*out.Agents.Tools) != 0 ||
 		out.Destinations["nas"].Keep != 7 || out.Destinations["nas"].ReadBackEvery.Days() != 30 || out.Alerts["chat"].WebhookURLFile != "" ||
 		!reflect.DeepEqual(out.Warnings, in.Warnings) || !reflect.DeepEqual(out.Routines["weekly"].Schedule, in.Routines["weekly"].Schedule) ||
-		!reflect.DeepEqual(out.Routines["weekly"].Steps[0].Stop, []string{"local/files", "nas/photos"}) || out.Routines["weekly"].Steps[1].OnFailure != "stop" {
+		!reflect.DeepEqual(out.Routines["weekly"].Steps[0].Stop, []string{"local/files", "nas/photos"}) || out.Routines["weekly"].Steps[1].OnFailure != "stop" || out.Routines["weekly"].Steps[2].OnFailure != "ask" {
 		t.Fatalf("read back %+v from:\n%s", out, text)
 	}
 	if empty := (&settingsfile.File{}).Format(); empty != "amends \"brine:settings\"\n" {

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -208,11 +209,20 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		}
 		defer cancel()
 	}
+	// Every trigger comes through here: a stack's schedules, webhooks, update
+	// rules and the queued steps of routines. A plan changes nothing.
+	if t.Action != "plan" && d.s.maintained(st) {
+		return run.refuse(webhooks.ReasonMaintenance)
+	}
 	actor := triggerActor(t)
 	// One that was held, or whose host was not ready once it had started, is
 	// journaled as started already.
 	started := request.Waited()
 	before := func() error {
+		// Stop all may have come while the host was waited for or the plan made.
+		if t.Action != "plan" && d.s.maintained(st) {
+			return deploys.ErrMaintained
+		}
 		if e := run.op.Started(runCtx); e != nil && !(started && errors.Is(e, webhooks.ErrConflict)) {
 			return errHostHistory
 		}

@@ -87,7 +87,7 @@ func stopsOf(mine []*hostdeploy.Record, host string) Stops {
 		case hostdeploy.ActionStart, hostdeploy.ActionRestart:
 			services := rec.Services()
 			if len(services) > 0 && s.Any() {
-				services = append(services, startedBy(rec)...)
+				services = append(append(services, startedBy(rec)...), rec.NotStopped...)
 			}
 			s.set(false, services)
 		default:

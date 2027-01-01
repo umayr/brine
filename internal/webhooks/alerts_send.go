@@ -106,6 +106,9 @@ func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	tone, state := toneErr, "Failed"
 	is := func(t mailTone, word string) { tone, state = t, word }
 	switch {
+	case item.Type == RoutineAsking:
+		is(toneWarn, "Waiting")
+		text, link = "routine "+item.Routine.Name+" waits for your answer. Open the routine.", "/routines/"+url.PathEscape(item.Routine.ID)
 	case item.Type == "brine.backup_failed":
 		who, text, link = "", "Brine's own backup failed. Open Settings, Backup.", "/settings/backup"
 	case item.Type == "found.backup":

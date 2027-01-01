@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/jobclock"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // scheduleActor is who the records say started a job by its schedule.
@@ -29,6 +30,8 @@ const (
 	whyBusy   = "stack_busy"
 	whyOpen   = "request_unresolved"
 	whyNotNow = "not_now" // a service said it may not be stopped
+	// A job of a stack stopped for maintenance would find its services down.
+	whyMaintenance = webhooks.ReasonMaintenance
 )
 
 // ending is what becomes of a due time.
@@ -172,6 +175,9 @@ func (s *Service) startSlot(ctx context.Context, on string) (release func(), ok 
 
 // tryDue starts the job for its due time, unless it was dealt with or cannot be.
 func (s *Service) tryDue(ctx context.Context, d due) (ending, string) {
+	if s.maintained(d.stack) {
+		return endSkipped, whyMaintenance
+	}
 	if s.waitsForRun(d.stack.ID, d.job) {
 		return d.held()
 	}
@@ -305,6 +311,8 @@ func (s *Service) sendDue(ctx context.Context, d due) (ending, string) {
 		// The plan names the jobs that run before this one.
 		Check: func(rec *hostdeploy.Record) error {
 			switch {
+			case s.maintained(d.stack): // Stop all came since tryDue asked
+				return ErrMaintained
 			case !s.stillDue(d):
 				return notDue
 			case s.waitsForRun(d.stack.ID, chainOf(rec, d.job)...):
@@ -321,6 +329,8 @@ func (s *Service) sendDue(ctx context.Context, d due) (ending, string) {
 	switch {
 	case failed == nil:
 		end = endStarted
+	case errors.Is(err, ErrMaintained):
+		end, why = endSkipped, whyMaintenance
 	case errors.Is(err, notDue):
 		end = endGone
 	case errors.Is(err, heldBack):

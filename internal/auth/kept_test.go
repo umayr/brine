@@ -90,6 +90,39 @@ func TestAKeptOwnerOrTokenMayDeployUntilItCannot(t *testing.T) {
 		if rig.mayDeploy(g) {
 			t.Error(name, "may deploy")
 		}
+		if _, ok := rig.a.ResumeAll(context.Background(), g); ok {
+			t.Error(name, "may deploy every stack")
+		}
+	}
+}
+
+// Work over any stack needs someone who may deploy every stack.
+func TestAKeptGrantForChosenStacksResumesNoWorkOverAll(t *testing.T) {
+	t.Parallel()
+	rig := newLimitedRig(t)
+	resume := func(g Grant) bool { _, ok := rig.a.ResumeAll(context.Background(), g); return ok }
+	owner := rig.kept(t, rig.request(http.MethodGet, "/"))
+	if !resume(owner) {
+		t.Fatal("the owner may not")
+	}
+	// A limited token is limited also where its limit is every stack.
+	r := rig.request(http.MethodGet, "/api/stacks")
+	r.Header.Del("Cookie")
+	r.Header.Set("Authorization", "Bearer "+rig.must("ci", Limit{Right: RightDeploy, All: true}))
+	if resume(rig.kept(t, r)) {
+		t.Error("a limited token may")
+	}
+	for _, role := range []Role{RoleViewer, RoleDeployer} {
+		token, err := rig.create(role.String(), role, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := rig.request(http.MethodGet, "/api/stacks")
+		r.Header.Del("Cookie")
+		r.Header.Set("Authorization", "Bearer "+token)
+		if got := resume(rig.kept(t, r)); got != (role >= RoleDeployer) {
+			t.Errorf("a %s token: %v", role, got)
+		}
 	}
 }
 

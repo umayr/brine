@@ -689,6 +689,7 @@
         const focused = document.activeElement?.id;
         selectors.forEach((selector, i) => {
           $(selector).replaceWith(document.importNode(next[i], true));
+          window.htmx?.process($(selector));
           document.dispatchEvent(new CustomEvent('htmx:afterSwap', { detail: { target: $(selector) } }));
         });
         if (focused && document.activeElement === document.body) document.getElementById(focused)?.focus({ preventScroll: true });

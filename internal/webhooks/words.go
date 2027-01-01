@@ -102,6 +102,9 @@ const (
 	// ReasonStackStopped is a rule leaving a stopped stack stopped, which is
 	// somebody's choice and no alert.
 	ReasonStackStopped = "stack_stopped"
+	// ReasonMaintenance is what acts by itself leaving a stack that Stop all
+	// stopped, which is no alert.
+	ReasonMaintenance = "stopped_for_maintenance"
 	// ReasonNothingRunning is a save skipped since none of its services runs,
 	// which is no alert either.
 	ReasonNothingRunning = "nothing_running"

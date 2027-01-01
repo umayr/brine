@@ -63,10 +63,11 @@ var evaluators = map[string]string{
 	// Routines, for a person too: nobody sees the plan on the stack's page. A
 	// scheduled item is queued as a trigger of the stack.
 	"routines.worker.plan":         refused,
-	"routines.Service.Start":       refused,
+	"routines.worker.attended":     refused,
 	"web.routineAPI.routinePlan":   refused,
 	"web.routinePages.plan":        refused,
 	"deploys.Service.planStep":     refused,
+	"deploys.Service.PlanStart":    refused + ", for Bring back of a stack that ran in part",
 	"deploys.Service.applyPlanned": refused + ", for a routine's step and the API",
 
 	// Brine's own checks, some of which a page starts by itself.
@@ -152,6 +153,8 @@ var evaluators = map[string]string{
 	"web.jobPages.tab":                        lastDeploy,
 	"cmd/brine-fixture.fixtureAgent.Apply":    "the browser tests' host",
 	"cmd/brine-fixture-hosts.fixtureRoutines": "the browser tests' routines, whose work is synthetic",
+
+	"cmd/brine-fixture-hosts.fakeDoes.Maintain": "the browser tests' Stop all, whose work is synthetic",
 }
 
 const (

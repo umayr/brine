@@ -27,13 +27,18 @@ func (s *Service) containers(ctx context.Context, host string) (map[string][]eng
 	if err != nil {
 		return nil, err
 	}
+	out := byStack(list)
+	delete(out, "")
+	return out, nil
+}
+
+// byStack is the containers by stack name, those of no stack under "".
+func byStack(list []engine.ContainerInfo) map[string][]engine.ContainerInfo {
 	out := map[string][]engine.ContainerInfo{}
 	for _, c := range list {
-		if c.Stack != "" {
-			out[c.Stack] = append(out[c.Stack], c)
-		}
+		out[c.Stack] = append(out[c.Stack], c)
 	}
-	return out, nil
+	return out
 }
 
 // ServiceContainers are a stack's containers in a stable order, by service and

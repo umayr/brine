@@ -545,3 +545,19 @@ func TestADestinationLimitedToStacksAndGroupsIsToldOfThoseOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestAlertsTellThatARoutineAsks(t *testing.T) {
+	t.Parallel()
+	s, f, now := alertService(t)
+	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{RoutineAsking}})
+	for i, id := range []string{"run_1:1:asking", "run_1:2:asking"} {
+		e := deployEvent(id, "", "")
+		e.Type, e.Source = RoutineAsking, Resource{ID: "rtn_1", Name: "nightly", Kind: "routine"}
+		publish(t, s, e)
+		drain(t, s, now)
+		if len(f.got) != i+1 || !strings.Contains(f.last(t).body, "routine nightly waits for your answer. Open the routine.") ||
+			f.last(t).header.Get("Click") != "https://brine.example.com/routines/rtn_1" {
+			t.Fatalf("question %d: %+v", i+1, f.got)
+		}
+	}
+}
