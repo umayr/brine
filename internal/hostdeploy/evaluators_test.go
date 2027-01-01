@@ -60,17 +60,14 @@ var evaluators = map[string]string{
 	"deploys.Service.ApplyUpdate":          refused,
 	"api.stackHandler.hostPlan":            refused,
 
-	// Runs, for a person too: nobody sees the plan on the stack's page. A scheduled
-	// step is queued as a trigger of the stack.
+	// Routines, for a person too: nobody sees the plan on the stack's page. A
+	// scheduled item is queued as a trigger of the stack.
 	"routines.worker.plan":         refused,
 	"routines.Service.Start":       refused,
 	"web.routineAPI.routinePlan":   refused,
-	"runs.worker.plan":             refused,
-	"runs.Service.Start":           refused,
 	"web.routinePages.plan":        refused,
-	"web.runPages.runPlanAPI":      refused,
 	"deploys.Service.planStep":     refused,
-	"deploys.Service.applyPlanned": refused + ", for a run's step and the API",
+	"deploys.Service.applyPlanned": refused + ", for a routine's step and the API",
 
 	// Brine's own checks, some of which a page starts by itself.
 	"api.stackHandler.validate":      unevaluated,

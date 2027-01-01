@@ -44,7 +44,7 @@ func TestBrinectlWithALimitedToken(t *testing.T) {
 	if out := brine(reads, 0, "stacks"); !strings.Contains(out, "local/app ") || strings.Contains(out, "other") {
 		t.Error(out)
 	}
-	brine(reads, 0, "runs")
+	brine(reads, 0, "routines")
 	has(brine(reads, 0, "status", "local/app"), "Last request: none")
 	for _, args := range [][]string{{"plan", "local/app"}, {"restart", "local/app"}, {"update", "local/app"}, {"status", "local/other"}, {"status", "local/absent"}, {"logs", "local/other"}} {
 		brine(reads, 3, args...)

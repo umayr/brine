@@ -21,6 +21,12 @@ type routine struct {
 	FromFile bool          `json:"from_file,omitempty"`
 }
 
+type schedule struct {
+	At   string `json:"at"`
+	Zone string `json:"zone"`
+	Day  string `json:"day,omitempty"`
+}
+
 type routineStep struct {
 	Action    string   `json:"action"`
 	On        []string `json:"on"`

@@ -183,10 +183,6 @@ var auditActions = map[string]string{
 	"routine.save":     "Save routine",
 	"routine.start":    "Run routine",
 	"routine.stop":     "Stop routine",
-	"run.delete":       "Delete run",
-	"run.plan":         "Plan run",
-	"run.save":         "Save run",
-	"run.start":        "Start run",
 
 	"settings.brought-in":    "Change settings of apps brought in",
 	"settings.image-updates": "Change update checks",

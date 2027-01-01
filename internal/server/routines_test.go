@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -11,8 +13,12 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/routines"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -267,6 +273,346 @@ func TestRoutineStepsThroughTheQueue(t *testing.T) {
 	m.TargetID = "local"
 	if got := send(routines.Restart, routines.Before{}); got.State != routines.Refused || host.applies != 2 {
 		t.Fatalf("moved: %+v applies=%d", got, host.applies)
+	}
+}
+
+// running deploys the rig's stack once and has its host list it as running, so
+// that an update has a stack to update.
+func running(t *testing.T, d *webhookDispatcher, host *syntheticHost, tr webhooks.Trigger) {
+	t.Helper()
+	tr.Action = "deploy"
+	if got := run(d, tr, "first"); got.Outcome != "success" {
+		t.Fatalf("first deploy: %+v", got)
+	}
+	host.existing, host.applies = []*agentapi.Container{exampleContainer("web", "running", "Up 1 hour")}, 0
+}
+
+// scheduled is the item of a one-step routine, run by its schedule.
+func scheduled(t *testing.T, s *Server, tr webhooks.Trigger, action string) routines.Item {
+	m := step(tr, action).On[0]
+	return routineDoes{s}.Schedule(t.Context(), routines.Routine{ID: "rtn_test", Name: "nightly"}, m,
+		routines.Item{Action: action, ID: m.Stack}, routines.Before{}, func(string) bool { return true })
+}
+
+// A host without deploy access says so at the plan, and nothing is sent.
+func TestRoutineOnAReadOnlyHost(t *testing.T) {
+	t.Parallel()
+	s, _, host, tr := hostAutomationRig(t)
+	host.readOnly = true
+	got := planRoutine(t, s, saveSteps(t, s, step(tr, routines.Restart)))
+	if got.State != routines.Blocked || got.Items[0].State != routines.Refused || got.Items[0].Words == "" || host.applies != 0 {
+		t.Fatalf("%+v applies=%d", got, host.applies)
+	}
+}
+
+// A routine backs a stack up as "Backup" does it: its chosen job, followed until
+// that has ended, else a save of its data.
+func TestRoutineBacksUpByTheRecipe(t *testing.T) {
+	t.Parallel()
+	s, st, _, _ := dispatcherServer(t)
+	lab, err := hosttest.NewLab(t.TempDir())
+	testutil.OK(t, err)
+	t.Cleanup(lab.Close)
+	at := &agentapi.JobSchedule{At: "03:00", Zone: "UTC"}
+	h := &hosttest.DeployHost{Images: []*agentapi.PlannedImage{{Services: []string{"web"}, Jobs: []string{"backup"}, Snapshots: []string{"web"}}}}
+	s = remake(t, s, pairedWith(&hosttest.DeployDir{Host: h, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}, lab.Manager()))
+	testutil.OK(t, st.SetHost("example", "h1"))
+	if out, err := s.deploys.Run(t.Context(), "example", "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Final() {
+		t.Fatalf("%v %+v", err, out.Record)
+	}
+	deployed := records(t, s)[0]
+	h.Snapshots = []*agentapi.Snapshot{{SnapshotId: deployed.SnapshotID, Stack: "example", Digest: deployed.ArchiveDigest}}
+	stack, err := st.Get("example")
+	testutil.OK(t, err)
+	member := routines.Target{Stack: "example", Name: "example", Identity: webhookStackID(stack), TargetID: hostTargetID("h1")}
+	does := routineDoes{s}
+	item := routines.Item{Action: routines.Backup, ID: "example"}
+	plan := func() routines.Item { return does.Plan(t.Context(), planner, member, item, routines.Before{}) }
+	apply := func(planned routines.Item, sent func(string)) routines.Item {
+		return does.Apply(t.Context(), planner, member, planned, routines.Before{}, func(id string) bool { sent(id); return true })
+	}
+	job := &agentapi.JobStatus{Name: "backup", Manual: true, Schedule: at}
+	h.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}}
+	// A resume of what is not known to have a schedule reads them.
+	testutil.OK(t, s.deploys.ResumeJob(t.Context(), "example", "backup"))
+	// A scheduled job that nobody chose is no backup.
+	if got := plan(); got.State != routines.Refused || got.Reason != "no_backup" {
+		t.Fatalf("not chosen: %+v", got)
+	}
+
+	testutil.OK(t, st.SetBackupJob("example", "backup"))
+	for state, want := range map[agentapi.JobRunState]routines.State{
+		agentapi.JobRunState_JOB_RUN_STATE_SUCCEEDED: routines.Succeeded, agentapi.JobRunState_JOB_RUN_STATE_FAILED: routines.Failed,
+		agentapi.JobRunState_JOB_RUN_STATE_STOPPED: routines.Failed, agentapi.JobRunState_JOB_RUN_STATE_UNKNOWN: routines.Unknown,
+	} {
+		for _, bySchedule := range []bool{false, true} {
+			applies, sent := h.Applies, routines.Item{}
+			// Started is not ended: read meanwhile, as after a restart, it runs.
+			told := func(id string) {
+				sent = does.Outcome(t.Context(), routines.Item{ID: "example", State: routines.Running, RequestID: id})
+				h.Runs[0].State, h.Runs[0].Reason = state, map[bool]string{true: "exited"}[want == routines.Failed]
+			}
+			var got routines.Item
+			if bySchedule {
+				got = does.Schedule(t.Context(), routines.Routine{ID: "rtn_test"}, member, item, routines.Before{}, func(id string) bool { told(id); return true })
+			} else {
+				planned := plan()
+				if planned.State != routines.Planned || planned.Job != "backup" || h.Applies != applies {
+					t.Fatalf("plan: %+v", planned)
+				}
+				got = apply(planned, told)
+			}
+			if got.State != want || sent.State != routines.Running || h.Applies != applies+1 || h.Applied.GetRequest().GetAction() != agentapi.DeployAction_DEPLOY_ACTION_JOB_START {
+				t.Fatalf("%v, scheduled %v: %+v, meanwhile %+v", state, bySchedule, got, sent)
+			}
+			if later := does.Outcome(t.Context(), routines.Item{ID: "example", State: routines.Running, RequestID: got.RequestID}); later.State != want {
+				t.Fatalf("%v read later: %+v", state, later)
+			}
+		}
+	}
+
+	planned := plan()
+	testutil.OK(t, st.SetBackupJob("example", ""))
+	s.deploys.WaitForJobRuns()
+	h.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}, Saves: []*agentapi.DeployedSave{{Service: "web", Schedule: at}}}
+	testutil.OK(t, s.deploys.ResumeSave(t.Context(), "example", "web"))
+	applies := h.Applies
+	if got := apply(planned, func(string) {}); got.State != routines.Refused || got.Reason != webhooks.ReasonTriggerChanged || h.Applies != applies {
+		t.Fatalf("another backup than was planned: %+v", got)
+	}
+	if planned = plan(); planned.State != routines.Planned || !slices.Equal(planned.Changes, []string{"save the stack's data"}) {
+		t.Fatalf("plan of a save: %+v", planned)
+	}
+	// A stack that someone stopped is left so.
+	if got := apply(planned, func(string) {}); got.State != routines.Skipped || h.Applies != applies {
+		t.Fatalf("nothing runs: %+v", got)
+	}
+	h.Existing = []*agentapi.Container{exampleContainer("web", "running", "Up 1 hour")}
+	h.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
+	for _, outcome := range []string{"succeeded", "failed"} {
+		h.Outcome = hostdeploy.Outcome(outcome)
+		if got := apply(planned, func(string) {}); string(got.State) != outcome || h.Applied.GetRequest().GetAction() != agentapi.DeployAction_DEPLOY_ACTION_SAVE {
+			t.Fatalf("save that %s: %+v", outcome, got)
+		}
+	}
+}
+
+// While an agent's source is held a routine does nothing with the stack: not at
+// its plan, not at the start of one made before, and not by its schedule.
+func TestRoutinesRefuseAHeldStack(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{routines.Update, routines.Restart} {
+		t.Run(action, func(t *testing.T) {
+			s, d, host, tr := hostAutomationRig(t)
+			host.images = &agentapi.PlanImages{}
+			if action == routines.Update {
+				running(t, d, host, tr)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			go s.webhooks.RunTriggers(ctx, d)
+			id := saveSteps(t, s, step(tr, action))
+			before := planRoutine(t, s, id)
+			if before.State != routines.Planned {
+				t.Fatalf("a person's own source: %+v", before)
+			}
+
+			digest, err := s.Stacks.SourceDigest("example")
+			testutil.OK(t, err)
+			testutil.OK(t, errors.Join(s.Stacks.MarkAgentSource("example", digest), s.Stacks.WriteFile("example", "compose.pkl", "engine = \"docker\" // agent\n")))
+			asked := host.sent()
+			refused := func(when string, item routines.Item, reason string) {
+				t.Helper()
+				if item.State != routines.Refused || item.Reason != reason {
+					t.Errorf("%s: %+v", when, item)
+				}
+			}
+			refused("start", sendRoutine(t, s, id, before).Items[0], "files_changed")
+			after := planRoutine(t, s, id)
+			if after.State != routines.Blocked {
+				t.Errorf("plan: %+v", after)
+			}
+			refused("plan", after.Items[0], agentHeld)
+			refused("schedule", scheduled(t, s, tr, action), agentHeld)
+			if n := host.sent(); n != asked {
+				t.Errorf("the host was asked %d times", n-asked)
+			}
+		})
+	}
+}
+
+// A routine does nothing with a stack that is being moved to another host.
+func TestRoutinesRefuseAMovingStack(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{routines.Update, routines.Restart} {
+		t.Run(action, func(t *testing.T) {
+			s, d, host, tr := hostAutomationRig(t)
+			host.images = &agentapi.PlanImages{}
+			if action == routines.Update {
+				running(t, d, host, tr)
+			}
+			id := saveSteps(t, s, step(tr, action))
+			before := planRoutine(t, s, id)
+			if before.State != routines.Planned {
+				t.Fatalf("%+v", before)
+			}
+			s.deploys.Requests.Moving = func(store.StackID) error { return hostdeploy.ErrStackMoving }
+			asked := host.sent()
+			if got := sendRoutine(t, s, id, before).Items[0]; got.State != routines.Refused || got.Reason != "stack_moving" {
+				t.Errorf("start: %+v", got)
+			}
+			if after := planRoutine(t, s, id); after.State != routines.Blocked || after.Items[0].Reason != "stack_moving" {
+				t.Errorf("plan: %+v", after)
+			}
+			if n := host.sent(); n != asked {
+				t.Errorf("the host was asked %d times", n-asked)
+			}
+		})
+	}
+}
+
+// Nor does a routine send a plan of what an agent wrote, whoever made the plan: a
+// person presses Apply on the stack's page.
+func TestARoutineSendsNoPlanOfAHeldStack(t *testing.T) {
+	t.Parallel()
+	s, _, host, tr := hostAutomationRig(t)
+	id := saveSteps(t, s, step(tr, routines.Restart))
+	planned := planRoutine(t, s, id)
+	// The same files, marked: what a draft accepted during the plan leaves.
+	testutil.OK(t, s.Stacks.MarkAgentSource("example", ""))
+	if got := sendRoutine(t, s, id, planned).Items[0]; got.State != routines.Refused || got.Reason != agentHeld || host.applies != 0 {
+		t.Errorf("%+v applies=%d", got, host.applies)
+	}
+}
+
+// An update by a routine leaves a stopped stack stopped, at its plan and again
+// right before its turn, on a paired host and on Brine's own machine.
+func TestRoutineUpdateLeavesAStoppedStack(t *testing.T) {
+	t.Parallel()
+	up := exampleContainer("web", "running", "Up 1 hour")
+	stopped := exampleContainer("web", "exited", "Exited (0) 1 hour ago")
+	crashed := exampleContainer("db", "exited", "Exited (1) 1 hour ago")
+	killed := exampleContainer("web", "exited", "Exited (137) 1 hour ago")
+	ended := exampleContainer("web", "exited", "Exited (137) 1 hour ago")
+	ended.Killed = engine.KilledByStop
+	for name, c := range map[string]struct {
+		containers []*agentapi.Container
+		unlisted   bool
+		state      routines.State
+		reason     string
+		crashed    bool
+	}{
+		"all stopped":   {containers: []*agentapi.Container{stopped}, state: routines.Skipped, reason: "stopped"},
+		"no containers": {state: routines.Skipped, reason: "no_containers"},
+		"some stopped":  {containers: []*agentapi.Container{up, exampleContainer("db", "exited", "Exited (0) 1 hour ago")}, state: routines.Succeeded},
+		"crashed":       {containers: []*agentapi.Container{stopped, crashed}, state: routines.Succeeded, crashed: true},
+		"stop killed":   {containers: []*agentapi.Container{ended}, state: routines.Skipped, reason: "stopped"},
+		"was killed":    {containers: []*agentapi.Container{killed}, state: routines.Succeeded, crashed: true},
+		"not read":      {unlisted: true, state: routines.Refused, reason: "state_unknown"},
+	} {
+		for _, local := range []bool{false, true} {
+			s, d, host, tr := hostAutomationRig(t)
+			if local {
+				s, _, _, host = dispatcherServer(t)
+				d = s.webhookDispatcher.(*webhookDispatcher)
+				stack, err := s.Stacks.Get("example")
+				testutil.OK(t, err)
+				tr = webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: d.BackupTargetID(stack), Enabled: true}
+			}
+			host.images = &agentapi.PlanImages{}
+			running(t, d, host, tr)
+			host.existing, host.unlisted = c.containers, c.unlisted
+			id := saveSteps(t, s, step(tr, routines.Update))
+			planned := planRoutine(t, s, id)
+			state, applies := c.state, 0
+			if c.state == routines.Succeeded {
+				state, applies = routines.Planned, 1
+			}
+			if got := planned.Items[0]; got.State != state || got.Reason != c.reason || got.Crashed != c.crashed {
+				t.Errorf("%s local=%t plan: %+v", name, local, got)
+				continue
+			}
+			if applies == 0 {
+				if got := scheduled(t, s, tr, routines.Update); got.State != c.state || got.RequestID != "" {
+					t.Errorf("%s local=%t scheduled: %+v", name, local, got)
+				}
+			}
+			if c.state != routines.Refused {
+				got := sendRoutine(t, s, id, planned)
+				if got.Items[0].State != c.state || got.Items[0].Crashed != c.crashed || got.State != routines.Done {
+					t.Errorf("%s local=%t: %+v", name, local, got)
+				}
+			}
+			if host.applies != applies {
+				t.Errorf("%s local=%t: applies=%d", name, local, host.applies)
+			}
+		}
+	}
+}
+
+// What changes between the review and an item's turn counts.
+func TestRoutineUpdateJudgesAgainBeforeItsTurn(t *testing.T) {
+	t.Parallel()
+	up := []*agentapi.Container{exampleContainer("web", "running", "Up 1 hour")}
+	stopped := []*agentapi.Container{exampleContainer("web", "exited", "Exited (0) 1 minute ago")}
+	s, d, host, tr := hostAutomationRig(t)
+	host.images = &agentapi.PlanImages{}
+	running(t, d, host, tr)
+	id := saveSteps(t, s, step(tr, routines.Update))
+	deployed := len(records(t, s))
+
+	planned := planRoutine(t, s, id)
+	host.existing = stopped
+	if got := sendRoutine(t, s, id, planned).Items[0]; got.State != routines.Skipped || got.RequestID != "" || host.applies != 0 || len(records(t, s)) != deployed {
+		t.Errorf("stopped since: %+v applies=%d", got, host.applies)
+	}
+
+	planned = planRoutine(t, s, id)
+	host.existing = up
+	if got := sendRoutine(t, s, id, planned).Items[0]; got.State != routines.Skipped || !strings.Contains(got.Words, "started since") || host.applies != 0 {
+		t.Errorf("started since: %+v applies=%d", got, host.applies)
+	}
+
+	planned = planRoutine(t, s, id)
+	host.unlisted = true
+	if got := sendRoutine(t, s, id, planned).Items[0]; got.State != routines.Refused || got.Reason != "state_unknown" || host.applies != 0 {
+		t.Errorf("not read: %+v applies=%d", got, host.applies)
+	}
+}
+
+// So does an update by a schedule or a webhook, with no alert.
+func TestTriggeredUpdateLeavesAStoppedStack(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		containers []*agentapi.Container
+		unlisted   bool
+		reason     string
+	}{
+		"stopped":       {containers: []*agentapi.Container{exampleContainer("web", "exited", "Exited (143) 1 hour ago")}, reason: webhooks.ReasonStackStopped},
+		"no containers": {reason: webhooks.ReasonStackStopped},
+		"not read":      {unlisted: true, reason: "host_unavailable"},
+		"crashed":       {containers: []*agentapi.Container{exampleContainer("web", "exited", "Exited (1) 1 hour ago")}},
+	} {
+		for _, schedule := range []*webhooks.DailySchedule{nil, {At: "03:00", Zone: "UTC"}} {
+			_, d, host, tr := hostAutomationRig(t)
+			host.images = &agentapi.PlanImages{}
+			running(t, d, host, tr)
+			host.existing, host.unlisted = c.containers, c.unlisted
+			tr.Action, tr.Schedule = webhooks.ActionUpdate, schedule
+			got := run(d, tr, "second")
+			if got.Reason != c.reason || (c.reason == "") != (host.applies == 1) {
+				t.Errorf("%s, schedule %t: %+v, applies %d", name, schedule != nil, got, host.applies)
+			}
+		}
+	}
+}
+
+// A save of nothing that runs is a skipped item, not a refused one.
+func TestASaveOfNothingRunningIsASkippedItem(t *testing.T) {
+	t.Parallel()
+	got := requestItem(routines.Item{}, webhooks.IncomingRequest{Status: webhooks.StatusRejected, Reason: webhooks.ReasonNothingRunning})
+	if got.State != routines.Skipped {
+		t.Fatalf("%+v", got)
 	}
 }
 

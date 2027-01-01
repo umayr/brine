@@ -1179,7 +1179,6 @@ def keep(brine, stacks):
 
     at = {s.name: s.at for s in stacks}
     owner("/api/groups", {"name": "kept", "stacks": list(at.values())})
-    owner("/api/runs", {"name": "kept", "action": "restart", "stacks": list(at.values())})
 
     def offered():
         """the stacks a webhook can name: one whose host is slow to answer is left out"""
@@ -1225,8 +1224,6 @@ def kept(brine, tokens):
 
     group = listed("/api/groups", "groups")
     ensure(sorted(f"{m['host']}/{m['name']}" for m in group["stacks"]) == sorted(at.values()), "the group", group)
-    run = listed("/api/runs", "runs")
-    ensure(sorted(f"{m['host']}/{m['stack']}" for m in run["stacks"]) == sorted(at.values()), "the run", run)
     hooks, alerts = read("/api/webhooks/"), read("/api/alerts")
     alerts = alerts if isinstance(alerts, list) else alerts["destinations"]
     ids = {o["stack_name"]: o["stack_id"] for o in hooks["options"]}
@@ -1330,28 +1327,28 @@ def save_now(brine, s):
     return wait_for(ended, 180, "the save to end")
 
 
-def back_up_by_run(brine, s):
-    """a saved run that backs the stack up, planned and started, and its step once the run ended"""
+def back_up_by_routine(brine, s):
+    """a routine that backs the stack up, planned and started, and its item once the run ended"""
     def ask(method, path, body, want):
         status, text = brine.api(method, path, body)
         ensure(status == want, f"{method} {path}", (status, text))
         return json.loads(text)
 
-    run = ask("POST", "/api/runs", {"name": "nightly", "action": "backup", "stacks": [s.at]}, 200)
-    path = "/api/runs/" + run["id"]
+    routine = ask("POST", "/api/routines", {"name": "nightly", "steps": [{"action": "backup", "on": [s.at]}]}, 200)
+    path = "/api/routines/" + routine["id"]
 
     def latest(state):
-        found = ask("GET", path, None, 200)["executions"][0]
+        found = ask("GET", path, None, 200)["runs"][0]
         return found["state"] != state and found
 
     def ran():
-        execution = ask("POST", path + "/plan", None, 202)["execution"]
+        run = ask("POST", path + "/plan", None, 202)["run"]
         planned = wait_for(lambda: latest("planning"), 60, "the run to be planned")
         ensure(planned["state"] == "planned", "the backup is planned", planned)
-        ask("POST", path + "/start", {"execution": execution}, 202)
-        step = wait_for(lambda: latest("running"), 180, "the run to end")["steps"][0]
+        ask("POST", path + "/start", {"run": run}, 202)
+        item = wait_for(lambda: latest("running"), 180, "the run to end")["items"][0]
         # A host that was not ready was sent nothing, so ask again.
-        return not step.get("reason", "").startswith("host_not_ready") and step
+        return not item.get("reason", "").startswith("host_not_ready") and item
     return wait_for(ran, 300, "the host to be ready for the run")
 
 
@@ -1399,8 +1396,8 @@ def backup(case):
            "the file holds the data")
 
     s.in_volume("ctl", "rm /d/backup", write=True)
-    step = back_up_by_run(brine, s)
-    ensure(step["state"] == "succeeded" and s.in_volume("ctl", "ls /d/backup"), "a saved run waits for the job to end", step)
+    step = back_up_by_routine(brine, s)
+    ensure(step["state"] == "succeeded" and s.in_volume("ctl", "ls /d/backup"), "a routine waits for the job to end", step)
 
     s.in_volume("ctl", "rm /d/backup", write=True)
     s.mode("fail", "1")
@@ -1543,8 +1540,8 @@ def save(case):
     saves()
 
     had = set(scheduled())
-    step = back_up_by_run(brine, s)
-    ensure(step["state"] == "succeeded" and set(scheduled()) - had, "a saved run saves the data", (step, s.snapshots()))
+    step = back_up_by_routine(brine, s)
+    ensure(step["state"] == "succeeded" and set(scheduled()) - had, "a routine saves the data", (step, s.snapshots()))
 
     s.ok("stop")
     before = containers()
@@ -1562,8 +1559,8 @@ def save(case):
            "the failed save made no snapshot of app", s.snapshots())
 
 
-def runs(case):
-    """a saved run restarts, then updates, two stacks through their own requests"""
+def routines(case):
+    """a routine restarts, then updates, two stacks through their own requests"""
     brine = brine_of(case)
     one, _ = deployed(case, brine, suffix="one")
     two, _ = deployed(case, brine, suffix="two")
@@ -1574,38 +1571,41 @@ def runs(case):
         ensure(status == want, f"{method} {path}", (status, text))
         return json.loads(text)
 
-    run = ask("POST", "/api/runs", {"name": "both", "action": "restart", "stacks": [one.at, two.at]}, 200)
-    path = "/api/runs/" + run["id"]
+    def saved(action):
+        return {"name": "both", "steps": [{"action": action, "on": [one.at, two.at]}]}
+
+    routine = ask("POST", "/api/routines", saved("restart"), 200)
+    path = "/api/routines/" + routine["id"]
 
     def latest(state):
-        found = ask("GET", path, None, 200)["executions"][0]
+        found = ask("GET", path, None, 200)["runs"][0]
         return found["state"] != state and found
 
     def plan():
-        execution = ask("POST", path + "/plan", None, 202)["execution"]
+        run = ask("POST", path + "/plan", None, 202)["run"]
         planned = wait_for(lambda: latest("planning"), 300, "the run to be planned")
         # A busy engine may not answer in time: plan again, as the run says.
-        if any(step.get("reason", "").startswith("host_not_ready") for step in planned["steps"]):
+        if any(item.get("reason", "").startswith("host_not_ready") for item in planned["items"]):
             return None
         ensure(planned["state"] == "planned", "every stack is planned", planned)
-        return execution
+        return run
 
-    sent = [0, 0]  # how often each stack's step succeeded, over every time asked
+    sent = [0, 0]  # how often each stack's item succeeded, over every time asked
 
     def go():
         def ran():
-            execution = wait_for(plan, 600, "the engine to answer the plan")
-            ask("POST", path + "/start", {"execution": execution}, 202)
+            run = wait_for(plan, 600, "the engine to answer the plan")
+            ask("POST", path + "/start", {"run": run}, 202)
             done = wait_for(lambda: latest("running"), 600, "the run to end")
-            for i, step in enumerate(done["steps"]):
-                sent[i] += step["state"] == "succeeded"
+            for i, item in enumerate(done["items"]):
+                sent[i] += item["state"] == "succeeded"
             # As op does: a host that was not ready was sent nothing, so ask again.
-            if done["state"] == "stopped" and any(
-                    step["state"] == "refused" and step.get("reason", "").startswith("host_not_ready")
-                    for step in done["steps"]):
+            if done["state"] == "failed" and any(
+                    item["state"] == "refused" and item.get("reason", "").startswith("host_not_ready")
+                    for item in done["items"]):
                 return None
             ensure(done["state"] == "done", "the run succeeds", done)
-            return [step["state"] for step in done["steps"]]
+            return [item["state"] for item in done["items"]]
         return wait_for(ran, 900, "the host to be ready for the run")
 
     starts = one.starts(), two.starts()
@@ -1613,13 +1613,12 @@ def runs(case):
     # A run that was asked again restarted again the stacks it had reached.
     restarted = starts[0] + sent[0], starts[1] + sent[1]
     wait_for(lambda: (one.starts(), two.starts()) == restarted, 60, "one more start for each restart")
-    ask("PUT", path, {"version": run["version"], "name": "both", "action": "update",
-                      "stacks": [one.at, two.at]}, 200)
+    ask("PUT", path, {"version": routine["version"], **saved("update")}, 200)
     one.build(2, writes=False)
     ensure(go() == ["succeeded", "up_to_date"], "only the stack with a newer image is sent")
     one.expect(2)
     two.expect(1)
-    ensure((one.checksums(), two.checksums()) == data, "a run changes no data")
+    ensure((one.checksums(), two.checksums()) == data, "a routine changes no data")
 
 
 class RuleBrine(BackupBrine):
@@ -1932,7 +1931,7 @@ FEATURES = {
         "remade": remade,
         "upgrade": upgrade,
         "recipes": recipes,
-        "runs": runs,
+        "routines": routines,
         "paired": paired,
         "alerts": alerts,
         "update": update,

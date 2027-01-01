@@ -108,8 +108,6 @@ var routeRoles = map[string]Role{
 	"GET /api/stacks/{host}/{name}/move":            RoleViewer,
 	"GET /api/groups":                               RoleViewer,
 	"GET /api/foundations":                          RoleViewer,
-	"GET /api/runs":                                 RoleViewer,
-	"GET /api/runs/{id}":                            RoleViewer,
 	"GET /api/routines":                             RoleViewer,
 	"GET /api/routines/{id}":                        RoleViewer,
 
@@ -197,8 +195,6 @@ var routeRoles = map[string]Role{
 	"POST /api/stacks/{host}/{name}/update":                     RoleDeployer,
 	"POST /api/stacks/{host}/{name}/update/pull":                RoleDeployer,
 	"POST /api/stacks/{host}/{name}/backup":                     RoleDeployer,
-	"POST /api/runs/{id}/plan":                                  RoleDeployer,
-	"POST /api/runs/{id}/start":                                 RoleDeployer,
 	"GET /web/routines/{id}/runs/{run}/items/{n}":               RoleDeployer,
 	"POST /web/routines/{id}/plan":                              RoleDeployer,
 	"POST /web/routines/{id}/start":                             RoleDeployer,

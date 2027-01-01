@@ -102,10 +102,8 @@ var limitedRoutes = map[string]Right{
 	"GET /api/stacks/{host}/{name}/waiting":                     RightRead,
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs":             RightRead,
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/log":   RightRead,
-	"GET /api/runs":          RightRead,
-	"GET /api/runs/{id}":     RightRead,
-	"GET /api/routines":      RightRead,
-	"GET /api/routines/{id}": RightRead,
+	"GET /api/routines":                                         RightRead,
+	"GET /api/routines/{id}":                                    RightRead,
 
 	"GET /api/stacks/{host}/{name}/plan":          RightPlan,
 	"POST /api/stacks/{host}/{name}/plan":         RightPlan,

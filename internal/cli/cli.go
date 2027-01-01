@@ -171,7 +171,6 @@ var commands = []command{
 		f.DurationVar(&c.timeout, "timeout", 2*time.Hour, "how long to wait for the end")
 		f.BoolVar(&c.yes, "yes", false, "do not ask")
 	}},
-	{name: "runs", args: "[ID]", most: 1, run: savedRuns, does: "list the saved runs over several stacks, or show one"},
 
 	{name: "version", local: true, run: version, does: "print the version"},
 }
