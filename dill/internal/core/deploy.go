@@ -443,13 +443,17 @@ func (d *deployment) ask(ctx context.Context, p *plan.Plan) error {
 	return d.asker.Ask(ctx, d.takenDown(p))
 }
 
-// takenDown are the containers that the plan replaces or restarts: who is asked,
-// and whose beforeStop runs. What it removes has no service in the recipe.
+// takenDown are the containers that the plan replaces, restarts or removes: who
+// is asked, and whose beforeStop runs. One that is removed is a service's by its
+// labels, as under a containerName that the recipe no longer gives.
 func (d *deployment) takenDown(p *plan.Plan) []string {
 	var containers []string
 	for _, ch := range p.Changes {
-		if ch.Kind == plan.KindRecreate || ch.Kind == plan.KindRestart {
+		switch ch.Kind {
+		case plan.KindRecreate, plan.KindRestart:
 			containers = append(containers, d.cfg.Services[ch.Service].EffectiveContainerName(d.Stack, ch.Service))
+		case plan.KindRemove:
+			containers = append(containers, ch.Service) // the container's name
 		}
 	}
 	return containers

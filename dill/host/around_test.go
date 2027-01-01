@@ -694,3 +694,45 @@ func TestASaveSaysThatAfterStartDidNotRun(t *testing.T) {
 		t.Fatalf("%+v", res.Resources)
 	}
 }
+
+// A service that is renamed is asked, and has its jobs, in the containers that
+// are its by their labels.
+func TestHooksOfARenamedService(t *testing.T) {
+	t.Parallel()
+	renamed := strings.Replace(aroundRecipe, `["game"] { image`, `["game"] { containerName = "app-game-2"; image`, 1)
+	rig := func(t *testing.T, by map[string]execEnds) (*upRig, *[]string) {
+		r := canStopRig(t, aroundRecipe)
+		var in []string
+		r.set(func(e *upEngine) {
+			e.execs = func(c *upContainer, command []string) execEnds {
+				in = append(in, command[0]+" in "+c.name)
+				return by[command[0]]
+			}
+		})
+		r.write("app/main.pkl", renamed)
+		r.prune = true
+		return r, &in
+	}
+	t.Run("asked in the old one", func(t *testing.T) {
+		t.Parallel()
+		r, _ := rig(t, map[string]execEnds{"idle": {code: 1, out: "busy\n"}})
+		res, err := r.send(r.request())
+		if got := notNow(t, res, err); !slices.Equal(got, []host.NotNow{{Service: "game", Job: "idle", Said: "busy"}}) {
+			t.Fatalf("%+v", got)
+		}
+	})
+	t.Run("replaced", func(t *testing.T) {
+		t.Parallel()
+		r, in := rig(t, nil)
+		request := r.request()
+		if got := hooksAt(r.planOf(request), "beforeStop"); !slices.Equal(got, []string{"save:game"}) {
+			t.Fatal(got)
+		}
+		res, err := r.send(request)
+		succeeded(t, res, err)
+		want := []string{"idle in app_game", "save in app_game", "open in app-game-2"}
+		if got := only(*in, want...); !slices.Equal(got, want) {
+			t.Fatal(*in)
+		}
+	})
+}

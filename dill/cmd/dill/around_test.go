@@ -215,3 +215,53 @@ func TestCommandsHideWhatAnAppSays(t *testing.T) {
 		})
 	}
 }
+
+// After a containerName change, up --prune removes the container under the old
+// name: it is the service's by its labels, so it is asked and has its
+// beforeStop job, in that container.
+func TestUpOfARenamedServiceAsksTheOldContainer(t *testing.T) {
+	renamed := func(cfg *config.DillConfig) { cfg.Services["web"].ContainerName = "web2" }
+	t.Run("asked", func(t *testing.T) {
+		engine, cfg := newAskedEngine(t)
+		renamed(cfg)
+		withTestRuntime(t, engine, cfg, func() {
+			_, _, err := captureCommand(t, "", func() error { return run([]string{"--yes", "--quiet", "up", "--prune"}) })
+			if err == nil || !strings.Contains(err.Error(), `job "idle" says not now`) {
+				t.Fatal(err)
+			}
+		})
+		if len(engine.removed) != 0 || !slices.Equal(engine.ran, []string{"app_web idle"}) {
+			t.Fatal(engine.removed, engine.ran)
+		}
+	})
+	t.Run("beforeStop", func(t *testing.T) {
+		engine, cfg := newAroundEngine(t, true)
+		renamed(cfg)
+		withTestRuntime(t, engine, cfg, func() {
+			_, _, err := captureCommand(t, "", func() error { return run([]string{"--yes", "--quiet", "up", "--prune"}) })
+			if err == nil || !strings.Contains(err.Error(), `beforeStop job "save" failed: disk full`) {
+				t.Fatal(err)
+			}
+		})
+		if len(engine.removed) != 0 {
+			t.Fatal(engine.removed)
+		}
+	})
+	t.Run("planned", func(t *testing.T) {
+		engine, cfg := newAroundEngine(t, false)
+		cfg.Services["web"].Hooks.CanStop = []string{"idle"}
+		cfg.Jobs["idle"] = &config.Job{RunIn: "web", Command: []string{"idle"}}
+		renamed(cfg)
+		withTestRuntime(t, engine, cfg, func() {
+			stdout, _, err := captureCommand(t, "", func() error { return run([]string{"plan", "--prune"}) })
+			if !strings.Contains(stdout, "web is asked before it stops: idle") || !strings.Contains(stdout, "beforeStop") {
+				t.Fatal(err, stdout)
+			}
+			// Without --prune up keeps the container, and stops nothing.
+			stdout, _, err = captureCommand(t, "", func() error { return run([]string{"plan"}) })
+			if strings.Contains(stdout, "is asked") || strings.Contains(stdout, "beforeStop") {
+				t.Fatal(err, stdout)
+			}
+		})
+	})
+}

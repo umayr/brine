@@ -210,20 +210,13 @@ func jobLimit(j *config.Job, without config.GracePeriod) time.Duration {
 // now.
 func execJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg *Config, j *config.Job, limit time.Duration) (orchestrator.ExecResult, error) {
 	none := orchestrator.ExecResult{}
-	name := cfg.Services[j.RunIn].EffectiveContainerName(stack, j.RunIn)
 	bounded, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	live, err := engine.InspectConfig(bounded, name)
-	if errors.Is(err, orchestrator.ErrNotFound) {
-		return none, fmt.Errorf("service %q has no container", j.RunIn)
-	}
-	if err == nil {
-		err = orchestrator.CheckOwnership(name, stack, j.RunIn, live)
-	}
+	id, err := serviceContainer(bounded, engine, stack, cfg, j.RunIn)
 	if err != nil {
 		return none, err
 	}
-	result, err := engine.Exec(bounded, live.ID, j.Command, j.User)
+	result, err := engine.Exec(bounded, id, j.Command, j.User)
 	if err != nil && bounded.Err() != nil {
 		late := fmt.Errorf("no answer within %s", limit)
 		if errors.As(err, new(*orchestrator.UnendedError)) {
@@ -232,6 +225,55 @@ func execJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 		return none, late
 	}
 	return result, err
+}
+
+// serviceContainer is the ID of the container of a service, which is its by its
+// labels: the one that runs, whatever the recipe names it now. The one of that
+// name comes first, and is taken as it is where none runs.
+func serviceContainer(ctx context.Context, engine orchestrator.Engine, stack string, cfg *Config, service string) (string, error) {
+	named := cfg.Services[service].EffectiveContainerName(stack, service)
+	others, err := engine.ListStack(ctx, stack)
+	if err != nil {
+		return "", err
+	}
+	slices.Sort(others)
+	var there string // the named one, if it does not run
+	var foreign error
+	for _, name := range append([]string{named}, others...) {
+		live, err := engine.InspectConfig(ctx, name)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if err := orchestrator.CheckOwnership(name, stack, service, live); err != nil {
+			if name == named {
+				foreign = err
+			}
+			continue
+		}
+		status, err := engine.ServiceStatus(ctx, live.ID)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if status != nil && status.State == "running" {
+			return live.ID, nil
+		}
+		if name == named {
+			there = live.ID
+		}
+	}
+	switch {
+	case there != "":
+		return there, nil
+	case foreign != nil:
+		return "", foreign
+	}
+	return "", fmt.Errorf("service %q has no container", service)
 }
 
 // exec asks a job that runs in a service.
