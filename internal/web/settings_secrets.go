@@ -11,6 +11,10 @@ import (
 	"github.com/umayr/brine/internal/secrets"
 )
 
+// errUsersUnreadable is a removal refused because what uses a connection could
+// not be read.
+var errUsersUnreadable = errors.New("the secret bindings or backup destinations cannot be read")
+
 type providerRow struct {
 	secretproviders.Connection
 	// Saved is the connection's full non-secret fields, for the change form; nil
@@ -154,7 +158,7 @@ func (h *secretPages) removeProvider(w http.ResponseWriter, r *http.Request) {
 	usersOf := func() ([]string, error) {
 		users, err := h.Secrets.Store.Using(id)
 		if err != nil {
-			return nil, errors.New("bindings")
+			return nil, errUsersUnreadable
 		}
 		var names []string
 		for _, stack := range users {
@@ -162,7 +166,7 @@ func (h *secretPages) removeProvider(w http.ResponseWriter, r *http.Request) {
 		}
 		places, err := h.Destinations.List()
 		if err != nil {
-			return nil, errors.New("destinations")
+			return nil, errUsersUnreadable
 		}
 		for _, place := range places {
 			for _, credential := range place.Credentials {
@@ -217,6 +221,8 @@ func providerErrorText(kind string, err error) string {
 	switch {
 	case errors.As(err, &inUse):
 		return "The connection is used by " + strings.Join(inUse.Names, ", ") + ". Bind those secrets elsewhere first. Nothing was removed."
+	case errors.Is(err, errUsersUnreadable):
+		return "The secret bindings or backup destinations cannot be read. Nothing was changed."
 	case errors.Is(err, secretproviders.ErrChanged):
 		return "The connections changed since this page was loaded. Reload it."
 	case errors.Is(err, secretproviders.ErrFromFile):
