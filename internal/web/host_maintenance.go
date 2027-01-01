@@ -91,6 +91,9 @@ type stopPlan struct {
 	// Others are the running containers that belong to no stack Brine deploys
 	// there, which it does not touch.
 	Others int
+	// NoProxy says that this request came through a proxy that is none of the
+	// host's containers, so it may be one that Stop all would stop.
+	NoProxy bool
 }
 
 func (h *Handler) stopList(r *http.Request, host string) (plan stopPlan, err error) {
@@ -105,10 +108,11 @@ func (h *Handler) stopList(r *http.Request, host string) (plan stopPlan, err err
 	if err != nil {
 		return plan, err
 	}
-	needed, err := h.needed(r, host, read)
+	needed, lost, err := h.needed(r, host, read)
 	if err != nil {
 		return plan, err
 	}
+	plan.NoProxy = lost
 	for name, list := range read {
 		if slices.ContainsFunc(stacks, func(st store.Stack) bool { return st.Name == name }) {
 			continue
@@ -130,6 +134,7 @@ func (h *Handler) stopList(r *http.Request, host string) (plan stopPlan, err err
 			m := routines.Target{Stack: st.ID, Name: st.Name, Identity: webhooks.StackID(st.ID, st.CreatedAt)}
 			if !all {
 				m.Services = running
+				m.Waiting, _ = h.Deploys.Waits(&st)
 			}
 			plan.Stops = append(plan.Stops, m)
 		}
@@ -138,58 +143,74 @@ func (h *Handler) stopList(r *http.Request, host string) (plan stopPlan, err err
 }
 
 // needed are the stacks of a host that Brine cannot do without, where it can
-// tell: the one it runs in, and on its own host the one whose network it shares,
-// the one its engine address names and the proxy this request came through. Where a
-// container has to be looked at and cannot be, that is an error.
-func (h *Handler) needed(r *http.Request, host string, read map[string][]engine.ContainerInfo) (map[string]bool, error) {
-	out, shares := map[string]bool{}, ""
+// tell: the one it or the host's agent runs in and the one whose network that
+// shares, and on its own host the one its engine address names and the proxy
+// this request came through. lost says that it came through a proxy that no
+// container of the host is. Where a container has to be looked at and cannot be,
+// that is an error.
+func (h *Handler) needed(r *http.Request, host string, read map[string][]engine.ContainerInfo) (out map[string]bool, lost bool, err error) {
+	out, shares, borrowed := map[string]bool{}, "", map[string]bool{}
 	for stack, list := range read {
 		for _, c := range list {
 			if c.Self {
 				out[stack], shares = true, c.NetworkOf
 			}
+			if stack != "" {
+				borrowed[c.NetworkOf] = true
+			}
 		}
-	}
-	if host != hostdeploy.LocalHost {
-		return out, nil
 	}
 	var engineName string
 	var addresses []netip.Addr
-	if u, err := url.Parse(h.EngineAddress); err == nil && u.Scheme == "tcp" {
-		if addr, err := netip.ParseAddr(u.Hostname()); err == nil {
-			addresses = append(addresses, addr)
-		} else {
-			engineName = u.Hostname()
+	var proxy netip.Addr
+	if host == hostdeploy.LocalHost {
+		if u, err := url.Parse(h.EngineAddress); err == nil && u.Scheme == "tcp" {
+			if addr, err := netip.ParseAddr(u.Hostname()); err == nil {
+				addresses = append(addresses, addr)
+			} else {
+				engineName = u.Hostname()
+			}
+		}
+		if peer, ok := auth.ProxyPeer(r); ok {
+			proxy, addresses, lost = peer, append(addresses, peer), true
 		}
 	}
-	if peer, ok := auth.ProxyPeer(r); ok {
-		addresses = append(addresses, peer)
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), neededTimeout)
-	defer cancel()
-	for stack, list := range read {
-		for _, c := range list {
-			switch {
-			case out[stack]:
-			case shares != "" && c.ID == shares,
-				engineName != "" && (strings.TrimPrefix(c.Name, "/") == engineName || c.Labels["dill.service"] == engineName):
-				out[stack] = true
-			case len(addresses) > 0 && c.State == "running" && stack != "":
-				// The list says no addresses. Of one that cannot be read
-				// nobody knows that it is not at one.
+	// at are the containers, of a stack or not, that have one of the addresses.
+	// One that shares another's network has that one's.
+	at := map[string]bool{}
+	if len(addresses) > 0 {
+		ctx, cancel := context.WithTimeout(r.Context(), neededTimeout)
+		defer cancel()
+		for stack, list := range read {
+			for _, c := range list {
+				if c.State != "running" || c.NetworkOf != "" {
+					continue
+				}
 				info, err := h.Agent.Engine().InspectContainer(ctx, c.ID)
 				if err != nil {
-					return nil, errUnread
+					if stack != "" || borrowed[c.ID] {
+						return nil, false, errUnread
+					}
+					continue
 				}
-				if slices.ContainsFunc(info.Networks, func(n engine.NetworkAttachment) bool {
-					return slices.ContainsFunc(addresses, func(a netip.Addr) bool { return n.IPv4 == a.String() || n.IPv6 == a.String() })
-				}) {
-					out[stack] = true
+				for _, a := range addresses {
+					if slices.ContainsFunc(info.Networks, func(n engine.NetworkAttachment) bool { return n.IPv4 == a.String() || n.IPv6 == a.String() }) {
+						at[c.ID], lost = true, lost && a != proxy
+					}
 				}
 			}
 		}
 	}
-	return out, nil
+	for stack, list := range read {
+		for _, c := range list {
+			if stack != "" && (shares != "" && c.ID == shares ||
+				engineName != "" && (strings.TrimPrefix(c.Name, "/") == engineName || c.Labels["dill.service"] == engineName) ||
+				c.State == "running" && (at[c.ID] || at[c.NetworkOf])) {
+				out[stack] = true
+			}
+		}
+	}
+	return out, lost, nil
 }
 
 // stopAll starts Stop all of the host, as whoever r is: of the stacks that the
@@ -235,7 +256,49 @@ func (h *Handler) bringBack(r *http.Request, host string) (routines.Run, error) 
 	return h.maintain(r, host, routines.Start, targets)
 }
 
+// keeping adds to each stop what an earlier Stop all kept of its stack, where
+// nothing has touched it since: after a stop that left part of the stack running,
+// only that part would be noted.
+func (h *Handler) keeping(host string, stops []routines.Target) error {
+	kept, err := h.Routines.Maintenance(host)
+	if err != nil {
+		return err
+	}
+	for i, now := range stops {
+		j := slices.IndexFunc(kept.Stopped, func(m routines.Target) bool { return m.Stack == now.Stack })
+		if j < 0 || kept.Stopped[j].Since == "" {
+			continue
+		}
+		was := kept.Stopped[j]
+		st, err := h.Stacks.Get(now.Stack)
+		if err != nil {
+			continue
+		}
+		if changed, err := h.Deploys.StartedOrStopped(st, was.Since, was.SinceAt); err != nil || changed {
+			continue
+		}
+		was.Earlier = nil
+		stops[i].Earlier = &was
+		// None means all.
+		stops[i].Services = nil
+		if len(was.Services) > 0 && len(now.Services) > 0 {
+			both := slices.Concat(was.Services, now.Services)
+			slices.Sort(both)
+			stops[i].Services = slices.Compact(both)
+		}
+		waiting := slices.Concat(was.Waiting, now.Waiting)
+		slices.Sort(waiting)
+		stops[i].Waiting = slices.Compact(waiting)
+	}
+	return nil
+}
+
 func (h *Handler) maintain(r *http.Request, host, action string, targets []routines.Target) (routines.Run, error) {
+	if action == routines.Stop {
+		if err := h.keeping(host, targets); err != nil {
+			return routines.Run{}, err
+		}
+	}
 	run, err := h.Routines.Maintain(r.Context(), host, action, targets, h.sender(r), h.Auth.Standing(r, auth.RoleDeployer))
 	return run, working(err)
 }

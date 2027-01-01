@@ -247,8 +247,12 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 	out.Deploy, err = s.Unattended(deployCtx, id, GitActor+out.Commit, func() error {
 		unlock()
 		// A go back may have paused auto-deploy while this was being planned.
-		if now, err := s.stacks.Get(id); err != nil || !s.AutoDeploys(now) {
+		now, err := s.stacks.Get(id)
+		switch {
+		case err != nil || !s.AutoDeploys(now):
 			return ErrAutoDeployOff
+		case s.maintained(now): // and so may Stop all have
+			return ErrMaintained
 		}
 		return nil
 	})

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -864,4 +865,22 @@ func TestAStackStoppedForMaintenanceStartsNoJobAndMissesNone(t *testing.T) {
 	stopped = false
 	tt.to(t, "2031-03-10T11:30:00Z")
 	tt.starts(t, 1, "back")
+}
+
+// A Stop all that comes while a due job is being planned stops that start too.
+func TestStopAllWhileADueJobIsPlannedStartsNone(t *testing.T) {
+	t.Parallel()
+	tt := scheduled(t, monday, quarterly)
+	asks := 0
+	tt.Maintained = func(*store.Stack) bool { asks++; return asks > 1 }
+	tt.to(t, "2031-03-10T10:15:00Z")
+	tt.starts(t, 0, "stopped while it was planned")
+	if why := tt.state(t).Why; why != whyMaintenance {
+		t.Fatalf("why %q", why)
+	}
+	records, err := tt.Records("web")
+	testutil.OK(t, err)
+	if slices.ContainsFunc(records, func(r *hostdeploy.Record) bool { return r.State == hostdeploy.StateReviewed }) {
+		t.Error("a plan is left open")
+	}
 }

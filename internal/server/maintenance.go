@@ -26,13 +26,22 @@ const (
 // as a yes.
 func (s *Server) maintained(st *store.Stack) bool {
 	m, held := s.routines.Held(webhookStackID(st))
-	if !held || !s.deploys.Stops(st).Any() {
+	if !held {
 		return false
 	}
-	if m.Since == "" {
+	host, ok := s.deploys.Host(st)
+	if !ok {
+		return false // nothing of it can be started
+	}
+	switch read, err := s.deploys.Facts(st, host); {
+	case err != nil:
+		return true
+	case !read.Stops.Any():
+		return false
+	case m.Since == "":
 		return true
 	}
-	changed, err := s.deploys.StartedOrStopped(st, m.Since)
+	changed, err := s.deploys.StartedOrStopped(st, m.Since, m.SinceAt)
 	return err != nil || !changed
 }
 
@@ -52,6 +61,9 @@ func (r routineDoes) Maintain(ctx context.Context, who routines.Person, on strin
 		return refusedItem(it, "stack_gone")
 	}
 	it.Stack, it.Host = st.Name, host
+	if !r.awaitHost(on, func() bool { return sent(it) }) {
+		return as(it, routines.NotRun, "")
+	}
 	ctx, cancel := context.WithTimeout(ctx, r.s.Config.DeployTimeout)
 	defer cancel()
 	if start {
@@ -72,7 +84,7 @@ func (r routineDoes) toStart(ctx context.Context, on string, st *store.Stack, m 
 	if m.Since == "" {
 		return routines.Skipped, runsAlready
 	}
-	changed, err := r.s.deploys.StartedOrStopped(st, m.Since)
+	changed, err := r.s.deploys.StartedOrStopped(st, m.Since, m.SinceAt)
 	switch {
 	case err != nil:
 		return routines.Refused, "state_unknown"
@@ -101,7 +113,7 @@ func (r routineDoes) stopOrStart(ctx context.Context, who routines.Person, st *s
 	var rec *hostdeploy.Record
 	var err error
 	if action == hostdeploy.ActionStart {
-		rec, err = r.s.deploys.PlanStart(beside, st.ID, who.Name, m.Services)
+		rec, err = r.s.deploys.PlanStart(beside, st.ID, who.Name, m.Services, m.Waiting)
 	} else {
 		var review deploys.UpdateReview
 		review, err = r.s.deploys.PlanStep(beside, st.ID, who.Name, action)

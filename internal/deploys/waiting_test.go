@@ -468,3 +468,28 @@ func TestAWaitEndsForAStackNeverDeployed(t *testing.T) {
 		t.Fatalf("applies %d, %+v", r.host.Applies, got)
 	}
 }
+
+func TestAWaitingDeployIsNotSentDuringMaintenance(t *testing.T) {
+	t.Parallel()
+	r, at, _ := waitRig(t)
+	rec := waits(t, r)
+	stopped := true
+	r.Maintained = func(*store.Stack) bool { return stopped }
+	r.ended()
+	for range 2 {
+		at.later()
+		if next := r.pass(t.Context()); next.IsZero() {
+			t.Fatal("it is not asked again")
+		}
+	}
+	if got := r.record(t, rec.RequestID); r.host.Applies != 0 || got.Waits == nil {
+		t.Fatalf("applies %d, %+v", r.host.Applies, got)
+	}
+	// Once it is back, the deploy goes on.
+	stopped = false
+	at.later()
+	r.pass(t.Context())
+	if got := r.record(t, rec.RequestID); r.host.Applies != 1 || !got.Succeeded() {
+		t.Fatalf("applies %d, %+v", r.host.Applies, got)
+	}
+}

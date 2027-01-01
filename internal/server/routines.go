@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
@@ -325,10 +326,33 @@ func work(plan *agentapi.DeployPlan) (out []string) {
 	return out
 }
 
+// awaitHost waits for a host that is not connected, as no paired host is just
+// after Brine starts, for as long as a trigger asks one that is not ready. One
+// that stays away is left to be refused. It reports false where goOn says, while
+// waiting, that nothing more may be sent.
+func (r routineDoes) awaitHost(host string, goOn func() bool) bool {
+	for until := time.Now().Add(notReadyTries * hostPause); time.Now().Before(until); {
+		_, err := r.s.deploys.Client(host)
+		if !errors.Is(err, hosts.ErrNotConnected) && !errors.Is(err, hosts.ErrChecking) {
+			break
+		}
+		if !goOn() {
+			return false
+		}
+		// Often, so that a run that is stopped, or Brine stopping, ends it soon.
+		time.Sleep(time.Second)
+	}
+	return true
+}
+
 func (r routineDoes) Apply(ctx context.Context, who routines.Person, m routines.Target, it routines.Item, before routines.Before, sent func(routines.Item) bool) routines.Item {
 	st, _, ok := r.member(m)
 	if !ok {
 		return refusedItem(it, "stack_gone")
+	}
+	// Nothing is sent for one that was skipped at the review.
+	if host, ok := r.s.deploys.Host(st); ok && it.State != routines.Skipped && !r.awaitHost(host, func() bool { return sent(it) }) {
+		return as(it, routines.NotRun, "")
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.s.Config.DeployTimeout)
 	defer cancel()
@@ -477,11 +501,23 @@ func named(it *routines.Item, stopped *bool, sent func(routines.Item) bool) func
 func (r routineDoes) startJob(ctx context.Context, by string, scheduled bool, st *store.Stack, job string, it routines.Item, sent func(routines.Item) bool) routines.Item {
 	stopped := false
 	name := named(&it, &stopped, sent)
+	if scheduled {
+		tell := name
+		name = func(rec *hostdeploy.Record) error {
+			// Stop all may have come since Schedule asked.
+			if r.s.maintained(st) {
+				return deploys.ErrMaintained
+			}
+			return tell(rec)
+		}
+	}
 	id, err := deploys.Started(send(ctx, scheduled, func() (hostdeploy.AutomateResult, error) { return r.s.deploys.DeployedJob(ctx, st.ID, by, job, name) }))
 	switch {
 	case stopped:
 		it.RequestID = ""
 		return as(it, routines.NotRun, "")
+	case errors.Is(err, deploys.ErrMaintained):
+		return as(it, routines.Skipped, webhooks.ReasonMaintenance)
 	// With ErrHostSilent there may be such a run, which the host is asked for.
 	case err != nil && !errors.Is(err, deploys.ErrHostSilent):
 		it.RequestID = ""

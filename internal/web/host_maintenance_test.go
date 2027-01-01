@@ -36,12 +36,15 @@ func TestWhatBrineNeedsIsLeft(t *testing.T) {
 	needed := func(host, peer string) []string {
 		var out []string
 		next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			found, err := h.needed(r, host, read)
+			found, lost, err := h.needed(r, host, read)
 			if err != nil {
 				out = []string{err.Error()}
 				return
 			}
 			out = slices.Sorted(maps.Keys(found))
+			if lost {
+				out = append(out, "no proxy")
+			}
 		})
 		r := httptest.NewRequest(http.MethodPost, "/", nil)
 		r.RemoteAddr = peer + ":1234"
@@ -55,8 +58,22 @@ func TestWhatBrineNeedsIsLeft(t *testing.T) {
 	if got := needed(hostdeploy.LocalHost, "172.19.0.2"); !slices.Equal(got, []string{"brine", "engine", "tunnel"}) {
 		t.Errorf("without a proxy: %v", got)
 	}
-	if got := needed("h1", "172.18.0.5"); !slices.Equal(got, []string{"brine"}) {
+	// On a paired host the agent's container shares a network too.
+	if got := needed("h1", "172.18.0.5"); !slices.Equal(got, []string{"brine", "tunnel"}) {
 		t.Errorf("a paired host: %v", got)
+	}
+
+	// A proxy that none of the containers is: one on the host's network, say.
+	if got := needed(hostdeploy.LocalHost, "172.18.0.9"); !slices.Equal(got, []string{"brine", "engine", "tunnel", "no proxy"}) {
+		t.Errorf("a proxy that is not found: %v", got)
+	}
+	// A proxy in another container's network has that container's address, also
+	// where that one belongs to no stack.
+	gateway := at("gateway", "172.18.0.9")
+	h.Agent = agent.NewLocalAgent(hosttest.NewEngine("d", append(list, gateway)...), nil)
+	read["front"], read[""] = []engine.ContainerInfo{{ID: "inner", Name: "inner", State: "running", NetworkOf: "gateway"}}, []engine.ContainerInfo{gateway}
+	if got := needed(hostdeploy.LocalHost, "172.18.0.9"); !slices.Equal(got, []string{"brine", "engine", "front", "tunnel"}) {
+		t.Errorf("a proxy in another's network: %v", got)
 	}
 
 	// A container that has to be looked at and cannot be is not "not the proxy".
@@ -91,6 +108,23 @@ func TestDismissAsksWhileStacksAreListed(t *testing.T) {
 	}
 	bar.Stopped, bar.Report, bar.Short = 0, "Not stopped", []leftStack{{"web", "disk full"}}
 	if out = renderPart(t, "ui/host-maintenance", bar); strings.Contains(out, "data-confirm") || !strings.Contains(out, "host-maintenance-dismiss") {
+		t.Error(out)
+	}
+}
+
+// The confirmation says where the proxy it came through is not among what it
+// would leave running, and nothing otherwise.
+func TestStopAllSaysThatTheProxyWasNotFound(t *testing.T) {
+	t.Parallel()
+	data := struct {
+		Host, CSRF, Problem string
+		stopPlan
+	}{Host: "local"}
+	if out := renderPart(t, "ui/host-stop-all", data); strings.Contains(out, "proxy") {
+		t.Error(out)
+	}
+	data.NoProxy = true
+	if out := renderPart(t, "ui/host-stop-all", data); !strings.Contains(out, "data-no-proxy") || !strings.Contains(out, "proxy was not found here") {
 		t.Error(out)
 	}
 }

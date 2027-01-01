@@ -4,6 +4,7 @@ package deploys
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -48,13 +49,16 @@ func Running(stack string, list []engine.ContainerInfo) (services []string, all 
 // StartedOrStopped reports whether anything but the request since was sent for the
 // stack after it that starts or stops what runs: a person's Start or Stop, a
 // deploy, a down.
-func (s *Service) StartedOrStopped(st *store.Stack, since string) (bool, error) {
+func (s *Service) StartedOrStopped(st *store.Stack, since string, at time.Time) (bool, error) {
 	host, ok := s.Host(st)
 	if !ok {
 		return false, hostdeploy.ErrNotDeployable
 	}
-	from, err := s.Requests.Store.Load(st.ID, since)
-	if err != nil {
+	// A record that many later requests pushed out leaves its time.
+	switch from, err := s.Requests.Store.Load(st.ID, since); {
+	case err == nil:
+		at = from.Sent()
+	case !errors.Is(err, hostdeploy.ErrNotFound) || at.IsZero():
 		return false, err
 	}
 	records, err := s.Records(st.ID)
@@ -63,7 +67,7 @@ func (s *Service) StartedOrStopped(st *store.Stack, since string) (bool, error) 
 	}
 	return slices.ContainsFunc(records, func(r *hostdeploy.Record) bool {
 		if r.RequestID == since || r.Host != host || r.State == hostdeploy.StateReviewed || r.Fenced ||
-			r.Outcome == hostdeploy.OutcomeDeclined || !r.Sent().After(from.Sent()) {
+			r.Outcome == hostdeploy.OutcomeDeclined || !r.Sent().After(at) {
 			return false
 		}
 		switch r.ActionName() {

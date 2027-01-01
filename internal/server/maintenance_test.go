@@ -14,15 +14,18 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/store"
@@ -482,5 +485,250 @@ func TestDismissStartsNothing(t *testing.T) {
 	w := asOwner(s, http.MethodPost, "/web/hosts/h1/maintenance/dismiss")
 	if w.Code != http.StatusSeeOther || len(keptOn(t, s).Maintenance.Stopped) != 0 || len(asked(host)) != 0 {
 		t.Fatal(w.Code, w.Body)
+	}
+}
+
+// A start that did not work is Bring back's own, so the next press tries again.
+func TestBringBackTriesAgainWhatItCouldNotStart(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	asked(host)
+	host.outcome = "failed"
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	asked(host)
+	host.outcome = "succeeded"
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	if got := asked(host); strings.Join(got, ",") != "start db db alone,start example" {
+		t.Fatalf("asked %v", got)
+	}
+	if got := keptOn(t, s); len(got.Maintenance.Stopped) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Stop all again keeps what an earlier one found running of a stack it stopped
+// only in part, and a stop that is refused leaves the earlier one as it was.
+func TestStopAllAgainKeepsWhatTheFirstFound(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	worker := stackContainer("example", "worker", "running")
+	host.existing = append(host.existing, worker)
+	host.outcome = "failed"
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	// The stop took the worker and left web, and db runs again by hand.
+	worker.State, worker.Status = "exited", "Exited (0) 1 second ago"
+	host.outcome, host.declines = "succeeded", map[string]string{"db": "someone is watching"}
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	if got := keptOn(t, s); strings.Join(got.Maintenance.Stopped, ",") != "edge/db,edge/example" {
+		t.Fatalf("%+v", got)
+	}
+	stopAllContainers(host)
+	asked(host)
+	host.declines = nil
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	if got := asked(host); strings.Join(got, ",") != "start db db alone,start example" {
+		t.Fatalf("asked %v", got)
+	}
+}
+
+// The record of the stop goes once many requests came after it. What came after
+// is still told by when the stack was stopped.
+func TestMaintenanceOutlivesTheStopsRecord(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	st := onEdge(t, s, "example")
+	kept, held := s.routines.Held(webhookStackID(st))
+	if !held {
+		t.Fatal("not held")
+	}
+	// A person starts and stops it until the record is gone.
+	for range 14 {
+		for _, action := range []hostdeploy.Action{hostdeploy.ActionStart, hostdeploy.ActionStop} {
+			_, err := s.deploys.Run(t.Context(), st.ID, "admin", action, "", nil)
+			testutil.OK(t, err)
+		}
+	}
+	if _, err := s.deploys.Requests.Store.Load(st.ID, kept.Since); !errors.Is(err, hostdeploy.ErrNotFound) {
+		t.Fatal("the record is still there", err)
+	}
+	if s.maintained(st) {
+		t.Error("still maintained")
+	}
+	asked(host)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	if got := asked(host); strings.Join(got, ",") != "start db db alone" {
+		t.Fatalf("asked %v", got)
+	}
+	if got := keptOn(t, s); len(got.Maintenance.Stopped) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Records that cannot be read count as maintained.
+func TestWhatCannotBeReadIsMaintained(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	st := onEdge(t, s, "example")
+	kept, _ := s.routines.Held(webhookStackID(st))
+	files, err := filepath.Glob(filepath.Join(s.Config.DataDir, "host-deploys", "*", kept.Since+".json"))
+	testutil.OK(t, err)
+	if len(files) != 1 {
+		t.Fatal(files)
+	}
+	testutil.OK(t, os.WriteFile(files[0], []byte("{"), 0o600))
+	if !s.maintained(st) {
+		t.Error("not maintained")
+	}
+}
+
+// stopAllDuringThePlan has Stop all come for the stack while its next plan is
+// made: kept, and its stop not yet sent.
+func stopAllDuringThePlan(t *testing.T, s *Server, host *syntheticHost, st *store.Stack) {
+	t.Helper()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var once sync.Once
+	host.planned = func() {
+		once.Do(func() {
+			_, err := s.routines.Maintain(t.Context(), "h1", routines.Stop,
+				[]routines.Target{{Stack: st.ID, Name: st.Name, Identity: webhookStackID(st)}},
+				routines.Person{}, func() bool { <-release; return false })
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// A trigger and a routine's job that were admitted before Stop all send nothing
+// after it, and leave no plan open.
+func TestStopAllWhileAutomaticWorkIsPlanned(t *testing.T) {
+	t.Parallel()
+	for name, work := range map[string]func(*testing.T, *Server, *syntheticHost, *store.Stack){
+		"a trigger": func(t *testing.T, s *Server, host *syntheticHost, st *store.Stack) {
+			stopAllDuringThePlan(t, s, host, st)
+			d := s.webhookDispatcher.(*webhookDispatcher)
+			got := run(d, webhooks.Trigger{Name: "nightly", StackID: webhookStackID(st), TargetID: hostTargetID("h1"), Action: "deploy", Enabled: true}, "late")
+			if got.Status != webhooks.StatusRejected || got.Reason != webhooks.ReasonMaintenance {
+				t.Errorf("%+v", got)
+			}
+		},
+		"a routine's job": func(t *testing.T, s *Server, host *syntheticHost, st *store.Stack) {
+			stopAllDuringThePlan(t, s, host, st)
+			got := routineDoes{s}.startJob(t.Context(), "schedule", true, st, "sync", routines.Item{ID: st.ID, Action: routines.Job, Job: "sync"},
+				func(routines.Item) bool { return true })
+			if got.State != routines.Skipped || got.Reason != webhooks.ReasonMaintenance || got.RequestID != "" {
+				t.Errorf("%+v", got)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, host := maintenanceRig(t)
+			st := onEdge(t, s, "example")
+			running := host.existing
+			host.existing = nil
+			_, err := s.deploys.Run(t.Context(), st.ID, "admin", hostdeploy.ActionUp, "", nil)
+			testutil.OK(t, err)
+			// The host keeps the files of the deploy, which a job is started from.
+			records, err := s.deploys.Records(st.ID)
+			testutil.OK(t, err)
+			host.snapshots = []*agentapi.Snapshot{{SnapshotId: records[0].SnapshotID, Stack: st.Name, Digest: records[0].ArchiveDigest}}
+			_, err = s.deploys.Run(t.Context(), st.ID, "admin", hostdeploy.ActionStop, "", nil)
+			testutil.OK(t, err)
+			host.existing = running
+			asked(host)
+			work(t, s, host, st)
+			if got := asked(host); len(got) != 0 {
+				t.Errorf("sent %v", got)
+			}
+			records, err = s.deploys.Records(st.ID)
+			testutil.OK(t, err)
+			if slices.ContainsFunc(records, func(r *hostdeploy.Record) bool { return r.State == hostdeploy.StateReviewed }) {
+				t.Error("a plan is left open")
+			}
+		})
+	}
+}
+
+// Just after Brine starts no agent is connected yet: a Bring back and a person's
+// routine wait for it, and give up once the run is stopped.
+func TestRunsWaitForAHostThatIsNotConnected(t *testing.T) {
+	t.Parallel()
+	comesBack := func(host *syntheticHost) {
+		host.away.Store(true)
+		time.AfterFunc(1500*time.Millisecond, func() { host.away.Store(false) })
+	}
+	t.Run("bring back", func(t *testing.T) {
+		t.Parallel()
+		s, host := maintenanceRig(t)
+		maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+		stopAllContainers(host)
+		asked(host)
+		comesBack(host)
+		maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+		if got := asked(host); strings.Join(got, ",") != "start db db alone,start example" {
+			t.Fatalf("asked %v", got)
+		}
+	})
+	t.Run("a routine", func(t *testing.T) {
+		t.Parallel()
+		s, host := maintenanceRig(t)
+		st := onEdge(t, s, "example")
+		do := routineDoes{s}
+		target := routines.Target{Stack: st.ID, Name: st.Name, Identity: webhookStackID(st)}
+		it := do.Plan(t.Context(), routines.Person{}, target, routines.Item{ID: st.ID, Action: routines.Stop, State: routines.Pending}, routines.Before{})
+		if it.State != routines.Planned {
+			t.Fatalf("%+v", it)
+		}
+		asked(host)
+		host.away.Store(true)
+		if got := do.Apply(t.Context(), routines.Person{}, target, it, routines.Before{}, func(routines.Item) bool { return false }); got.State != routines.NotRun {
+			t.Errorf("a stopped run: %+v", got)
+		}
+		comesBack(host)
+		if got := do.Apply(t.Context(), routines.Person{}, target, it, routines.Before{}, func(routines.Item) bool { return true }); got.State != routines.Succeeded {
+			t.Errorf("%+v", got)
+		}
+	})
+}
+
+// What waited for its storage at Stop all was stopped by nobody, so that it is
+// still started once the storage is back.
+func TestBringBackLeavesWhatWaitsForStorageToStart(t *testing.T) {
+	t.Parallel()
+	s, d, host, tr := hostAutomationRig(t)
+	if got := run(d, tr, "first"); got.Outcome != "success" {
+		t.Fatalf("deploy: %+v", got)
+	}
+	now := time.Now()
+	s.keeper.now = func() time.Time { return now }
+	list := []engine.ContainerInfo{
+		{ID: "web", Name: "example-web", Stack: "example", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "example", "dill.service": "web"}},
+		{ID: "db", Name: "example-db", Stack: "example", State: "running", Labels: map[string]string{"dill.managed": "true", "dill.stack": "example", "dill.service": "db"}},
+	}
+	sample := func(storage agentapi.StorageState) {
+		t.Helper()
+		host.storage = &agentapi.CheckStorageResponse{Waiting: []string{"web"}, Storage: []*agentapi.HeldStorage{{Services: []string{"web"}, State: storage}}}
+		testutil.OK(t, s.observeRuntime(t.Context(), runtimeSample{target: webhooks.Resource{ID: hostTargetID("h1"), Name: "edge", Kind: "host"}, listed: list,
+			inspected: map[string]*engine.ContainerInfo{"web": &list[0], "db": &list[1]}, deploys: func(*store.Stack) bool { return true }}))
+		s.keeper.workers.Wait()
+		now = now.Add(time.Minute)
+	}
+	sample(agentapi.StorageState_STORAGE_STATE_MISSING)
+	host.existing = []*agentapi.Container{stackContainer("example", "web", "exited"), stackContainer("example", "db", "running")}
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	asked(host)
+	sample(agentapi.StorageState_STORAGE_STATE_PRESENT)
+	if got := asked(host); strings.Join(got, ",") != "start example web alone" {
+		t.Fatalf("asked %v", got)
 	}
 }

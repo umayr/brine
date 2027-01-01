@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,6 +71,10 @@ type syntheticHost struct {
 	detail   string
 	applies  int
 	plans    int
+	// away is a host whose agent is not connected.
+	away atomic.Bool
+	// planned, when set, runs as a plan is asked for.
+	planned func()
 	// gate, when set, holds Apply's answer until it is closed.
 	gate chan struct{}
 	mu   sync.Mutex
@@ -266,6 +271,9 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	h.mu.Lock()
 	h.plans++
 	h.mu.Unlock()
+	if h.planned != nil {
+		h.planned()
+	}
 	if h.unevaluable && in.GetRequest().GetRecipe() != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil
 	}
@@ -323,6 +331,9 @@ func (d syntheticDir) Get(id string) (hosts.Host, bool) {
 func (d syntheticDir) Client(id string) (agentapi.HostServiceClient, error) {
 	if id != "h1" {
 		return nil, hosts.ErrNotFound
+	}
+	if d.host.away.Load() {
+		return nil, hosts.ErrNotConnected
 	}
 	if d.host.refused {
 		return nil, &hosts.RefusedError{Reason: "another version"}
