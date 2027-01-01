@@ -32,10 +32,10 @@ func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
 		"/static/vendor/brine.css", "/static/vendor/editor.js",
 		"/static/fonts/IBMPlexMono-Regular.woff2", "/static/fonts/IBMPlexMono-Medium.woff2",
 		"/static/fonts/IBMPlexMono-SemiBold.woff2", "/static/fonts/OFL.txt",
-		"/static/icons/chevron-down.svg", "/static/icons/circle-check.svg", "/static/icons/danger.svg",
-		"/static/icons/circle-help.svg", "/static/icons/circle-minus.svg",
-		"/static/icons/clock-3.svg", "/static/icons/info.svg",
-		"/static/icons/loader-circle.svg", "/static/icons/circle-play.svg", "/static/icons/caution.svg", "/static/icons/LICENSE",
+		"/static/icons/chevron-down.svg", "/static/icons/circle-check.svg", "/static/icons/mark-wrong.svg",
+		"/static/icons/mark-unknown.svg", "/static/icons/circle-minus.svg",
+		"/static/icons/clock-3.svg", "/static/icons/mark-info.svg",
+		"/static/icons/loader-circle.svg", "/static/icons/circle-play.svg", "/static/icons/mark-waiting.svg", "/static/icons/LICENSE",
 	} {
 		t.Run(path, func(t *testing.T) {
 			response := httptest.NewRecorder()

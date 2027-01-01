@@ -187,11 +187,11 @@
   --status-icon-size: 0.875rem;
   --symbol-opens: url("/static/icons/chevron-down.svg");
   --symbol-ok: url("/static/icons/circle-check.svg");
-  --symbol-wrong: url("/static/icons/danger.svg");
-  --symbol-waiting: url("/static/icons/caution.svg");
-  --symbol-info: url("/static/icons/info.svg");
+  --symbol-wrong: url("/static/icons/mark-wrong.svg");
+  --symbol-waiting: url("/static/icons/mark-waiting.svg");
+  --symbol-info: url("/static/icons/mark-info.svg");
   --symbol-neutral: url("/static/icons/circle-minus.svg");
-  --symbol-unknown: url("/static/icons/circle-help.svg");
+  --symbol-unknown: url("/static/icons/mark-unknown.svg");
   --symbol-run: url("/static/icons/circle-play.svg");
   --symbol-progress: url("/static/icons/loader-circle.svg");
   --mix-hover: 60%;

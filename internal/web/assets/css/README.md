@@ -56,9 +56,9 @@ In a table row, or a line where the whole line opens, the line is a `ui-line` an
 
 | Level | Meaning | Mark | Color |
 |---|---|---|---|
-| `wrong` | something failed or is refused, or does damage | filled octagon with `!` | red |
-| `waiting` | a person has to do or check something before it goes on | filled triangle with `!` | amber |
-| `info` | news: nothing is wrong and nobody has to act | circle with `i` | blue |
+| `wrong` | something failed or is refused, or does damage | diamond | red |
+| `waiting` | a person has to do or check something before it goes on | triangle | amber |
+| `info` | news: nothing is wrong and nobody has to act | circle | blue |
 
 Where it is not clear, it is `info`, unless the person loses something by not reading it. A page with nothing to do shows no amber. The others are `unknown` (never shown as fine or empty), `running` and `done`. `Why` opens in place. In a script: `BrineUI.alert(document, level, role, why)`, or `showToast(words, 'error', why)` where no place of its own is near.
 

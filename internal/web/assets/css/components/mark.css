@@ -1,4 +1,5 @@
-/* Marks: shape first, colour second, so no state depends on colour alone. A state is a mark and, unless fine, short words. */
+/* Marks: shape first, colour second, so no state depends on colour alone. Diamond wrong, triangle waiting, circle info,
+   ring unknown: flat, since a sign inside cannot be read at this size. A state is a mark and, unless fine, short words. */
 .ui-mark {
   --mark-box: 0.875rem; --mark-ok: var(--status-ok); --mark-off: var(--status-neutral); --mark-wrong: var(--status-err);
   --mark-waiting: var(--status-warn); --mark-info: var(--status-info); --mark-unknown: var(--status-unknown); --mark-reading: var(--status-neutral);
