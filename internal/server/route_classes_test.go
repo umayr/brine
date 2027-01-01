@@ -109,6 +109,9 @@ var routeClasses = map[string]string{
 	"POST /web/routines/{id}/start":               "deployer",
 	"POST /web/routines/{id}/continue":            "deployer",
 	"POST /web/routines/{id}/stop":                "deployer",
+	"POST /web/routines/{id}/answer":              "deployer",
+	"POST /web/routines/{id}/webhook":             "owner",
+	"POST /web/routines/{id}/webhook/delete":      "owner",
 
 	"GET /settings/tokens":                         "owner",
 	"GET /settings/people":                         "owner",

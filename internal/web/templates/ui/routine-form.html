@@ -1,7 +1,8 @@
 {{/* ui/routine-form: the name, schedule and steps of a routine. Data: web.routineFormData. routine-form.js adds, moves
      and removes the steps, and keeps each step's chips as its menu is ticked. */ -}}
 {{define "ui/routine-form"}}<div class="ui-flow">
-  <header class="ui-head"><h1 class="ui-head-title"><bdi>{{.Title}}</bdi></h1></header>
+  <header class="ui-head"><h1 class="ui-head-title"><bdi>{{.Title}}</bdi></h1>{{if .FromFile}}{{template "ui/by-file"}}{{end}}</header>
+  {{if not .FromFile}}
   {{if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Stacks not readable" "Role" "alert")}}
   {{else if .JobsUnread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Some jobs not readable" "Role" "status")}}{{end}}
   <form hx-post="{{.Post}}" hx-target="#routine-answer" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find [type=submit]" data-entries data-routine-form>
@@ -32,6 +33,8 @@
       <div class="ui-save-answer" id="routine-answer" role="status" aria-live="polite"></div>
     </div>
   </form>
+  {{end}}
+  {{with .Hook}}{{template "ui/routine-webhook" .}}{{end}}
 </div>{{end}}
 
 {{define "routine-step"}}<li class="routine-step" data-step="{{.Key}}">
@@ -52,6 +55,7 @@
     <select class="ui-select" id="fails-{{.Key}}" name="fails-{{.Key}}">
       <option value="stop"{{if eq .OnFailure "stop"}} selected{{end}}>Stop</option>
       <option value="continue"{{if eq .OnFailure "continue"}} selected{{end}}>Continue</option>
+      <option value="ask"{{if eq .OnFailure "ask"}} selected{{end}}>Ask</option>
     </select>
   </span>
   <span class="routine-moves">

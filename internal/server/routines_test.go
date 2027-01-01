@@ -754,7 +754,8 @@ func TestRoutineRequestsAreChecked(t *testing.T) {
 			t.Errorf("signed out %s: %d", path, code)
 		}
 	}
-	for _, path := range []string{one + "/plan", one + "/start", one + "/runs/run_x/continue", one + "/runs/run_x/stop"} {
+	page := "/web/routines/" + saved.ID
+	for _, path := range []string{one + "/plan", one + "/start", one + "/runs/run_x/continue", one + "/runs/run_x/stop", one + "/runs/run_x/answer", page + "/answer"} {
 		for name, r := range map[string]*http.Request{
 			"signed out": fixtureRequest(http.MethodPost, path, `{"run":"run_x"}`),
 			"viewer":     api(viewer, true, http.MethodPost, path, `{"run":"run_x"}`),
@@ -763,6 +764,23 @@ func TestRoutineRequestsAreChecked(t *testing.T) {
 			if code, _ := send(r); code < 400 {
 				t.Errorf("%s %s: %d", name, path, code)
 			}
+		}
+	}
+	// A routine's address is only the owner's to make and remove.
+	for _, path := range []string{page + "/webhook", page + "/webhook/delete"} {
+		for name, r := range map[string]*http.Request{
+			"signed out": fixtureRequest(http.MethodPost, path, ""),
+			"viewer":     api(viewer, true, http.MethodPost, path, ""),
+			"deployer":   api(deployer, true, http.MethodPost, path, ""),
+			"no CSRF":    api(owner, false, http.MethodPost, path, ""),
+		} {
+			if code, _ := send(r); code != http.StatusUnauthorized && code != http.StatusForbidden {
+				t.Errorf("%s %s: %d", name, path, code)
+			}
+		}
+		// The row of the page says why, and nothing is changed.
+		if code, out := send(withToken(token, http.MethodPost, path)); !strings.Contains(out, "signed in with a browser session") {
+			t.Errorf("a token %s: %d %s", path, code, out)
 		}
 	}
 	for name, r := range map[string]*http.Request{
@@ -796,15 +814,16 @@ func TestRoutineRequestsAreChecked(t *testing.T) {
 }
 
 // routineActs are the addresses, of the API and of the pages, that plan, start,
-// continue and stop a routine.
+// continue, stop and answer a routine, and make its webhook.
 func routineActs(id, run string) (out []string) {
 	api, web := "/api/routines/"+id, "/web/routines/"+id
-	return []string{api + "/plan", api + "/start", api + "/runs/" + run + "/continue", api + "/runs/" + run + "/stop",
-		web + "/plan", web + "/start", web + "/continue", web + "/stop"}
+	return []string{api + "/plan", api + "/start", api + "/runs/" + run + "/continue", api + "/runs/" + run + "/stop", api + "/runs/" + run + "/answer",
+		web + "/plan", web + "/start", web + "/continue", web + "/stop", web + "/answer", web + "/webhook", web + "/webhook/delete"}
 }
 
 // A token with chosen stacks sees a routine only if all of its stacks are its
-// own, and plans, starts, continues and stops none, not even one of those.
+// own, and plans, starts, continues, stops and answers none, not even one of
+// those.
 func TestRoutinesAndATokenForChosenStacks(t *testing.T) {
 	t.Parallel()
 	rig := newLimitedRig(t)

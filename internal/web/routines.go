@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/findings"
@@ -41,6 +42,9 @@ func (h *routinePages) routes(r router) {
 	r.Post("/web/routines/{id}/start", h.start)
 	r.Post("/web/routines/{id}/continue", h.goOn)
 	r.Post("/web/routines/{id}/stop", h.stop)
+	r.Post("/web/routines/{id}/answer", h.answer)
+	r.Post("/web/routines/{id}/webhook", h.addHook)
+	r.Post("/web/routines/{id}/webhook/delete", h.removeHook)
 }
 
 // ---------------------------------------------------------------- words
@@ -53,6 +57,7 @@ var routineLooks = map[routines.State][2]string{
 	routines.Stopped: {"off", "stopped"}, routines.Interrupted: {"wrong", "interrupted"}, routines.Skipped: {"off", "skipped"},
 	routines.Pending: {"off", "not started"}, routines.UpToDate: {"off", "up to date"}, routines.Succeeded: {"done", "done"},
 	routines.Refused: {"wrong", "refused"}, routines.Waiting: {"waiting", "needs approval"}, routines.NotRun: {"off", "not run"},
+	routines.Asking: {"waiting", "waiting"},
 }
 
 func routineLook(s routines.State) (mark, word string) {
@@ -328,6 +333,31 @@ type routineGrid struct {
 	Rows []routineGridRow
 }
 
+// routineAsk is the question of a run that waits for an answer.
+type routineAsk struct {
+	Run            string
+	Question, Item int
+	// Subject is which stack did not go its way, and how; Text is why.
+	Subject, Text string
+	// May is whether whoever reads may answer.
+	May bool
+}
+
+// askOf is what run asks, nil where it asks nothing.
+func (h *routinePages) askOf(run *routines.Run, may may) *routineAsk {
+	i := run.Question.Item
+	if run.State != routines.Asking || i >= len(run.Items) {
+		return nil
+	}
+	item := run.Items[i]
+	_, word := routineLook(item.State)
+	if item.State == routines.Unknown {
+		word = "outcome unknown"
+	}
+	return &routineAsk{Run: run.ID, Question: run.Question.Number, Item: i, May: may.CanRun(),
+		Subject: h.routineStack(item.ID, item.Stack).Name + " " + word, Text: cmp.Or(routineReason(item.Reason), item.Words)}
+}
+
 // routinePanel is the part of a routine's page that is read again while a run
 // is active.
 type routinePanel struct {
@@ -336,13 +366,18 @@ type routinePanel struct {
 	// Poll is where the panel is read again, while a run is active.
 	Poll, Error string
 	Status      *runStatus
-	Rail        []railItem
-	Grid        *routineGrid
+	Ask         *routineAsk
+	// Answered says that the panel answers an answer: where what was pressed is
+	// gone, the focus goes to the status.
+	Answered bool
+	Rail     []railItem
+	Grid     *routineGrid
 	// Newest is the run that Start, Continue and Stop act on.
 	Newest                                  string
 	Plan, Start, Continue, Stop, Owns, Busy bool
-	// FromFile says that the settings file names the routine.
-	FromFile bool
+	// FromFile says that the settings file names the routine, and Hooks that it
+	// can be given a webhook.
+	FromFile, Hooks bool
 }
 
 type routinePageData struct {
@@ -593,7 +628,7 @@ func (h *routinePages) grid(v routines.View, shown string) *routineGrid {
 // panel is v as the request's person sees it, showing the run they chose.
 func (h *routinePages) panel(r *http.Request, v routines.View) routinePanel {
 	may := mayOf(r)
-	p := routinePanel{ID: v.ID, Name: v.Name, Version: v.Version, CSRF: h.csrf(r), Owns: may.CanOwn(), FromFile: v.FromFile}
+	p := routinePanel{ID: v.ID, Name: v.Name, Version: v.Version, CSRF: h.csrf(r), Owns: may.CanOwn(), FromFile: v.FromFile, Hooks: h.Webhooks != nil}
 	var shown, newest *routines.Run
 	if len(v.Runs) > 0 {
 		newest = &v.Runs[0]
@@ -608,13 +643,16 @@ func (h *routinePages) panel(r *http.Request, v routines.View) routinePanel {
 	shownID := ""
 	if shown != nil {
 		shownID = shown.ID
-		status := &runStatus{By: shown.Person.Name, At: shown.At, Why: routineReason(shown.Reason), Started: shown.State == routines.Running}
+		status := &runStatus{By: shown.Person.Name, At: shown.At, Why: routineReason(shown.Reason), Started: shown.State == routines.Running || shown.State == routines.Asking}
 		status.Mark, status.Word = routineLook(shown.State)
 		status.Word = capitalize(status.Word)
-		if shown.Cause == routines.BySchedule {
+		switch shown.Cause {
+		case routines.BySchedule:
 			status.By = "schedule"
+		case routines.ByWebhook:
+			status.By = "webhook"
 		}
-		p.Status = status
+		p.Status, p.Ask = status, h.askOf(shown, may)
 	}
 	p.Rail, p.Grid = h.rail(r.Context(), v, shown, may), h.grid(v, shownID)
 	if p.Busy {
@@ -741,6 +779,31 @@ func (h *routinePages) goOn(w http.ResponseWriter, r *http.Request) {
 		_, err := h.Routines.Continue(r.Context(), v.ID, r.PostFormValue("run"), person(r))
 		return routineHref(v), err
 	})
+}
+
+// answer answers a run that asks, and reads the panel again, which says why
+// where the answer was not taken.
+func (h *routinePages) answer(w http.ResponseWriter, r *http.Request) {
+	if !h.routineAccess(w, r, auth.RoleDeployer) {
+		return
+	}
+	v, ok := h.view(w, r)
+	if !ok {
+		return
+	}
+	question, _ := strconv.Atoi(r.PostFormValue("question"))
+	item, _ := strconv.Atoi(r.PostFormValue("item"))
+	err := h.answerRoutine(r, v.ID, r.PostFormValue("run"), routines.Question{Number: question, Item: item}, r.PostFormValue("answer"))
+	if now, e := h.routineOf(r, v.ID); e == nil {
+		v = now
+	}
+	panel := h.panel(r, v)
+	panel.Answered = true
+	if err != nil {
+		audit.Failed(w)
+		panel.Error = sentence(err.Error()) + "."
+	}
+	h.render(w, "routine-panel", panel)
 }
 
 func (h *routinePages) stop(w http.ResponseWriter, r *http.Request) {

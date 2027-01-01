@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/settingsfile"
@@ -109,6 +110,67 @@ type routineFormData struct {
 	Blank formStep
 	// Unread says that the stacks, or the jobs of some, cannot be read.
 	Unread, JobsUnread bool
+	// FromFile says that the settings file names the routine, which then has
+	// only its webhook here. Hook is nil for one not yet saved.
+	FromFile bool
+	Hook     *routineHook
+}
+
+// routineHook is the row of a routine's webhook.
+type routineHook struct {
+	ID, Name, CSRF string
+	// Path is its address, "" without one. Secret is set only as it is made.
+	Path, Secret, Error string
+	// Answered says that the row answers what was pressed in it.
+	Unread, Answered bool
+}
+
+// hookOf is the webhook row of v, nil where Brine takes no webhooks.
+func (h *routinePages) hookOf(r *http.Request, v routines.View) *routineHook {
+	if h.Webhooks == nil && !h.WebhooksFailed {
+		return nil
+	}
+	row := &routineHook{ID: v.ID, Name: v.Name, CSRF: h.csrf(r), Unread: h.Webhooks == nil}
+	if h.Webhooks != nil {
+		hook, err := h.Webhooks.RoutineHook(r.Context(), v.ID)
+		if row.Unread = err != nil; hook != nil {
+			row.Path = "/hooks/" + hook.ID
+		}
+	}
+	return row
+}
+
+// changeHook makes or removes a routine's webhook and draws its row again.
+func (h *routinePages) changeHook(w http.ResponseWriter, r *http.Request, change func(id string) (secret string, err error)) {
+	if !h.routineAccess(w, r, auth.RoleOwner) {
+		return
+	}
+	v, ok := h.view(w, r)
+	if !ok {
+		return
+	}
+	secret, err := change(v.ID)
+	row := h.hookOf(r, v)
+	if row == nil {
+		row = &routineHook{ID: v.ID, Name: v.Name, CSRF: h.csrf(r), Unread: true}
+	}
+	row.Secret, row.Answered = secret, true
+	if err != nil {
+		audit.Failed(w)
+		row.Error = sentence(err.Error()) + "."
+	}
+	h.render(w, "routine-webhook", row)
+}
+
+func (h *routinePages) addHook(w http.ResponseWriter, r *http.Request) {
+	h.changeHook(w, r, func(id string) (string, error) {
+		_, secret, err := h.addRoutineWebhook(r, id)
+		return secret, err
+	})
+}
+
+func (h *routinePages) removeHook(w http.ResponseWriter, r *http.Request) {
+	h.changeHook(w, r, func(id string) (string, error) { return "", h.removeRoutineWebhook(r, id) })
 }
 
 // blankKey stands in the step that the page copies for a new one.
@@ -205,9 +267,9 @@ func (h *routinePages) routineOfGroup(id, action string) (routineInput, error) {
 	return in, nil
 }
 
-func (h *routinePages) renderForm(w http.ResponseWriter, r *http.Request, id string, in routineInput) {
+func (h *routinePages) renderForm(w http.ResponseWriter, r *http.Request, id string, in routineInput, hook *routineHook, fromFile bool) {
 	d := &routineFormData{pageData: h.head(r, "routines").under("/routines"), Post: "/web/routines", Title: "New routine", Cancel: "/routines", In: in,
-		Day: "off", Zone: "UTC", OwnZone: true}
+		Day: "off", Zone: "UTC", OwnZone: true, Hook: hook, FromFile: fromFile}
 	if id != "" {
 		d.Post, d.Title, d.Cancel = "/web/routines/"+url.PathEscape(id), in.Name, "/routines/"+url.PathEscape(id)
 	}
@@ -248,7 +310,7 @@ func (h *routinePages) newForm(w http.ResponseWriter, r *http.Request) {
 		}
 		in = from
 	}
-	h.renderForm(w, r, "", in)
+	h.renderForm(w, r, "", in, nil, false)
 }
 
 func (h *routinePages) editForm(w http.ResponseWriter, r *http.Request) {
@@ -256,11 +318,12 @@ func (h *routinePages) editForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v, ok := h.view(w, r); ok {
-		if v.FromFile {
+		hook := h.hookOf(r, v)
+		if v.FromFile && hook == nil {
 			http.Error(w, sentence(settingsfile.ErrSet.Error())+".", routinesStatus(settingsfile.ErrSet))
 			return
 		}
-		h.renderForm(w, r, v.ID, routineInput{Version: v.Version, Name: v.Name, Schedule: v.Schedule, Steps: h.stepRefs(v.Routine).Steps})
+		h.renderForm(w, r, v.ID, routineInput{Version: v.Version, Name: v.Name, Schedule: v.Schedule, Steps: h.stepRefs(v.Routine).Steps}, hook, v.FromFile)
 	}
 }
 
