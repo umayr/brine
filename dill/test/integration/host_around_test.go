@@ -21,7 +21,7 @@ func TestHostHooksAroundAStopAndAStart(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newApplyFixture(t)
 			f.recipeWith(`jobs {
-  ["save"] { `+job+`; command { "sh"; "-c"; read("env:SAVE") }; timeout = 30.s }
+  ["save"] { `+job+`; command { "sh"; "-c"; read("env:SAVE") }; timeout = 10.s }
   ["open"] { `+job+`; command { "sh"; "-c"; "echo open >> /tmp/opened" } }
 }`, map[string]string{"web": sleeper(`hooks { beforeStop { "save" }; afterStart { "open" } }`)})
 			const saves, full = "echo saved >> /tmp/saved", "echo disk full >&2; exit 1"
@@ -84,7 +84,19 @@ func TestHostHooksAroundAStopAndAStart(t *testing.T) {
 				noJobs()
 			}
 
-			succeeds(request(host.Stop, full, "one"), "web")
+			// A command past its limit has failed, and going ahead ends it with
+			// its container.
+			stops := full
+			if name == "runIn" {
+				stops = "sleep 300"
+				res, err := apply(request(host.Stop, stops, "one"))
+				var failure *host.Error
+				if !errors.As(err, &failure) || failure.Reason != host.ReasonJobFailed || res.Outcome != host.OutcomeFailed ||
+					!strings.Contains(failure.Detail, "no answer within 10s") || web() != before {
+					t.Fatal(err, failureDetail(err), res.Outcome)
+				}
+			}
+			succeeds(request(host.Stop, stops, "one"), "web")
 			if !strings.Contains(web(), " false ") {
 				t.Fatal("not stopped:", web())
 			}
