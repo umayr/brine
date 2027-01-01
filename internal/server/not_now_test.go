@@ -3,6 +3,7 @@ package server
 import (
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -36,3 +37,32 @@ func TestStopAnywayNeedsTheRightOfItsAction(t *testing.T) {
 }
 
 func requestBody(body string) io.ReadCloser { return io.NopCloser(strings.NewReader(body)) }
+
+// Going ahead from the Save now button takes that button's right on that stack,
+// from a browser session with its CSRF token.
+func TestStopAnywayOnSaveNowNeedsItsCaller(t *testing.T) {
+	f := newHeldFixture(t)
+	path := "/web/stacks/local/" + heldMine + "/backups/run"
+	form := url.Values{"stop_anyway": {"web"}}
+	post := func(p principal, csrf bool) int {
+		r := f.as(p, csrf, http.MethodPost, path)
+		r.Body = requestBody(form.Encode())
+		r.ContentLength = -1
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return f.do(r, nil).Code
+	}
+	deploys := f.held(t, "dora", stackLine(f.mine, auth.LevelDeploy))
+	for name, code := range map[string]int{
+		"may only view the stack": post(f.held(t, "vera", stackLine(f.mine, auth.LevelView)), true),
+		"deploys another stack":   post(f.held(t, "olly", stackLine(f.other, auth.LevelDeploy)), true),
+		"no CSRF token":           post(deploys, false),
+	} {
+		if code != http.StatusForbidden && code != http.StatusNotFound {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+	// So that the refusals above are of the caller: the stack has no backup.
+	if code := post(deploys, true); code != http.StatusConflict {
+		t.Fatal("who may save is refused too: ", code)
+	}
+}
