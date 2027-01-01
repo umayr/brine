@@ -1,6 +1,7 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{if .Recipe}}Edit {{.Recipe.Name}}{{else}}New building block{{end}} — Brine{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" .ParentHref "Label" "Building blocks")}}{{end}}
 
 
 {{define "content"}}

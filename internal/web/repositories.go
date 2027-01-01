@@ -405,7 +405,7 @@ func (h *repositoryPages) repositoryList(w http.ResponseWriter, r *http.Request)
 	for i := range list {
 		list[i] = list[i].Redacted()
 	}
-	h.render(w, "repositories/index.html", &repositoryListData{h.head(r, "repositories").under("/stacks"), list, h.gitDefaults()})
+	h.render(w, "repositories/index.html", &repositoryListData{h.head(r, "repositories"), list, h.gitDefaults()})
 }
 
 func (h *repositoryPages) repositoryDetail(w http.ResponseWriter, r *http.Request) {

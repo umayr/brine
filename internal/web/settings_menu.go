@@ -13,6 +13,7 @@ var settingsSections = []settingsPage{
 	{"Access", "tokens", "API tokens", "/settings/tokens"},
 	{"Access", "agents", "Agents", "/settings/agents"},
 	{"Sources", "git", "Git", "/settings/git"},
+	{"Sources", "repositories", "Repositories", "/repositories"},
 	{"Sources", "catalogs", "Catalogs", "/settings/catalogs"},
 	{"Sources", "registries", "Registries", "/settings/registries"},
 	{"Sources", "secrets", "Secrets", "/settings/secrets"},

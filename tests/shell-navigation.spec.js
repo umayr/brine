@@ -28,9 +28,9 @@ test('mobile Settings is discoverable in the named main navigation landmark', as
   expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
 });
 
-test('mobile More sheet lists Building blocks and Resources and closes with Escape', async ({ page }, testInfo) => {
+test('mobile More sheet lists Resources and closes with Escape', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
-  await page.goto(base + '/recipes');
+  await page.goto(base + '/runs');
   const more = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'More' });
   await expect(page.getByRole('navigation', { name: 'More navigation' })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'More pages' })).toHaveCount(0);
@@ -38,15 +38,14 @@ test('mobile More sheet lists Building blocks and Resources and closes with Esca
   await expect(sheet).toBeHidden();
   await more.focus();
   await page.keyboard.press('Enter');
-  const recipes = sheet.getByRole('link', { name: 'Building blocks', exact: true });
-  await expect(recipes).toBeVisible();
-  await expect(recipes).toHaveAttribute('aria-current', 'page');
-  await expect(recipes).toHaveAttribute('href', '/recipes');
+  const runs = sheet.locator('a[href="/runs"]');
+  await expect(runs).toBeVisible();
+  await expect(runs).toHaveAttribute('aria-current', 'page');
   await expect(sheet.getByRole('link', { name: 'Resources', exact: true })).toHaveAttribute('href', '/resources');
   const box = await sheet.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(320);
-  await tabTo(page, testInfo, recipes);
+  await tabTo(page, testInfo, runs);
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
   await expect(sheet).toBeHidden();
