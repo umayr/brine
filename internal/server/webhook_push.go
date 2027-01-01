@@ -98,7 +98,7 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 	}
 	out, err := d.s.gitDeployer.Now(ctx, st.ID)
 	if out.Held != nil && err == nil {
-		waits, err := d.hold(ctx, st, t, request, out.Held.Runs, out.Commit)
+		waits, err := d.hold(ctx, st, t, request, &hostdeploy.HeldError{Runs: out.Held.Runs, NotNow: out.Held.NotNow, Asked: out.Held.Said}, out.Commit)
 		if err == nil {
 			return waits
 		}

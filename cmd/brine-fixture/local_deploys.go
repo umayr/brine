@@ -116,6 +116,9 @@ func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentap
 			{Id: host.CheckExternalNetwork, Status: "fail", Resource: &agentapi.DeployResource{Kind: "network", Name: missingNetworkName}},
 		}}}}, nil
 	}
+	if a.held != nil && req.GetStack() == arcadeStack {
+		return a.held.asks(req), nil
+	}
 	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest", Runs: a.held.planned(req.GetStack())}
 	// A restart of this one waits for a job that has not run.
 	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_RESTART && req.GetStack() == "homepage" {

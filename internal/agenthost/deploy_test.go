@@ -46,6 +46,7 @@ type fakeDeployer struct {
 	statusErr     error // Status fails with this
 	slow          bool  // Status waits for its context to end
 	ignoreCancel  bool  // Apply keeps going when its context ends
+	notNow        []host.NotNow
 	saved         []host.SnapshotRecord
 	output        map[string][]host.FailedOutput // of a request, by its ID
 	applied       []host.ApplyRequest
@@ -146,7 +147,7 @@ func (f *fakeDeployer) Apply(ctx context.Context, r host.ApplyRequest, events fu
 	f.results[r.RequestID] = result
 	f.mu.Unlock()
 	if result.Outcome != host.OutcomeSucceeded {
-		return result, &host.Error{Reason: result.Reason}
+		return result, &host.Error{Reason: result.Reason, NotNow: f.notNow}
 	}
 	return result, nil
 }
@@ -555,6 +556,33 @@ func TestApplyStreamsEventsThenTheResult(t *testing.T) {
 	}
 	if strings.Join(kinds, ",") != "event,succeeded" {
 		t.Fatalf("stream: %v", kinds)
+	}
+}
+
+// Dill's record does not keep who said not now, so a caller that lost the
+// answer reads it from the agent.
+func TestStatusSaysWhoSaidNotNowAfterALostAnswer(t *testing.T) {
+	t.Parallel()
+	c, fake, _, _ := deploying(t)
+	fake.notNow = []host.NotNow{{Service: "web", Job: "idle", Said: "2 are playing"}}
+	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
+	ctx, drop := context.WithCancel(t.Context())
+	if _, err := c.Apply(ctx, applyRequest(snapshot, requestID)); err != nil {
+		t.Fatal(err)
+	}
+	<-fake.started
+	drop()
+	fake.release <- host.Result{Outcome: host.OutcomeDeclined, Reason: host.ReasonNotNow}
+	var got *agentapi.DeployResult
+	for end := time.Now().Add(10 * time.Second); len(got.GetNotNow()) == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		status, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: requestID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = status.GetAnswer().GetResult()
+	}
+	if no := got.GetNotNow(); len(no) != 1 || no[0].GetService() != "web" || no[0].GetSaid() != "2 are playing" {
+		t.Fatalf("%+v", got)
 	}
 }
 

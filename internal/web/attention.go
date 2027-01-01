@@ -378,7 +378,7 @@ func linkOf(f findings.Finding) (href, action string) {
 	switch f.Kind {
 	case findings.InventoryUnavailable, findings.DeployRecordsUnavailable:
 		return "/stacks", "Open"
-	case findings.StackUnreadable, findings.GitSyncFailed, findings.DataUnknown:
+	case findings.StackUnreadable, findings.GitSyncFailed, findings.DataUnknown, findings.NotNowForADay:
 		return stack, "Open"
 	case findings.DeployFailed, findings.DeployCancelled, findings.DeployUnknown, findings.SnapshotNotDeleted, findings.SnapshotRemovalUnknown:
 		return stack + "?tab=history", "Open"
@@ -692,6 +692,10 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 			in.Deploys, unreadRecords = h.readDeploys(ctx, stacks)
 			in.Changed = h.stacks.changedStacks(stacks)
 			in.Noted, unreadNotes = h.readNoted(stacks)
+			in.NotNowWaits = map[string]bool{}
+			for _, st := range stacks {
+				in.NotNowWaits[h.at(st)] = h.Deploys.AsksAgain(st)
+			}
 			in.DeploysRead = findings.Done
 			if unreadRecords || unreadNotes {
 				in.DeploysRead = findings.Failed

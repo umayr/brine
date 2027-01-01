@@ -24,6 +24,7 @@ var contractReasons = []string{
 	"exited", "out_of_memory",
 	"job_running",
 	"log_unavailable",
+	"not_now",
 }
 
 func TestReasonCodesAreAContract(t *testing.T) {

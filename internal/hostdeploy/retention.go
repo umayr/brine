@@ -125,6 +125,9 @@ func needed(all []*Record, noted Noted) map[string]bool {
 			} else if !succeeded[of] {
 				succeeded[of], kept[r.RequestID] = true, true
 			}
+		case r.PlannedBy == AutomaticPlanner && r.NotNowDeclined() != nil:
+			// Automatic work that is told not now is made again every few minutes.
+			// Only the newest that still stands is kept, below.
 		default:
 			if resolved++; resolved <= keptRecords {
 				kept[r.RequestID] = true
@@ -138,6 +141,9 @@ func needed(all []*Record, noted Noted) map[string]bool {
 	}
 	for host, records := range hosts {
 		if r := RunningNow(records); r != nil {
+			kept[r.RequestID] = true
+		}
+		if r := NotNowStanding(records, host); r != nil {
 			kept[r.RequestID] = true
 		}
 		sent := func(r *Record) bool { return r.State != StateReviewed && !r.Fenced }
@@ -190,8 +196,12 @@ func says(records []*Record, noted Noted) string {
 		})
 		onHost := slices.ContainsFunc(mine, func(r *Record) bool { return r.State != StateReviewed && r.StackOnHost })
 		// A host whose last records go says nothing, as one that never had any.
-		if len(unknown) > 0 || len(stuck) > 0 || deployed || onHost {
-			out.WriteString(fmt.Sprintf("%q %+v %v %t %t\n", host, unknown, stuck, deployed, onHost))
+		no := ""
+		if r := NotNowStanding(mine, host); r != nil {
+			no = r.RequestID
+		}
+		if len(unknown) > 0 || len(stuck) > 0 || deployed || onHost || no != "" {
+			out.WriteString(fmt.Sprintf("%q %+v %v %t %t %s\n", host, unknown, stuck, deployed, onHost, no))
 		}
 	}
 	return out.String()

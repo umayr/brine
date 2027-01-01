@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,7 +43,8 @@ func DeployFinding(d Deploy, now time.Time, pendingAfter time.Duration) (Finding
 			out.Reason += " The outcome was acknowledged."
 		}
 	default:
-		if r.Fenced {
+		// A "not now" changed nothing.
+		if r.Fenced || r.NotNowDeclined() != nil {
 			return out, false
 		}
 		out.Kind, out.Severity, out.Reason = DeployFailed, Err, OutcomeReason(r)
@@ -71,6 +73,10 @@ func (j *judging) latestDeploys() map[string]Deploy {
 		job, _ := d.Record.Job()
 		save := d.Record.ActionName() == hostdeploy.ActionSave
 		if d.Record.Scheduled && (d.Record.Outcome == hostdeploy.OutcomeDeclined || d.Record.Outcome == hostdeploy.OutcomeFailed && !save) {
+			continue
+		}
+		// Nor does a "not now" hide the failure before it.
+		if d.Record.NotNowDeclined() != nil {
 			continue
 		}
 		key := d.Stack
@@ -272,4 +278,44 @@ func unknownSince(records []*hostdeploy.Record, u hostdeploy.Unknown) time.Time 
 		}
 	}
 	return time.Time{}
+}
+
+// lastNoCounts is how long a "not now" says that automatic work is still being
+// told no, where none waits: a rule asks once a day in its window.
+const lastNoCounts = 25 * time.Hour
+
+// notNowFindings says of each stack that its automatic work has been told not
+// now for a day, with nothing gone ahead since, and still is: work waits, or it
+// was told so lately. The words a service said are left out, as a finding is
+// told in alerts.
+func (j *judging) notNowFindings() []Finding {
+	records := map[string][]*hostdeploy.Record{}
+	about := map[string]Deploy{}
+	for _, d := range j.Deploys {
+		records[d.Stack] = append(records[d.Stack], d.Record)
+		about[d.Stack] = d
+	}
+	var out []Finding
+	for _, stack := range slices.Sorted(maps.Keys(records)) {
+		all := records[stack]
+		slices.SortStableFunc(all, func(a, b *hostdeploy.Record) int { return b.Sent().Compare(a.Sent()) })
+		r := hostdeploy.NotNowStanding(all, all[0].Host)
+		if r == nil || r.NotNowSince.IsZero() || j.now.Sub(r.NotNowSince) < 24*time.Hour || !j.NotNowWaits[stack] && j.now.Sub(r.Sent()) > lastNoCounts {
+			continue
+		}
+		var words string
+		switch said := r.NotNow(); len(said) {
+		case 0: // the answer that named them was lost
+			words = "Apps have said not now for a day"
+		case 1:
+			words = said[0].Service + " has said not now for a day"
+		default:
+			words = strconv.Itoa(len(said)) + " apps have said not now for a day"
+		}
+		subject := of(stack)
+		subject.HostName, subject.StackID = about[stack].HostName, r.StackID
+		out = append(out, Finding{Kind: NotNowForADay, Severity: Warn, Word: words, Subject: subject,
+			Since: r.NotNowSince, SinceIs: Happened, Occurrence: once(r.NotNowSince.UTC().Format(time.RFC3339))})
+	}
+	return out
 }

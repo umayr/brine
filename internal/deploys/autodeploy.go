@@ -243,7 +243,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 		return nil
 	})
 	if refused := hostdeploy.HeldBy(out.Deploy, err); refused != nil {
-		h := Held{Kind: HeldGit, Host: host, Action: "deploy", For: GitActor + out.Commit, Commit: out.Commit, Runs: refused.Runs}
+		h := Held{Kind: HeldGit, Host: host, Action: "deploy", For: GitActor + out.Commit, Commit: out.Commit}.Over(refused)
 		if err := s.HoldWork(ctx, stack, h); err != nil {
 			return out, err
 		}
@@ -251,14 +251,6 @@ func (s *Service) AutoDeployGit(ctx context.Context, id store.StackID) (AutoDepl
 		return out, nil
 	}
 	return out, err
-}
-
-// Job is the name of the first job h waits for, or "".
-func (h *Held) Job() string {
-	if len(h.Runs) == 0 {
-		return ""
-	}
-	return h.Runs[0].Job
 }
 
 // gitPass is a pass of Git auto-deploy outside its schedule.
@@ -299,6 +291,11 @@ func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (sent, 
 	tries, again := 0, true
 	for _, r := range records { // newest first
 		if r.Host != host || !hostdeploy.IsDeploy(r.ActionName()) || r.SentAt == nil {
+			continue
+		}
+		// What automatic work was told not now changed nothing, and is sent
+		// again.
+		if r.PlannedBy == hostdeploy.AutomaticPlanner && r.NotNowDeclined() != nil {
 			continue
 		}
 		if !stack.AtCommit(r.Revision, commit) {

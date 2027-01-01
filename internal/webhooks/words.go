@@ -109,6 +109,9 @@ const (
 	// that newer work took the place of.
 	ReasonJobWaiting = "waits_for_job"
 	ReasonReplaced   = "replaced"
+	// ReasonNotNow is a request that a service said it may not be stopped for:
+	// one that waits to ask again, or that gave up.
+	ReasonNotNow = "not_now"
 )
 
 // Why a delivery was not made, or not yet.

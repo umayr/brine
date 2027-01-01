@@ -67,3 +67,47 @@ func newJobDialog(runs []hostdeploy.HeldRun, action hostdeploy.Action) jobDialog
 	d.Replaces = does + " what " + uses
 	return d
 }
+
+// notNowAsked is what the "not now" dialog says (ui.js): who said no, and the
+// action that goes ahead anyway.
+type notNowAsked struct {
+	Title string      `json:"title"`
+	Apps  []notNowApp `json:"apps"`
+	Do    string      `json:"do"`
+}
+
+type notNowApp struct {
+	Service string `json:"service"`
+	// Line is the app's own text.
+	Line string `json:"line"`
+}
+
+// newNotNowAsked is the dialog of a refusal over a "not now", or nil where
+// nobody is named to go ahead over.
+func newNotNowAsked(asked []hostdeploy.NotNow, do string) *notNowAsked {
+	if len(asked) == 0 {
+		return nil
+	}
+	d := &notNowAsked{Title: hostdeploy.NotNowTitle(asked), Do: do}
+	for _, n := range asked {
+		line := n.Words()
+		if n.Failed && len(asked) == 1 {
+			line = "" // the title says it
+		}
+		d.Apps = append(d.Apps, notNowApp{Service: n.Service, Line: line})
+	}
+	return d
+}
+
+// anywayVerb is what the button that goes ahead with rec's request does.
+func anywayVerb(rec *hostdeploy.Record) string {
+	switch {
+	case rec.GoBack != "":
+		return "Go back"
+	case len(rec.Restores()) > 0:
+		return "Restore"
+	case rec.ActionName() == hostdeploy.ActionSave:
+		return "Save"
+	}
+	return actionLabel(rec.ActionName())
+}

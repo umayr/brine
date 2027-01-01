@@ -47,6 +47,16 @@ type DeployOptions struct {
 	Replacement
 	SavedData
 	Observer
+
+	// Ask has the canStop jobs asked before a running container is replaced or
+	// restarted, before the pulls and again before the first change. A no ends
+	// the deployment unchanged, as a [*NotNowError]. A caller that asks for
+	// itself leaves it false.
+	Ask bool
+	// StopAnyway names services whose failed beforeStop job stops nothing.
+	StopAnyway []string
+	// Hidden is what is left out of what such a job says.
+	Hidden Hiding
 }
 
 // Selection is which services a deployment is about.
@@ -128,6 +138,8 @@ type Observer struct {
 	Undo func(context.Context) error
 	// Step is called at each point of a restore, for tests.
 	Step func(string)
+	// Hook is told of each beforeStop and afterStart job, as [Around.Begin].
+	Hook func(HookRun) (func(HookEnd), error)
 }
 
 // TeardownError is a failed removal, before a rollback, of containers a failed
@@ -195,6 +207,7 @@ type deployment struct {
 	changes  map[string]string // service to its hooks' change: create or replace
 	jobs     *jobRun
 	saves    *snapshotRun
+	asker    *Asker // nil asks nothing
 	orphans  *orchestrator.RemovalIntent
 	// consumers are removed before the owner of their network is replaced or
 	// pruned; detachEarly says that one of those owners is an orphan.
@@ -205,6 +218,7 @@ type deployment struct {
 
 	mu      sync.Mutex
 	created []string // services
+	started []string // those with an afterStart hook that the graph started
 }
 
 func (d *deployment) validate() error {
@@ -324,6 +338,9 @@ func (d *deployment) open(ctx context.Context) error {
 		return errors.New("initialising engine: nil engine")
 	}
 	d.opened, d.engine = engine, engine
+	if d.Ask && !d.DryRun && len(d.cfg.Asked()) > 0 {
+		d.asker = &Asker{Engine: engine, Stack: d.Stack, Config: d.cfg}
+	}
 	return nil
 }
 
@@ -403,14 +420,47 @@ func (d *deployment) review(ctx context.Context) error {
 			return err
 		}
 	}
-	if d.Gate == nil || d.DryRun {
+	if d.Gate == nil && d.asker == nil || d.DryRun {
 		return nil
 	}
-	preview, err := d.requested()
+	preview, err := d.planned(ctx)
 	if err != nil {
 		return err
 	}
-	return d.Gate(ctx, preview)
+	if d.Gate != nil {
+		if err := d.Gate(ctx, preview); err != nil {
+			return err
+		}
+	}
+	return d.ask(ctx, preview)
+}
+
+// ask asks about the containers that the plan replaces or restarts.
+func (d *deployment) ask(ctx context.Context, p *plan.Plan) error {
+	if d.asker == nil {
+		return nil
+	}
+	return d.asker.Ask(ctx, d.takenDown(p))
+}
+
+// takenDown are the containers that the plan replaces, restarts or removes: who
+// is asked, and whose beforeStop runs. One that is removed is a service's by its
+// labels, as under a containerName that the recipe no longer gives.
+func (d *deployment) takenDown(p *plan.Plan) []string {
+	var containers []string
+	for _, ch := range p.Changes {
+		switch ch.Kind {
+		case plan.KindRecreate, plan.KindRestart:
+			containers = append(containers, d.cfg.Services[ch.Service].EffectiveContainerName(d.Stack, ch.Service))
+		case plan.KindRemove:
+			containers = append(containers, ch.Service) // the container's name
+		}
+	}
+	return containers
+}
+
+func (d *deployment) around() *Around {
+	return &Around{Engine: d.engine, Stack: d.Stack, Config: d.cfg, Anyway: d.StopAnyway, Hidden: d.Hidden, Limit: d.Timeout, Begin: d.Hook}
 }
 
 func (d *deployment) prunes() bool { return len(d.Services) == 0 && !d.NoPrune }
@@ -493,9 +543,19 @@ func (d *deployment) pull(ctx context.Context) error {
 	return nil
 }
 
+// planned is what is requested, with the afterStart hooks of what it only
+// starts. A reviewer is shown the same under the locks and before them.
+func (d *deployment) planned(ctx context.Context) (*plan.Plan, error) {
+	p, err := d.requested()
+	if err != nil {
+		return nil, err
+	}
+	return p, d.reading(ctx, func(ctx context.Context) error { return AddStarts(ctx, d.engine, d.Stack, d.cfg, p) })
+}
+
 // decide settles what is done.
-func (d *deployment) decide(context.Context) (err error) {
-	if d.plan, err = d.requested(); err != nil {
+func (d *deployment) decide(ctx context.Context) (err error) {
+	if d.plan, err = d.planned(ctx); err != nil {
 		return err
 	}
 	if d.Planned != nil {
@@ -547,6 +607,13 @@ func (d *deployment) preflight(ctx context.Context) error {
 			jobs = slices.Concat(jobs, d.hookJobs(ch.Service, "beforeUp"), d.hookJobs(ch.Service, "check"), d.hookJobs(ch.Service, "afterUp"))
 		}
 	}
+	var around []string // the jobs of beforeStop and afterStart
+	for _, hook := range d.plan.Hooks {
+		if hook.Phase == "beforeStop" || hook.Phase == "afterStart" {
+			around = append(around, hook.Job)
+		}
+	}
+	jobs = append(jobs, around...)
 	d.jobs = &jobRun{cfg: d.cfg, engine: d.engine, stack: d.Stack}
 	// Images first, with the other pulls; the probes with the services' probes,
 	// once what a job binds has been put there.
@@ -557,12 +624,12 @@ func (d *deployment) preflight(ctx context.Context) error {
 		if err := d.jobs.pullMounting(ctx, jobs); err != nil {
 			return err
 		}
-		// A check runs once the containers are replaced: its image is here first.
-		return d.jobs.pullJobs(ctx, d.checks())
+		// These run between or after the changes: their images are here first.
+		return d.jobs.pullJobs(ctx, slices.Concat(d.checks(), around))
 	}); err != nil {
 		return err
 	}
-	d.saves = &snapshotRun{engine: d.opened, stack: d.Stack, files: d.cfg.Files, recorder: d.Snapshots, request: d.RequestID,
+	d.saves = &snapshotRun{engine: d.opened, stack: d.Stack, files: d.cfg.Files, recorder: d.Snapshots, request: d.RequestID, hooked: withAfterStart(d.cfg),
 		restores: d.Restore, notes: d.Restores, step: d.Step}
 	var snapshots []string // the services whose snapshot container may run
 	if d.saves.recorder != nil {
@@ -580,12 +647,19 @@ func (d *deployment) preflight(ctx context.Context) error {
 		}
 		return d.saves.probe(ctx, d.selected, snapshots)
 	}
-	if d.BeforeChange != nil {
+	if d.BeforeChange != nil || d.asker != nil || d.cfg.HasHook("beforeStop") {
 		d.run.BeforeChange = func(ctx context.Context) error {
-			if err := d.checkStorage(ctx, jobs, snapshots); err != nil {
+			if d.BeforeChange != nil {
+				if err := d.checkStorage(ctx, jobs, snapshots); err != nil {
+					return err
+				}
+				// It asks, and runs beforeStop, for itself.
+				return d.BeforeChange(ctx)
+			}
+			if err := d.ask(ctx, d.plan); err != nil {
 				return err
 			}
-			return d.BeforeChange(ctx)
+			return d.around().BeforeStop(ctx, d.takenDown(d.plan))
 		}
 	}
 	return d.graph.Preflight(ctx, d.run)
@@ -704,10 +778,30 @@ func (d *deployment) check(ctx context.Context) error {
 	return run.run(ctx, d.checks())
 }
 
-// apply runs the graph, which runs the checks and undoes what it did if a
+// apply changes the stack, and then runs the afterStart jobs of what that
+// started, also when it failed: then their failure is only told.
+func (d *deployment) apply(ctx context.Context) error {
+	d.run.Started = func(name string) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.started = append(d.started, name)
+	}
+	err := d.change(ctx)
+	// What did not come up again after a save is told as a hook that did not run.
+	hooks := errors.Join(d.saves.cameUpUnhealthy(), d.around().AfterStart(ctx, slices.Concat(d.started, d.saves.resumed)))
+	switch {
+	case hooks == nil:
+		return err
+	case err == nil:
+		return fmt.Errorf("applied; %w", hooks)
+	}
+	return fmt.Errorf("%w; %v", err, hooks)
+}
+
+// change runs the graph, which runs the checks and undoes what it did if a
 // Rollback was asked, and then the afterUp jobs. What was stopped for a save and not replaced is
 // started again.
-func (d *deployment) apply(ctx context.Context) error {
+func (d *deployment) change(ctx context.Context) error {
 	clock, stop := dag.NewClock(ctx, d.Timeout)
 	defer stop()
 	d.clock = clock

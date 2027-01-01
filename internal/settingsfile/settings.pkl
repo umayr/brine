@@ -140,6 +140,10 @@ class Warnings {
 
   /// An incoming trigger past its end date.
   triggerExpired: Boolean?
+
+  /// Automatic work that has been told "not now" for a day. A destination's
+  /// alert of it is not affected.
+  notNow: Boolean?
 }
 
 class Updates {

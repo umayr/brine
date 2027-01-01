@@ -102,7 +102,7 @@ func TestNoBackupIsAnsweredAndTurnedOff(t *testing.T) {
 
 	// Every warning off: each answer names what is, and alerts are judged all
 	// the same.
-	for _, name := range []switches.Name{switches.WarnNoBackup, switches.WarnChangedOutside, switches.WarnDiskFull, switches.WarnTriggerExpired} {
+	for _, name := range []switches.Name{switches.WarnNoBackup, switches.WarnChangedOutside, switches.WarnDiskFull, switches.WarnTriggerExpired, switches.WarnNotNow} {
 		testutil.OK(t, rig.s.switches.Turn(name, false))
 	}
 	for who, got := range map[string]findings.Answer{"owner": ask(rig.ownerToken, "/api/attention"), "held": ask(held, "/api/attention"), "agent": ask(bot, "/api/agent/attention")} {

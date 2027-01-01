@@ -112,6 +112,8 @@ type syntheticHost struct {
 	jobs *agentapi.Jobs
 	// stopRuns is all that any Apply agreed to stop.
 	stopRuns []string
+	// hooks are every plan's.
+	hooks []*agentapi.PlannedHook
 	// snapshots are the uploads the host kept.
 	snapshots []*agentapi.Snapshot
 	// saves are the data a plan would save.
@@ -270,7 +272,7 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	if h.stopVerb != "" && in.GetRequest().GetAction() == agentapi.DeployAction_DEPLOY_ACTION_STOP {
 		verb = h.stopVerb
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Runs: h.runs, Snapshots: h.saves, Images: h.images, Checks: h.checks, Changes: []*agentapi.PlannedChange{
+	plan := &agentapi.DeployPlan{Digest: "d", Runs: h.runs, Snapshots: h.saves, Images: h.images, Checks: h.checks, Hooks: h.hooks, Changes: []*agentapi.PlannedChange{
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
 	}}
 	if h.pull != "" {

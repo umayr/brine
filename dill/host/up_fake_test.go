@@ -79,6 +79,18 @@ type upEngine struct {
 	// fullPools refuses a network that names no subnet, as an engine does
 	// whose own address pools are used up.
 	fullPools bool
+	// execs says how a command run in a container ends, ran lists those asked
+	// for as "container command", and execEnded is how each is to end.
+	execs     func(c *upContainer, command []string) execEnds
+	ran       []string
+	execEnded map[string]execEnds
+}
+
+// execEnds is how a command run in a container ends.
+type execEnds struct {
+	code int
+	out  string
+	hang bool
 }
 
 type upEnd struct {
@@ -282,6 +294,8 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 		e.list(r, reply)
 	case part[0] == "containers" && path == "/containers/create":
 		e.create(w, r, body, reply)
+	case part[0] == "exec" && len(part) == 3:
+		e.exec(w, part[1], part[2], reply)
 	case part[0] == "containers":
 		c := e.find(part[1])
 		if c == nil {
@@ -308,6 +322,22 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 			w.WriteHeader(http.StatusNoContent)
 		case verb == "update":
 			reply(map[string]any{})
+		case verb == "exec":
+			var request struct{ Cmd []string }
+			json.Unmarshal(body, &request)
+			e.ran = append(e.ran, c.name+" "+strings.Join(request.Cmd, " "))
+			var ends execEnds
+			if e.execs != nil {
+				ends = e.execs(c, request.Cmd)
+			}
+			e.seq++
+			id := fmt.Sprintf("exec%d", e.seq)
+			if e.execEnded == nil {
+				e.execEnded = map[string]execEnds{}
+			}
+			e.execEnded[id] = ends
+			w.WriteHeader(http.StatusCreated)
+			reply(map[string]any{"Id": id})
 		case verb == "wait":
 			// Unlocked while it waits, so that the container can be stopped.
 			for c.status == "running" && e.hangs != nil && e.hangs(c) {
@@ -380,6 +410,33 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 		e.base.serve(w, r)
 		w.Header().Set("Api-Version", "1.45")
 	}
+}
+
+// exec serves the start and the inspect of a command run in a container. The
+// output of one that hangs stays open until the caller hangs up.
+func (e *upEngine) exec(w http.ResponseWriter, id, verb string, reply func(any)) {
+	ends := e.execEnded[id]
+	if verb == "json" {
+		reply(map[string]any{"ID": id, "Running": false, "ExitCode": ends.code})
+		return
+	}
+	conn, buf, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		panic(err)
+	}
+	buf.WriteString("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+	if ends.out != "" {
+		stdcopy.NewStdWriter(buf, stdcopy.Stdout).Write([]byte(ends.out))
+	}
+	buf.Flush()
+	if ends.hang {
+		go func() {
+			io.Copy(io.Discard, conn)
+			conn.Close()
+		}()
+		return
+	}
+	conn.Close()
 }
 
 func (e *upEngine) create(w http.ResponseWriter, r *http.Request, body []byte, reply func(any)) {

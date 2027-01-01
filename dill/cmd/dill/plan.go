@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
@@ -92,6 +93,9 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 		return fmt.Errorf("computing plan: %w", err)
 	}
 	result.Engine = taken
+	if err := planAsks(ctx, engine, sn, cfg, result, *prune || name != "plan"); err != nil {
+		return fmt.Errorf("computing plan: %w", err)
+	}
 
 	// Without --prune, up keeps the containers of omitted services: name them,
 	// without counting them as changes.
@@ -128,6 +132,37 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 		}
 	}
 	return nil
+}
+
+// planAsks lists in a plan the services that an up of it would ask, and has its
+// beforeStop and afterStart hooks list what an up would run them for.
+func planAsks(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, result *plan.Plan, removes bool) error {
+	var containers []string
+	for _, ch := range result.Changes {
+		switch {
+		case ch.Kind == plan.KindRecreate || ch.Kind == plan.KindRestart:
+			containers = append(containers, cfg.Services[ch.Service].EffectiveContainerName(stack, ch.Service))
+		case ch.Kind == plan.KindRemove && removes:
+			containers = append(containers, ch.Service) // the container's name
+		}
+	}
+	stopping, err := (&core.Around{Engine: engine, Stack: stack, Config: cfg}).Stopping(ctx, containers)
+	if err != nil {
+		return err
+	}
+	result.OnlyStopping(stopping)
+	// A removed container of a service of the recipe has its jobs too.
+	for _, service := range stopping {
+		result.AddHook(cfg, "beforeStop", service, cfg.HookJobs(service, "beforeStop")...)
+	}
+	if err := core.AddStarts(ctx, engine, stack, cfg, result); err != nil {
+		return err
+	}
+	asked, err := (&core.Asker{Engine: engine, Stack: stack, Config: cfg}).Asked(ctx, containers)
+	for _, a := range asked {
+		result.Asks = append(result.Asks, plan.Ask(a))
+	}
+	return err
 }
 
 // failureObject is the JSON failure document: error and kind always, valid when

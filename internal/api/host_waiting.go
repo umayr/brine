@@ -33,20 +33,33 @@ func heldRuns(runs []hostdeploy.HeldRun) []HeldRun {
 	return out
 }
 
-// writeHeld refuses a request that runs of jobs hold up, naming them.
-func writeHeld(w http.ResponseWriter, what string, held *hostdeploy.JobsError) {
-	writeJSON(w, http.StatusConflict, map[string]any{
-		"error": refusalText(what+" was refused", "job_running", held.Error(), "Nothing was changed."),
-		"code":  "job_running", "runs": heldRuns(held.Runs),
-	})
+// writeHeld refuses a request that runs of jobs or a "not now" hold up, naming
+// them.
+func writeHeld(w http.ResponseWriter, what string, held *hostdeploy.HeldError) {
+	reason := string(held.Reason())
+	answer := map[string]any{
+		"error": refusalText(what+" was refused", reason, held.Error(), "Nothing was changed."),
+		"code":  reason,
+	}
+	if held.NotNow {
+		answer["asked"] = append([]hostdeploy.NotNow{}, held.Asked...)
+	} else {
+		answer["runs"] = heldRuns(held.Runs)
+	}
+	writeJSON(w, http.StatusConflict, answer)
 }
 
-// stopRuns reads "stop_runs" from the body of a call that takes nothing else. A
-// body that says it any other way agrees to nothing.
-func stopRuns(w http.ResponseWriter, r *http.Request) *http.Request {
-	var body struct {
-		StopRuns []string `json:"stop_runs"`
-	}
+// agreement is what a caller agrees to with a request: runs of jobs to stop, and
+// services to stop though they said not now.
+type agreement struct {
+	StopRuns   []string `json:"stop_runs"`
+	StopAnyway []string `json:"stop_anyway"`
+}
+
+// readAgreement reads an agreement from the body of a call that takes nothing
+// else. A body that says it any other way agrees to nothing.
+func readAgreement(w http.ResponseWriter, r *http.Request) *http.Request {
+	var body agreement
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&body) != nil {
@@ -55,15 +68,22 @@ func stopRuns(w http.ResponseWriter, r *http.Request) *http.Request {
 	if _, err := dec.Token(); err != io.EOF {
 		return r
 	}
-	return agreed(r, body.StopRuns)
+	return agreed(r, body)
 }
 
-// agreed is r with the runs its sender agreed to stop.
-func agreed(r *http.Request, ids []string) *http.Request {
-	if len(ids) == 0 {
+// agreed is r with what its sender agreed to.
+func agreed(r *http.Request, a agreement) *http.Request {
+	ctx := r.Context()
+	if len(a.StopRuns) > 0 {
+		ctx = hostdeploy.AgreedToStop(ctx, a.StopRuns)
+	}
+	if len(a.StopAnyway) > 0 {
+		ctx = hostdeploy.AgreedAnyway(ctx, a.StopAnyway)
+	}
+	if ctx == r.Context() {
 		return r
 	}
-	return r.WithContext(hostdeploy.AgreedToStop(r.Context(), ids))
+	return r.WithContext(ctx)
 }
 
 type waitingReview struct {

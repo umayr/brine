@@ -420,3 +420,35 @@ func TestTextIsSafeForATerminal(t *testing.T) {
 		t.Errorf("%+v", back)
 	}
 }
+
+// A service that says not now is told with the line it said, and only
+// --stop-anyway sends that it is stopped all the same.
+func TestNotNow(t *testing.T) {
+	b := serve(t, map[string]http.HandlerFunc{
+		"POST /api/stacks/local/web/restart": func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			switch string(body) {
+			case "":
+				w.WriteHeader(http.StatusConflict)
+				fmt.Fprint(w, `{"error":"restart was refused","code":"not_now","asked":[{"service":"game","job":"nobody-playing","said":"2 are playing\u001b[31m"}]}`)
+			case `{"stop_anyway":["game","web"]}`:
+				fmt.Fprint(w, "[brine:done]\n")
+			default:
+				t.Errorf("body %q", body)
+			}
+		},
+	})
+	got := b.run("restart", "local/web")
+	if got.code != exitRefused || !strings.Contains(got.err, "game: 2 are playing") || strings.Contains(got.err, "\u001b") {
+		t.Fatalf("%+v", got)
+	}
+	if got = b.run("restart", "local/web", "--json"); !strings.Contains(got.out, `"asked":[{"service":"game"`) {
+		t.Fatalf("%+v", got)
+	}
+	if got = b.run("restart", "local/web", "--stop-anyway", "game,web"); got.code != exitDone {
+		t.Fatalf("%+v", got)
+	}
+	if got = b.run("start", "local/web", "--stop-anyway", "game"); got.code != exitUse {
+		t.Fatalf("start took --stop-anyway: %+v", got)
+	}
+}

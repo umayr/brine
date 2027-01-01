@@ -33,6 +33,7 @@ type run struct {
 	through context.Context // outlasts ctx, for what has begun
 
 	mu       sync.Mutex
+	fresh    []string   // services with afterStart that it started and saw ready
 	started  []string   // immutable container IDs created during this run (for rollback)
 	created  []string   // the services they are of
 	previous []replaced // with rollback: the containers being replaced, in that order
@@ -78,7 +79,7 @@ func (g *Graph) Run(ctx context.Context, o Options) error {
 	if len(o.TakeOver) > 0 {
 		if err := r.takeOver(r.ctx); err != nil {
 			r.failures = append(r.failures, err)
-			return r.finish(ctx, err)
+			return r.end(ctx, err)
 		}
 	}
 	// A detached consumer is created anew; until then nothing holds its data.
@@ -106,7 +107,7 @@ func (g *Graph) Run(ctx context.Context, o Options) error {
 			r.failures = append(r.failures, err)
 		}
 	}
-	return r.finish(ctx, err)
+	return r.end(ctx, err)
 }
 
 func (r *run) protected(n *node) (err error) {
@@ -200,7 +201,13 @@ func (r *run) service(n *node) error {
 	if exited {
 		return waitSuccessfulExit(ctx, r.Engine, id, n)
 	}
-	return r.awaitReady(ctx, n, id)
+	err = r.awaitReady(ctx, n, id)
+	if err == nil && n.fresh {
+		r.mu.Lock()
+		r.fresh = append(r.fresh, n.name)
+		r.mu.Unlock()
+	}
+	return err
 }
 
 // awaitDependencies waits until all dependencies are as far as n asks of them.
@@ -392,6 +399,9 @@ func (r *run) act(ctx, swap context.Context, n *node, id string, desired *config
 			}
 		}
 		r.emit(n, "unchanged")
+		if err := r.noteStart(ctx, n, id); err != nil {
+			return "", false, err
+		}
 		return id, false, r.start(ctx, n, id)
 
 	case ActionRestart:
@@ -401,6 +411,7 @@ func (r *run) act(ctx, swap context.Context, n *node, id string, desired *config
 		}
 		n.begun = true
 		r.emit(n, "starting")
+		n.fresh = hasAfterStart(n)
 		return id, false, r.start(swap, n, id)
 
 	case ActionStart:
@@ -408,6 +419,9 @@ func (r *run) act(ctx, swap context.Context, n *node, id string, desired *config
 			ctx = swap
 		}
 		r.emit(n, "starting")
+		if err := r.noteStart(ctx, n, id); err != nil {
+			return "", false, err
+		}
 		return id, false, r.start(ctx, n, id)
 
 	case ActionRecreate:
@@ -456,6 +470,100 @@ func (r *run) succeeded(ctx context.Context, n *node, id string) (bool, error) {
 	return job.ExitCode == 0, nil
 }
 
+func hasAfterStart(n *node) bool { return n.svc.Hooks != nil && len(n.svc.Hooks.AfterStart) > 0 }
+
+// noteStart notes, before a container is started that may run already, whether
+// this starts it. It looks only for a service that has something to do then.
+func (r *run) noteStart(ctx context.Context, n *node, id string) error {
+	if !hasAfterStart(n) {
+		return nil
+	}
+	up, err := runs(ctx, r.Engine, id)
+	if err != nil {
+		return fmt.Errorf("service %q: read state before start: %w", n.name, err)
+	}
+	n.fresh = !up
+	return nil
+}
+
+// runs reports whether a start would leave the container as it is. One between
+// two restarts runs, as does a paused one.
+func runs(ctx context.Context, engine orchestrator.Engine, id string) (bool, error) {
+	status, err := engine.ServiceStatus(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if status == nil || status.State == "" {
+		return false, errors.New("the engine gave no state")
+	}
+	return status.State == "running" || status.State == "paused" || status.State == "restarting", nil
+}
+
+// AwaitHealthy waits for the health check of a service's container, if it has
+// one, for as long as it may take to decide.
+func AwaitHealthy(ctx context.Context, engine orchestrator.Engine, id, service string, svc *config.Service) error {
+	if !svc.HasHealthCheck() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, HealthWait(svc)+time.Second)
+	defer cancel()
+	return waitReady(ctx, engine, id, true, service, func(string) {})
+}
+
+// end settles the run and tells which services it leaves freshly started.
+func (r *run) end(ctx context.Context, err error) error {
+	if !r.Rollback {
+		err = r.finish(ctx, err)
+		r.tellStarted(r.fresh)
+		return err
+	}
+	// Which of the previous containers would have to be started to be back.
+	var down []replaced
+	for _, p := range r.previous {
+		if p.taken != nil || !p.running || !hasAfterStart(r.index[p.service]) {
+			continue
+		}
+		look, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownTimeout)
+		up, lerr := runs(look, r.Engine, p.id)
+		cancel()
+		if lerr == nil && !up {
+			down = append(down, p)
+		}
+	}
+	err = r.finish(ctx, err)
+	var back []string
+	var rolled *RolledBackError
+	var partly *RollbackError
+	switch {
+	case errors.As(err, &rolled):
+		back = rolled.Services
+	case errors.As(err, &partly):
+		back = partly.Restored
+	case len(r.failures) == 0:
+		r.tellStarted(r.fresh)
+		return err
+	}
+	var restored []string
+	for _, p := range down {
+		svc := r.index[p.service].svc
+		if slices.Contains(back, p.service) && AwaitHealthy(context.WithoutCancel(ctx), r.Engine, p.id, p.service, svc) == nil {
+			restored = append(restored, p.service)
+		}
+	}
+	r.tellStarted(restored)
+	return err
+}
+
+func (r *run) tellStarted(services []string) {
+	if r.Started == nil {
+		return
+	}
+	slices.Sort(services)
+	for _, name := range services {
+		r.Started(name)
+	}
+}
+
 func (r *run) start(ctx context.Context, n *node, id string) error {
 	if err := r.Engine.StartExisting(ctx, id); err != nil {
 		return &orchestrator.ResourceError{Operation: "start service " + n.name, Resource: r.container(n), ID: id, Err: err}
@@ -479,6 +587,7 @@ func (r *run) create(ctx context.Context, n *node, desired *config.Service) (str
 		return "", fmt.Errorf("service %q: %w", n.name, err)
 	}
 	n.unmoored = false
+	n.fresh = hasAfterStart(n)
 	r.mu.Lock()
 	r.started, r.created = append(r.started, id), append(r.created, n.name)
 	r.mu.Unlock()

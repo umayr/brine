@@ -26,7 +26,7 @@ import (
 // Nothing that says of a failure, an unknown outcome, an unread source or a
 // matter of security is one. ContainersSetAside is not: of an update that did
 // not end, it can be all that says a stack is down.
-var Optional = []Kind{StackNoBackup, ChangedOutside, DiskFull, TriggerExpired}
+var Optional = []Kind{StackNoBackup, ChangedOutside, DiskFull, TriggerExpired, NotNowForADay}
 
 // Severity is how bad a finding is. Unknown is its own severity: it is never
 // counted as failed and never as fine.
@@ -88,15 +88,18 @@ const (
 	SnapshotNotDeleted       Kind = "snapshot_not_deleted"
 	SnapshotRemovalUnknown   Kind = "snapshot_removal_unknown"
 	ChangedOutside           Kind = "changed_outside"
-	ApprovalWaiting          Kind = "approval_waiting"
-	ApprovalExpired          Kind = "approval_expired"
-	GitSyncFailed            Kind = "git_sync_failed"
-	AutoDeployFailed         Kind = "auto_deploy_failed"
-	AutoDeployRefused        Kind = "auto_deploy_refused"
-	AutoDeployUnknown        Kind = "auto_deploy_unknown"
-	MoveRunning              Kind = "move_running"
-	MoveWaiting              Kind = "move_waiting"
-	MoveUnknown              Kind = "move_unknown"
+	// NotNowForADay is automatic work of a stack that has been told not now for
+	// a day.
+	NotNowForADay     Kind = "not_now"
+	ApprovalWaiting   Kind = "approval_waiting"
+	ApprovalExpired   Kind = "approval_expired"
+	GitSyncFailed     Kind = "git_sync_failed"
+	AutoDeployFailed  Kind = "auto_deploy_failed"
+	AutoDeployRefused Kind = "auto_deploy_refused"
+	AutoDeployUnknown Kind = "auto_deploy_unknown"
+	MoveRunning       Kind = "move_running"
+	MoveWaiting       Kind = "move_waiting"
+	MoveUnknown       Kind = "move_unknown"
 
 	StackNoBackup Kind = "stack_no_backup"
 
@@ -300,6 +303,9 @@ type Facts struct {
 	DeploysRead Read
 	Deploys     []Deploy
 	Noted       []Noted
+	// NotNowWaits are the stacks, by "host/name", whose automatic work waits to
+	// ask again after a "not now".
+	NotNowWaits map[string]bool
 	// JobRuns is what is known of the runs of each stack's jobs. A stack that is
 	// not in it has none, and its job containers are all there is to go by.
 	JobRuns map[store.StackID]deploys.StackRuns
@@ -425,6 +431,7 @@ func Judge(f Facts, now time.Time) Result {
 	out = append(out, j.triggerFindings()...)
 	out = append(out, j.backupFindings()...)
 	out = append(out, j.noBackupFindings()...)
+	out = append(out, j.notNowFindings()...)
 	out = append(out, j.hostFindings()...)
 	out = slices.DeleteFunc(out, func(f Finding) bool { return j.Off[f.Kind] && slices.Contains(Optional, f.Kind) })
 	j.identify(out)

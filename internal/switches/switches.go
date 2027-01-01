@@ -30,11 +30,12 @@ const (
 	WarnChangedOutside Name = "warn-changed-outside"
 	WarnDiskFull       Name = "warn-disk-full"
 	WarnTriggerExpired Name = "warn-trigger-expired"
+	WarnNotNow         Name = "warn-not-now"
 )
 
 // warning is whether n turns a warning on or off.
 func warning(n Name) bool {
-	return n == WarnNoBackup || n == WarnChangedOutside || n == WarnDiskFull || n == WarnTriggerExpired
+	return n == WarnNoBackup || n == WarnChangedOutside || n == WarnDiskFull || n == WarnTriggerExpired || n == WarnNotNow
 }
 
 // The defaults of the backup schedule.
@@ -120,6 +121,7 @@ type document struct {
 	WarnChangedOutside *bool `json:"warnChangedOutside,omitempty"`
 	WarnDiskFull       *bool `json:"warnDiskFull,omitempty"`
 	WarnTriggerExpired *bool `json:"warnTriggerExpired,omitempty"`
+	WarnNotNow         *bool `json:"warnNotNow,omitempty"`
 }
 
 func (d *document) field(n Name) **bool {
@@ -142,6 +144,8 @@ func (d *document) field(n Name) **bool {
 		return &d.WarnDiskFull
 	case WarnTriggerExpired:
 		return &d.WarnTriggerExpired
+	case WarnNotNow:
+		return &d.WarnNotNow
 	}
 	return &d.Console
 }

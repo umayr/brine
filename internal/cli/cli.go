@@ -79,6 +79,11 @@ type call struct {
 	tail            int
 	stack, id, verb string
 	job, jobRun     string
+
+	// anyway are the services --stop-anyway names, and asked those that said not
+	// now to a request Brine refused.
+	anyway []string
+	asked  []notNow
 }
 
 // Whether a command is of a stack. One that is may leave it out in the folder of
@@ -115,6 +120,29 @@ func limits(f *flag.FlagSet, c *call) {
 	f.DurationVar(&c.timeout, "timeout", 30*time.Minute, "how long to wait for the end")
 }
 
+// anyway adds --stop-anyway to a command that stops something.
+func anyway(f *flag.FlagSet, c *call) {
+	f.Func("stop-anyway", "stop these services though they say not now, as game,web", func(names string) error {
+		c.anyway = append(c.anyway, strings.Split(names, ",")...)
+		return nil
+	})
+}
+
+// body is that of a request that stops something: its fields and what
+// --stop-anyway names, or nothing.
+func (c *call) body(fields map[string]any) any {
+	if len(c.anyway) > 0 {
+		if fields == nil {
+			fields = map[string]any{}
+		}
+		fields["stop_anyway"] = c.anyway
+	}
+	if fields == nil {
+		return nil
+	}
+	return fields
+}
+
 var commands = []command{
 	{name: "login", args: "[ADDRESS]", most: 1, local: true, run: login,
 		does: "save the address of Brine and a token; asks for the token, or reads it from stdin"},
@@ -125,6 +153,7 @@ var commands = []command{
 	{name: "diff", args: "[STACK]", stack: stackOrAll, run: diff, flags: limits, does: "show what a deploy of the files in a stack's folder would change"},
 	{name: "deploy", args: "[STACK]", stack: stackOrAll, run: deploy, does: "push a stack's folder, then plan, ask and apply", flags: func(f *flag.FlagSet, c *call) {
 		limits(f, c)
+		anyway(f, c)
 		f.StringVar(&c.message, "m", "", "commit every change in the folder with this message first")
 		f.BoolVar(&c.yes, "yes", false, "do not ask")
 	}},
@@ -143,18 +172,29 @@ var commands = []command{
 	{name: "open", args: "[STACK]", stack: oneStack, run: open, does: "open the stack's page in the browser"},
 
 	{name: "plan", args: "[STACK]", stack: oneStack, run: plan, flags: limits, does: "show what a deploy would change, and the ID to apply it by"},
-	{name: "apply", args: "[STACK] PLAN-ID", stack: oneStack, least: 1, most: 1, run: apply, flags: waits, does: "apply the stack's latest plan"},
+	{name: "apply", args: "[STACK] PLAN-ID", stack: oneStack, least: 1, most: 1, run: apply, does: "apply the stack's latest plan", flags: func(f *flag.FlagSet, c *call) {
+		waits(f, c)
+		anyway(f, c)
+	}},
 	{name: "update", args: "[STACK]", stack: oneStack, run: update, does: "pull newer images and deploy them", flags: func(f *flag.FlagSet, c *call) {
 		waits(f, c)
+		anyway(f, c)
 		f.BoolVar(&c.noRollback, "no-rollback", false, "leave a failed update as it is; needed where the host cannot roll back")
 	}},
 	{name: "goback", args: "[STACK]", stack: oneStack, run: goBack, does: "deploy the earlier version again, after asking", flags: func(f *flag.FlagSet, c *call) {
 		limits(f, c)
+		anyway(f, c)
 		f.StringVar(&c.to, "to", "", "the request of the deploy to go back to, as history shows it")
 		f.BoolVar(&c.yes, "yes", false, "do not ask")
 	}},
-	{name: "restart", args: "[STACK]", stack: oneStack, run: lifecycle, flags: limits, does: "restart a stack"},
-	{name: "stop", args: "[STACK]", stack: oneStack, run: lifecycle, flags: limits, does: "stop a stack"},
+	{name: "restart", args: "[STACK]", stack: oneStack, run: lifecycle, flags: func(f *flag.FlagSet, c *call) {
+		limits(f, c)
+		anyway(f, c)
+	}, does: "restart a stack"},
+	{name: "stop", args: "[STACK]", stack: oneStack, run: lifecycle, flags: func(f *flag.FlagSet, c *call) {
+		limits(f, c)
+		anyway(f, c)
+	}, does: "stop a stack"},
 	{name: "start", args: "[STACK]", stack: oneStack, run: lifecycle, flags: limits, does: "start a stopped stack"},
 
 	{name: "jobs", args: "[STACK]", stack: oneStack, run: jobs, does: "list a stack's jobs, and when its data is saved"},
@@ -163,7 +203,10 @@ var commands = []command{
 		limits(f, c)
 	}},
 	{name: "job log", args: "[STACK] JOB [RUN]", stack: oneStack, least: 1, most: 2, run: jobLog, does: "print what a job's latest run wrote, or that run's"},
-	{name: "backup", args: "[STACK]", stack: oneStack, run: backup, flags: waits, does: "back the stack up now"},
+	{name: "backup", args: "[STACK]", stack: oneStack, run: backup, flags: func(f *flag.FlagSet, c *call) {
+		waits(f, c)
+		anyway(f, c)
+	}, does: "back the stack up now"},
 	{name: "snapshots", args: "[STACK]", stack: oneStack, run: snapshots, does: "list a stack's saved data"},
 
 	{name: "routines", run: listRoutines, does: "list the routines over several stacks"},
@@ -261,10 +304,13 @@ func Run(ctx context.Context, args []string, env Env) int {
 		code = f.code
 		if c.json {
 			// On one line, as logs print.
-			if data, err := encode(change{Stack: c.stack, Action: c.verb, Job: c.job, Run: c.jobRun, RequestID: c.id, Outcome: outcomes[f.code], Error: f.text}, ""); err == nil {
+			if data, err := encode(change{Stack: c.stack, Action: c.verb, Job: c.job, Run: c.jobRun, RequestID: c.id, Outcome: outcomes[f.code], Error: f.text, details: details{Asked: c.asked}}, ""); err == nil {
 				_, _ = env.Out.Write(data)
 			}
 		} else {
+			for _, app := range c.asked {
+				fmt.Fprintln(env.Err, safe(app.line()))
+			}
 			fmt.Fprintf(env.Err, "error: %s\n", safe(f.text))
 		}
 	}
@@ -415,6 +461,7 @@ func (c *call) changing(err error) error {
 	var link *linkError
 	switch {
 	case errors.As(err, &said) && (said.status/100 == 4 && said.status != 408 || said.brine && (said.status == 408 || said.status == 503)):
+		c.asked = said.asked
 		return &failure{exitRefused, said.text}
 	case errors.As(err, &said) && said.status/100 == 3:
 		return &failure{exitFailed, said.text}

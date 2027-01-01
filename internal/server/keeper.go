@@ -291,7 +291,7 @@ func (k *keeper) request(s keptSample, action hostdeploy.Action, services []stri
 	defer func() { k.mu.Lock(); k.requests--; k.mu.Unlock() }()
 	err = k.work.Request(k.ctx, s.stack, action, services, alone)
 	// A job is in the way: nothing was tried.
-	if held := (*hostdeploy.JobsError)(nil); errors.As(err, &held) {
+	if held := (*hostdeploy.HeldError)(nil); errors.As(err, &held) {
 		k.mu.Lock()
 		k.blocked[key] = k.now().Add(keepJobPause)
 		k.mu.Unlock()
