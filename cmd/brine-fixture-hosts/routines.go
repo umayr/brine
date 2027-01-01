@@ -63,7 +63,7 @@ func (f fakeDoes) Plan(_ context.Context, _ routines.Person, m routines.Target, 
 	default:
 		it.Changes = []string{"recreate container " + m.Name}
 		plan := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{{
-			Verb: "recreate", Resource: &agentapi.PlanResource{Kind: "container", Name: m.Name, Service: "web"},
+			Verb: "recreate", Resource: &agentapi.DeployResource{Kind: "container", Name: m.Name, Service: "web"},
 			Fields: []*agentapi.PlannedField{{Name: "image", Before: "example/" + m.Name + ":1.118.0", After: "example/" + m.Name + ":1.119.1"}},
 		}}}
 		id := requestID()
