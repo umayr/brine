@@ -186,8 +186,9 @@ CREATE TABLE IF NOT EXISTS trigger_validation(trigger_id TEXT PRIMARY KEY,window
 type triggers struct{ *database }
 
 // listed leaves out rows of the action "backup", which the table may hold and no
-// trigger has: they are not listed, run or counted.
-const listed = `json_extract(CAST(config AS TEXT),'$.action')<>'backup'`
+// trigger has: they are not listed, run or counted. A routine's address is not
+// among the stacks' triggers either.
+const listed = `json_extract(CAST(config AS TEXT),'$.action') NOT IN ('backup','routine')`
 
 func (s *triggers) Triggers(ctx context.Context) ([]Trigger, error) {
 	return records[Trigger](ctx, s.db, "SELECT config FROM triggers WHERE "+listed+" ORDER BY id")
@@ -262,7 +263,7 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 			if e := one(ctx, tx, "SELECT config,secret FROM triggers WHERE id=?", t.ID).into(jsonColumn{&old}, &sealed); e != nil {
 				return e
 			}
-			if (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version {
+			if old.Action == ActionRoutine || (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version {
 				return ErrConflict
 			}
 			// A credential may not silently gain a different action, stack, or target.

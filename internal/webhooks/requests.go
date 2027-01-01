@@ -61,7 +61,8 @@ type requests struct {
 func (s *requests) Requests(ctx context.Context, triggerID string) ([]IncomingRequest, error) {
 	const newest = " ORDER BY created DESC,id LIMIT 200"
 	if triggerID == "" {
-		return records[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests"+newest)
+		// The deliveries to a routine's address are shown as its runs.
+		return records[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE json_extract(CAST(binding AS TEXT),'$.action') IS NOT 'routine'"+newest)
 	}
 	return records[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE trigger_id=?"+newest, triggerID)
 }
@@ -114,13 +115,22 @@ func (s *requests) LastRequest(ctx context.Context, triggerID string) (*Incoming
 // It refuses with ErrBusy while the stack has an outcome nobody knows; other
 // work is waited for.
 func (s *requests) QueueStep(ctx context.Context, t Trigger) (IncomingRequest, error) {
+	return s.QueueStepAs(ctx, NewRequestID(), t)
+}
+
+// NewRequestID is the ID of a request that is yet to be queued.
+func NewRequestID() string { return newID("req_") }
+
+// QueueStepAs is QueueStep under an ID that the caller has already written
+// down, so that after a restart it is known whether the step was queued.
+func (s *requests) QueueStepAs(ctx context.Context, id string, t Trigger) (IncomingRequest, error) {
 	t.Step = true
 	var none IncomingRequest
 	if s.incoming.stopped() {
 		return none, errStorage
 	}
 	now := s.now()
-	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, Status: StatusAccepted, Reason: ReasonRunStep, Binding: t, CreatedAt: now, UpdatedAt: now}
+	r := IncomingRequest{ID: id, TriggerID: t.ID, Status: StatusAccepted, Reason: ReasonRunStep, Binding: t, CreatedAt: now, UpdatedAt: now}
 	r.IdempotencyKey = "now:" + r.ID
 	e := s.inTx(ctx, func(tx *sql.Tx) error {
 		if e := queueRoom(ctx, tx); e != nil {

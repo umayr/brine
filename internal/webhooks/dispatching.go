@@ -152,7 +152,7 @@ func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingReq
 		}
 		t := w.Binding
 		_, late := t.late(w.since(), s.now())
-		if late || !w.held && (s.on() || !t.signed()) && w.running < perTarget && !(t.Schedule != nil && s.busy(ctx, t)) {
+		if late || !w.held && (s.on() || !t.signed()) && w.running < perTarget && !((t.Schedule != nil || t.Step) && s.busy(ctx, t)) {
 			return w.IncomingRequest, nil
 		}
 	}
