@@ -84,9 +84,9 @@ func (r *Record) NotNowDeclined() *HeldError {
 	return &HeldError{NotNow: true, Asked: asked}
 }
 
-// saidNo are the services that said no to a request on host, or whose
-// beforeStop job ended one, and have not agreed to one since, from records
-// newest first.
+// saidNo are the services that said no to a request on host and have not agreed
+// to one since, from records newest first. A failed beforeStop job is not a no:
+// see hookFailed.
 func saidNo(records []*Record, on string) []NotNow {
 	var out []NotNow
 	seen := map[string]bool{}
@@ -94,8 +94,8 @@ func saidNo(records []*Record, on string) []NotNow {
 		if r.Host != on || r.State == StateReviewed {
 			continue
 		}
-		for _, n := range slices.Concat(r.NotNow(), r.Anyway, r.FailedBeforeStop()) {
-			if !seen[n.Service] {
+		for _, n := range append(r.NotNow(), r.Anyway...) {
+			if !n.Failed && !seen[n.Service] {
 				seen[n.Service], out = true, append(out, n)
 			}
 		}
@@ -105,9 +105,6 @@ func saidNo(records []*Record, on string) []NotNow {
 		if plan, err := PlanOf(r); err == nil {
 			for _, a := range plan.GetAsks() {
 				seen[a.GetService()] = true
-			}
-			for _, service := range beforeStopOf(plan, "") {
-				seen[service] = true
 			}
 		}
 	}
@@ -191,6 +188,11 @@ func (s *Service) goingAnyway(rec *Record, names []string) ([]NotNow, error) {
 		return nil, err
 	}
 	said := saidNo(records, rec.Host)
+	// What a beforeStop job failed for is gone past only by the same request,
+	// sent next.
+	if last := lastSent(records, rec.Host); last != nil && last.sameRequest(rec) {
+		said = append(last.hookFailed(), said...)
+	}
 	var out []NotNow
 	for _, name := range names {
 		i := slices.IndexFunc(said, func(n NotNow) bool { return n.Service == name })

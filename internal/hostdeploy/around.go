@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/umayr/brine/dill/host"
@@ -48,7 +49,39 @@ func (r *Record) FailedBeforeStop() []NotNow {
 	for _, service := range beforeStopOf(plan, job) {
 		out = append(out, NotNow{Service: service, Job: job, Failed: true})
 	}
+	// Those passed over already are again, or the same request would end at them.
+	for _, n := range r.Anyway {
+		if out != nil && n.Failed && !slices.ContainsFunc(out, func(o NotNow) bool { return o.Service == n.Service }) {
+			out = append(out, n)
+		}
+	}
 	return out
+}
+
+// hookFailed are the services that r, or what it went on from, found a
+// beforeStop job of failing.
+func (r *Record) hookFailed() []NotNow {
+	if no := r.NotNowDeclined(); no != nil {
+		return slices.DeleteFunc(no.Asked, func(n NotNow) bool { return !n.Failed })
+	}
+	return r.FailedBeforeStop()
+}
+
+// lastSent is the newest request on host that arrived and acts on containers, or
+// nil: records are newest first.
+func lastSent(records []*Record, on string) (last *Record) {
+	for _, r := range records {
+		if r.Host == on && r.State != StateReviewed && !r.Fenced && !IsJob(r.ActionName()) && (last == nil || r.Sent().After(last.Sent())) {
+			last = r
+		}
+	}
+	return last
+}
+
+// sameRequest reports whether r asks for what o did.
+func (r *Record) sameRequest(o *Record) bool {
+	a, b := r.request(), o.request()
+	return r.ActionName() == o.ActionName() && r.GoBack == o.GoBack && slices.Equal(a.GetServices(), b.GetServices()) && maps.Equal(a.GetRestore(), b.GetRestore())
 }
 
 // beforeStopOf are the services whose beforeStop jobs the plan runs: those of

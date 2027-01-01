@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -88,5 +89,74 @@ func TestAJobRunInAServiceNeedsNoImage(t *testing.T) {
 	}
 	if got := ids(look(t, s).Kept()); !slices.Contains(got, "8") {
 		t.Error("clean-up does not keep it: ", got)
+	}
+}
+
+// A person goes ahead over a failed beforeStop job by sending the same request
+// again, and names every service whose job it passes over.
+func TestAFailedBeforeStopIsPassedOverByTheSameRequest(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	s, in := setup(t, f)
+	owner := signedIn(t, auth.RoleOwner)
+	f.plan.GetPlan().Hooks = []*agentapi.PlannedHook{
+		{Phase: "beforeStop", Job: "save", Services: []string{"game"}},
+		{Phase: "beforeStop", Job: "drain", Services: []string{"web"}},
+	}
+	fails := func(outcome Outcome, state string, jobs ...string) {
+		result := &agentapi.DeployResult{Outcome: string(outcome), Reason: string(host.ReasonJobFailed)}
+		for _, job := range jobs {
+			result.Steps = append(result.Steps, &agentapi.DeployStep{Kind: "exec", State: state, Resource: &agentapi.DeployResource{Kind: "job", Name: job}})
+		}
+		f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: result}}}}
+	}
+	send := func(action Action, anyway ...string) (*Record, error) {
+		t.Helper()
+		in := in
+		in.Action = action
+		rec := planAs(t, s, owner, in)
+		ask := applyIn(rec, in)
+		ask.StopAnyway = anyway
+		run, err := s.Apply(owner, ask)
+		if err != nil {
+			return nil, err
+		}
+		wait(t, run)
+		return s.Store.Load(rec.StackID, rec.RequestID)
+	}
+	refused := func(why string, action Action, anyway ...string) {
+		t.Helper()
+		sent := f.applies
+		_, err := send(action, anyway...)
+		var held *HeldError
+		if !errors.As(err, &held) || !held.NotNow || f.applies != sent {
+			t.Fatalf("%s: %v, sent %d", why, err, f.applies-sent)
+		}
+	}
+
+	fails(OutcomeFailed, "failed", "save")
+	_, err := send(ActionUp)
+	testutil.OK(t, err)
+	refused("another request", ActionStop, "game")
+	refused("a job that did not fail", ActionUp, "web")
+
+	// The next job fails too: going on names both.
+	fails(OutcomeFailed, "failed", "save", "drain")
+	second, err := send(ActionUp, "game")
+	testutil.OK(t, err)
+	if got := NotNowNames(second.FailedBeforeStop()); !slices.Equal(got, []string{"web", "game"}) {
+		t.Fatal(got)
+	}
+	f.apply = done()
+	_, err = send(ActionUp, "web", "game")
+	testutil.OK(t, err)
+	refused("it has gone ahead since", ActionUp, "game")
+
+	// A command that may still be running is not gone past.
+	fails(OutcomeUnknown, "unknown", "save")
+	unknown, err := send(ActionUp)
+	testutil.OK(t, err)
+	if got := unknown.FailedBeforeStop(); got != nil || unknown.MayGoAnyway() {
+		t.Fatalf("its end is unknown: %v", got)
 	}
 }
