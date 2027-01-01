@@ -166,7 +166,11 @@ var commands = []command{
 	{name: "backup", args: "[STACK]", stack: oneStack, run: backup, flags: waits, does: "back the stack up now"},
 	{name: "snapshots", args: "[STACK]", stack: oneStack, run: snapshots, does: "list a stack's saved data"},
 
-	{name: "runs", args: "[ID]", most: 1, run: savedRuns, does: "list the saved runs over several stacks, or show one"},
+	{name: "routines", run: listRoutines, does: "list the routines over several stacks"},
+	{name: "run", args: "NAME", least: 1, most: 1, run: runRoutine, does: "plan a routine, ask, and follow it to its end", flags: func(f *flag.FlagSet, c *call) {
+		f.DurationVar(&c.timeout, "timeout", 2*time.Hour, "how long to wait for the end")
+		f.BoolVar(&c.yes, "yes", false, "do not ask")
+	}},
 
 	{name: "version", local: true, run: version, does: "print the version"},
 }
@@ -426,6 +430,9 @@ func (c *call) unknown(why string) error {
 
 // what names what the command does.
 func (c *call) what() string {
+	if c.verb == "run" {
+		return "routine"
+	}
 	if c.job != "" && c.verb == "job run" {
 		return "job " + c.job
 	}
@@ -434,6 +441,9 @@ func (c *call) what() string {
 
 // look is the command that shows what became of this one.
 func (c *call) look() string {
+	if c.verb == "run" {
+		return "brinectl routines"
+	}
 	if c.job != "" {
 		return "brinectl jobs " + c.stack
 	}

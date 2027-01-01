@@ -73,6 +73,9 @@ func (s *Server) applySettingsFile() error {
 	if store, ok := s.history.(*metricshistory.Store); ok && f.MetricsHistory.Keep != nil {
 		store.Fix(f.MetricsHistory.Keep.Days())
 	}
+	if err := s.applyRoutines(); err != nil {
+		return err
+	}
 	return s.applyAlerts()
 }
 

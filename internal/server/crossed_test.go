@@ -98,11 +98,11 @@ func TestWhatIsAskedByNameActsOnThatStackOnly(t *testing.T) {
 		t.Fatalf("group: %+v", groups)
 	}
 
-	answered(t, f, http.MethodPost, "/api/runs", asJSON, `{"name":"r","action":"start","stacks":["local/a"]}`)
-	runList, err := f.s.runs.List()
+	answered(t, f, http.MethodPost, "/api/routines", asJSON, `{"name":"r","steps":[{"action":"start","on":["local/a"]}]}`)
+	saved, err := f.s.routines.List()
 	testutil.OK(t, err)
-	if len(runList) != 1 || len(runList[0].Run.Stacks) != 1 || runList[0].Run.Stacks[0].Stack != "b" {
-		t.Fatalf("run: %+v", runList)
+	if len(saved) != 1 || len(saved[0].Routine.Steps[0].On) != 1 || saved[0].Routine.Steps[0].On[0].Stack != "b" {
+		t.Fatalf("routine: %+v", saved)
 	}
 
 	created := time.Unix(2, 0)

@@ -435,7 +435,7 @@ func main() {
 	p := brinetest.Open(dir, st, gr, service)
 	pages := web.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Auth: authn, Audit: p.Audit, Deploys: service, Secrets: manager, RegistryLogins: logins,
-		Destinations: p.Destinations, Repos: p.Repos, Catalogs: p.Catalogs, Agents: p.Agents, Groups: p.Groups, Runs: p.Runs, Moves: p.Moves, Versions: p.Versions,
+		Destinations: p.Destinations, Repos: p.Repos, Catalogs: p.Catalogs, Agents: p.Agents, Groups: p.Groups, Routines: p.Routines, Moves: p.Moves, Versions: p.Versions,
 		RepositoryMoved: func(store.StackID) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: deployTimeout, Dev: *dev,
 		Hidden: hidden.Open(filepath.Join(dir, hidden.File)),
 	}

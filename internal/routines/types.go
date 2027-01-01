@@ -1,0 +1,189 @@
+// Package routines keeps saved routines, steps over several stacks in order,
+// and what each run of one did. It does no work of its own: what a step does to
+// a stack is an ordinary request of that stack, with all its checks, and a
+// routine keeps only the order and each request's ID.
+package routines
+
+import (
+	"time"
+
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
+)
+
+// The actions a step can have.
+const (
+	Deploy  = "deploy" // a plan of the stack's files, applied
+	Update  = "update"
+	Restart = "restart"
+	Stop    = "stop"
+	Start   = "start"
+	Backup  = "backup"
+	Job     = "job" // a job of the stack, by name
+)
+
+// Actions are all of them, in the order they are offered.
+var Actions = []string{Deploy, Update, Restart, Stop, Start, Backup, Job}
+
+// What follows when a stack of a step does not succeed: it failed or was
+// refused, its outcome is not known or it waits for a second person. After the
+// last two nothing more is sent to that stack.
+const (
+	StopHere = "stop"     // nothing more is sent
+	GoOn     = "continue" // the next stack, and the next step
+)
+
+// Bounds. The whole file is rewritten at every change, which these keep small.
+const (
+	MaxRoutines = 50
+	MaxSteps    = 20
+	// MaxTargets is over all steps of a routine.
+	MaxTargets = 100
+	// history is how many runs of a routine are kept.
+	history = 10
+)
+
+// Routine is a saved routine.
+type Routine struct {
+	ID       string                  `json:"id"`
+	Name     string                  `json:"name"`
+	Steps    []Step                  `json:"steps"`
+	Schedule *webhooks.DailySchedule `json:"schedule,omitempty"`
+	// Version goes up with every change.
+	Version   int       `json:"version"`
+	UpdatedAt time.Time `json:"updated_at"`
+	// FromFile says that the settings file names the routine, so Brine cannot
+	// change or delete it.
+	FromFile bool `json:"from_file,omitempty"`
+}
+
+// Step does one thing to stacks, one after the other.
+type Step struct {
+	Action    string   `json:"action"`
+	On        []Target `json:"on"`
+	OnFailure string   `json:"on_failure"`
+}
+
+// Target is a stack of a step, or a job of one. Identity is the stack's in
+// triggers, webhooks.StackID, and TargetID is where it deployed when the routine
+// was saved, which a scheduled step never leaves.
+type Target struct {
+	Stack store.StackID `json:"stack"`
+	// Name is the stack's name when the routine was saved, to show once it is gone.
+	Name     string `json:"name"`
+	Identity string `json:"stack_id"`
+	TargetID string `json:"target_id,omitempty"`
+	// Job is set in a step with the action Job.
+	Job string `json:"job,omitempty"`
+}
+
+// State is where a run or a part of it is.
+type State string
+
+// The states of a run.
+const (
+	Planning State = "planning"
+	Planned  State = "planned" // everything is planned and nothing was sent
+	Blocked  State = "blocked" // something could not be planned, so nothing can be sent
+	Running  State = "running"
+	Done     State = "done"
+	// Failed is also a run that went on after a failure to its last step.
+	Failed      State = "failed"
+	Stopped     State = "stopped"     // by a person
+	Interrupted State = "interrupted" // Brine stopped in the middle
+	// Skipped is a scheduled time that passed without a run, and a stack that an
+	// update leaves stopped.
+	Skipped State = "skipped"
+)
+
+// The states of an item, besides Planned, Running, Failed and Skipped.
+const (
+	Pending   State = "pending"
+	UpToDate  State = "up_to_date" // nothing newer, so nothing is sent
+	Succeeded State = "succeeded"
+	Refused   State = "refused"
+	Waiting   State = "waiting" // for a second person
+	Unknown   State = "unknown"
+	NotRun    State = "not_run"
+)
+
+// Cause is what started a run.
+type Cause string
+
+const (
+	ByPerson   Cause = "person"
+	BySchedule Cause = "schedule"
+)
+
+// Person is who plans and starts a run by hand.
+type Person struct {
+	// By is auth.Who's name, and Name and Via what the audit log records.
+	By, Name, Via string
+	// Below is the role of an account below owner.
+	Below string
+}
+
+// Run is one time that a routine was planned or run. Its items are those of all
+// steps in order: a step with three stacks has three.
+type Run struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"` // of the routine
+	Cause   Cause  `json:"cause"`
+	Person  Person `json:"person,omitzero"`
+	// Continues is the run whose remaining items this one does.
+	Continues string    `json:"continues,omitempty"`
+	At        time.Time `json:"at"`
+	Ended     time.Time `json:"ended,omitzero"`
+	State     State     `json:"state"`
+	Reason    string    `json:"reason,omitempty"`
+	Items     []Item    `json:"items"`
+}
+
+// Item is what a run does to one stack.
+type Item struct {
+	// Step is the index of its step in the routine.
+	Step   int    `json:"step"`
+	Action string `json:"action"`
+	// Stack is the stack's name when the item was made, and ID the stack's.
+	Stack string        `json:"stack"`
+	ID    store.StackID `json:"id"`
+	Host  string        `json:"host,omitempty"`
+	// Job is that of a job step, or the backup job reviewed, "" for a save of
+	// the stack's data.
+	Job       string `json:"job,omitempty"`
+	OnFailure string `json:"on_failure"`
+
+	State State `json:"state"`
+	// Reason is a fixed word, and Words what the stack's page would say of it.
+	Reason  string    `json:"reason,omitempty"`
+	Words   string    `json:"words,omitempty"`
+	Started time.Time `json:"started,omitzero"`
+	Ended   time.Time `json:"ended,omitzero"`
+	// RequestID names the stack's own record of the request: a deploy's, or that
+	// of a queued request ("req_…").
+	RequestID string `json:"request_id,omitempty"`
+	// Changes is what the reviewed plan would do, by resource, without values.
+	Changes []string `json:"changes,omitempty"`
+	// Crashed is set on an update of a stack that had crashed.
+	Crashed bool `json:"crashed,omitempty"`
+}
+
+// View is a routine with its runs, newest first.
+type View struct {
+	Routine
+	Runs []Run `json:"runs"`
+}
+
+// Active reports whether Brine is working on the run.
+func (r Run) Active() bool { return r.State == Planning || r.State == Running }
+
+// CanContinue reports whether what is left of the run can be planned again: it
+// did not get to its end, or something in it failed.
+func (r Run) CanContinue() bool {
+	return r.State == Failed || r.State == Stopped || r.State == Interrupted
+}
+
+// Settled is an item that lets the routine go on whatever its step says.
+func (i Item) Settled() bool {
+	return i.State == Succeeded || i.State == UpToDate || i.State == Skipped
+}

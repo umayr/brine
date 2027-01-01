@@ -53,7 +53,7 @@ func (h *Handler) refusal(r *http.Request, status int, why string) *refusedData 
 	}
 	// The list it would be in, unless that is what was refused.
 	section, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	if rest != "" && slices.Contains([]string{"stacks", "containers", "resources", "hosts", "activity", "runs", "recipes", "repositories", "settings"}, section) {
+	if rest != "" && slices.Contains([]string{"stacks", "containers", "resources", "hosts", "activity", "routines", "recipes", "repositories", "settings"}, section) {
 		d.Back, d.BackTo = "/"+section, strings.ToUpper(section[:1])+section[1:]
 	}
 	d.pageData = h.head(r, cmp.Or(section, "dashboard"))

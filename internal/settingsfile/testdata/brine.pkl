@@ -19,6 +19,16 @@ groups {
   }
 }
 
+routines {
+  ["Nightly backup"] {
+    schedule { at = "04:00" } // daily; with day = "sun", weekly
+    steps {
+      new { backup { "local/files"; "local/photos" }; onFailure = "continue" }
+      new { job { "local/offsite/backup" } }
+    }
+  }
+}
+
 metrics = true
 
 alerts {

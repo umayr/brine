@@ -1,0 +1,14 @@
+{{/* ui/pick-chip and ui/pick-menu: things chosen from many, as chips in the order they were chosen, and a + that opens
+     the rest to tick. They stand in a .ui-picks, which routine-form.js keeps in step. A chip sends Value as Field; the
+     ticks send nothing. The menu has ID (ends its ids), N (the step it belongs to, in its name) and Options (Value, Name,
+     Picked). */ -}}
+{{define "ui/pick-chip"}}<span class="ui-picks-chip" data-chip="{{.Value}}"><input type="hidden" name="{{.Field}}" value="{{.Value}}"><span>{{.Name}}</span><button type="button" aria-label="Remove {{.Name}}" data-chip-remove>{{icon "x"}}</button></span>{{end}}
+
+{{define "ui/pick-menu"}}<div class="ui-menu">
+  <button type="button" id="add-{{.ID}}" name="add-{{.ID}}" class="ui-button ui-button-ghost" data-opens aria-expanded="false" aria-controls="picks-{{.ID}}" aria-label="Add stacks to step {{.N}}" data-step-named>{{icon "plus"}}</button>
+  <div class="ui-menu-pop" id="picks-{{.ID}}" hidden>
+    {{if gt (len .Options) 8}}<label class="ui-filter">{{icon "search"}}<input type="search" form="" aria-label="Filter stacks" placeholder="Filter stacks" autocomplete="off" data-picks-filter></label>{{end}}
+    {{range .Options}}<label class="ui-menu-item" data-pick><input type="checkbox" class="ui-checkbox" form="" value="{{.Value}}" data-name="{{.Name}}"{{if .Picked}} checked{{end}}><span>{{.Name}}</span></label>
+    {{else}}<p>No stacks</p>{{end}}
+  </div>
+</div>{{end}}
