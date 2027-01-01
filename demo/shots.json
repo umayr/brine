@@ -17,6 +17,7 @@
   "files-restore": "One earlier version of a stack's files with its difference and Restore",
   "variables": "Variables of a stack",
   "secrets": "The Secrets panel of a stack: one set, one missing",
+  "provider": "Settings, Secrets: the form that connects Vault",
   "secret-bind": "Binding a secret to a provider, or typing its value",
   "jobs": "The Jobs tab with a job and its last run open",
   "image-update": "The update line of a stack and its rule",

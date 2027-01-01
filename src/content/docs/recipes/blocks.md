@@ -32,10 +32,6 @@ The ports listen on `127.0.0.1` only. To reach one from another machine, change 
 
 Only an owner has building blocks.
 
-:::caution
-The **PostgreSQL Database** block holds the password `changeme`. Use a [secret](/stacks/secrets/) before you deploy it.
-:::
-
 1. In the editor, put the cursor where the piece belongs.
 2. Press **Insert block** and pick one.
 
@@ -44,11 +40,14 @@ The **PostgreSQL Database** block holds the password `changeme`. Use a [secret](
 | **Simple Web Service**, **PostgreSQL Database**, **Redis Cache** | Inside `services` |
 | **Health Check**, **Resource Limits**, **Traefik Labels** | Inside one service |
 
-For PostgreSQL or Redis, also declare the volume beside `services`:
+For PostgreSQL or Redis, also declare what the block uses beside `services`:
 
 ```pkl
 volumes { ["pgdata"] {} } // Redis: ["redisdata"]
+secrets { "postgres-password" } // PostgreSQL only
 ```
+
+Then [give the secret its value](/stacks/secrets/#type-its-value).
 
 ## Add backups
 
@@ -78,7 +77,7 @@ The web service has no health check, so [add one](/recipes/services/#check-its-h
 <details>
 <summary>Keep your own block</summary>
 
-Open **Building blocks** and press **New**. Fill in **Name**, **Category**, **Description** and **Pkl fragment**, then press **Create**.
+In the editor, press **Insert block → New building block**. Fill in **Name**, **Category**, **Description** and **Pkl fragment**, then press **Create**.
 
 A block is a copy: changing it later changes no stack. For one definition that many stacks follow, [share a file](/recipes/sharing/). A deleted starter block does not come back.
 

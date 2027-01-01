@@ -278,6 +278,16 @@ export const pictures = {
     return { parts: [panel] };
   },
 
+  provider: async ({ page }) => {
+    await page.go('/settings/secrets');
+    await button(page, 'Add provider').click();
+    await page.getByLabel('Name', { exact: true }).fill('apps');
+    await page.locator('#provider-vault-endpoint').fill('https://vault.example.com');
+    await page.locator('#provider-vault-path').fill('brine');
+    await page.settle();
+    return { height: await downTo(page, page.locator('#add-provider button[type=submit]')) };
+  },
+
   'secret-bind': async ({ page }) => {
     await page.go('/stacks/nas/git?tab=variables');
     const panel = page.locator('section.stack-part', { has: page.locator('#stack-secrets-title') });
@@ -432,7 +442,7 @@ export const pictures = {
 
   'compose-convert': async ({ page }) => {
     await page.go('/stacks/new');
-    await page.locator('main').getByText(/^Paste Compose/).first().click();
+    await page.getByRole('tab', { name: 'Compose' }).click();
     await page.getByLabel('Compose file').fill(COMPOSE);
     await page.locator('#compose-stack-name').fill('paperless');
     await page.getByRole('radio', { name: 'No, it is new' }).check();

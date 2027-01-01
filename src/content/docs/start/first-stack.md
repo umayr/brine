@@ -37,7 +37,7 @@ If the port is not a link, or you use a tunnel, type the server's address yourse
 
 ## Run your own image
 
-1. Press **New stack**, then **Write Pkl**.
+1. Press **New stack**, then **Pkl**.
 2. Give it a name and edit the file.
 3. Press **Create**, then apply the plan.
 

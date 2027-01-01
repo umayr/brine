@@ -21,7 +21,7 @@ Backups sit on the same disk and are not encrypted, with keys, logins and passwo
 
 Did the server die? [Recover a dead server](/backups/server-died/).
 
-**Not in a backup:** your apps' data ([back that up](/backups/daily/)), containers, volumes and databases. Nor are app folders under `local-agent/stacks`, other hosts' state, secret files, the provider policy, flags, external keys, token files or Git remotes.
+**Not in a backup:** your apps' data ([back that up](/backups/daily/)), containers, volumes and databases. Nor are app folders under `local-agent/stacks`, other hosts' state, secret files, tokens of [secret providers](/reference/secret-stores/), the provider policy, flags, external keys, token files or Git remotes.
 
 ## Restore Brine from a backup
 

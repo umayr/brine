@@ -34,6 +34,8 @@ One app without a memory limit can take down a host. Set defaults for all hosts 
 
 Brine and its agents must run the same version. After you [upgrade Brine](/reference/upgrade/), it upgrades the agents that it may. Until then a host shows **refused**: its apps run, but Brine reads and deploys nothing there.
 
+After an upgrade, the agent removes its earlier Brine images, except the previous one and any that a container uses.
+
 ## Remove a host
 
 Press **Remove host** and type its name. Its containers and agent keep running. To remove the agent, run this there:

@@ -13,7 +13,7 @@ You need to be the owner, on a host that [allows deploys](/hosts/settings/).
 Environment values become [variables](/stacks/variables/), stored unencrypted and put in Brine's backups. Move passwords and keys to [secrets](/stacks/secrets/).
 :::
 
-1. Press **New stack**, then **Bring in 3 running** (your number differs). Or press **Bring in** on the app's line on **Containers**.
+1. Press **New stack**, then **Running**. Or press **Bring in** on the app's line on **Containers**.
 2. Untick the apps that you do not want and press **Review**.
 3. Read what Brine cannot do and what it left out.
 4. Choose whether the stacks **Update by itself** and **Roll back an automatic deploy that fails**. **Settings → General → Stacks made from running apps** sets what is ticked.

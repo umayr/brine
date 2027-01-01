@@ -11,7 +11,7 @@ Convert a Compose file into a stack file.
 A wrong project name or folder can start a running app on empty data. Your data is still there: take the stack down and correct the file.
 :::
 
-1. Press **New stack**, then **Paste Compose**.
+1. Press **New stack**, then **Compose**.
 2. Paste or choose the file, and give the stack a **Name**.
 3. Answer **Does it run now?**
 4. Press **Convert**.

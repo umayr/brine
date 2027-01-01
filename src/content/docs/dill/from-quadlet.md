@@ -5,7 +5,7 @@ description: Convert Podman Quadlet units to a recipe and switch a running app t
 
 Switch a running [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html) app to `dill` and keep its volumes.
 
-The app is down while you switch. With Brine, use **New stack → Paste Compose**, which takes Quadlet files too. Here you need `dill-import`, which you build from the source with Go: `make dill`.
+The app is down while you switch. With Brine, use **New stack → Compose**, which takes Quadlet files too. Here you need `dill-import`, which you build from the source with Go: `make dill`.
 
 ## Convert
 

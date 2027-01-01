@@ -14,7 +14,7 @@ Git runs as Brine's user, with access to its files and network. Add only reposit
 ## Add a stack
 
 1. [Save a login](#save-a-login) if the repository is private.
-2. Choose **New stack → Clone Git**.
+2. Choose **New stack → Git**.
 3. Type the address and a name.
 4. Press **Create**, then **Plan** and apply.
 
@@ -37,7 +37,7 @@ Brine looks every 5 minutes. A [push webhook](/automation/webhooks/) makes it lo
 
 ## Add many stacks at once
 
-1. Choose **New stack → Clone Git → Add every stack in a repository**.
+1. Choose **New stack → Git → Add every stack in a repository**.
 2. Type the address. Brine lists the folders with a `compose.pkl` or `main.pkl` stack file.
 3. Tick folders, name them, choose their hosts and press **Add ticked**.
 
@@ -108,7 +108,7 @@ Set how often Brine looks with **Poll interval**. An uncommitted change stops th
 - A folder that disappears is marked **gone**. Its app keeps running.
 - A commit to a [shared file](/recipes/sharing/) changes every stack that imports it.
 - To move the repository, change **Address**, press **Review**, then **Change**. A stack whose files differ there waits until you apply its plan.
-- These stacks are read-only until you allow changes. Find the repository under **Repositories**.
+- These stacks are read-only until you allow changes. Find the repository under **Settings → Repositories**.
 - **Switch a workspace stack** moves one of your own stacks to a folder of the repository. This cannot be undone.
 
 </details>

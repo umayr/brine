@@ -11,7 +11,7 @@ Give each script or agent its own token, with the least it needs.
 2. Type a **Name**: lowercase letters, digits, dots, hyphens and underscores.
 3. Choose a **Role**.
 4. Set **Ends after**, in days: 90 at first, 365 at most.
-5. Type your password and press **Create**.
+5. Type your password, or press **Sign in again** if you came in through a [provider](/access/provider/). Then press **Create**.
 6. Copy the token. It is shown once.
 
 ![The form for a new API token](shot:tokens)

@@ -1,15 +1,34 @@
 ---
 title: Connect Vault or Infisical
-description: Connect Brine to Vault or Infisical with a small file, so that it can read your apps' secrets.
+description: Connect Brine to Vault or Infisical in Settings or with a small file, so that it can read your apps' secrets.
 ---
 
 Let Brine read your apps' secrets from Vault or Infisical.
 
-It needs Linux and sign-in turned on.
+Sign-in must be on. Connect in **Settings**, or with a file on the server if you keep your setup in files.
 
-## Write the file
+## Connect in Settings
 
-For Vault, with a KV version 2 store:
+Only an owner can do this.
+
+1. Open **Settings → Secrets** and press **Add provider**.
+2. Choose **Vault** or **Infisical** and type a **Name**, such as `vault`.
+3. Fill in the **Address**, where the secrets are, and the token or client ID and secret.
+4. For your own certificate authority, paste its certificate.
+5. Type your password and press **Add**. Brine tries the connection first and saves it only if it works.
+6. [Bind a secret](/stacks/secrets/) and choose the connection by its name.
+
+![The form that connects Vault](shot:provider)
+
+Vault needs a KV version 2 store and a token that may look itself up. Infisical needs a machine identity with Universal Auth. Brine reads only below the **Path prefix** or **Folder**.
+
+Brine never shows the token again. After a new address or certificate authority, type it again. It is left out of [Brine's backups](/backups/brine/), so type it again after a restore too.
+
+## Connect with a file
+
+This needs Linux. A page cannot change these connections, and a file wins a name that both have.
+
+For Vault:
 
 ```json title="/etc/brine/providers.json"
 {
@@ -30,7 +49,7 @@ For Vault, with a KV version 2 store:
 }
 ```
 
-For Infisical, with a machine identity that uses Universal Auth:
+For Infisical:
 
 ```json title="/etc/brine/providers.json"
 {
@@ -63,7 +82,7 @@ To use both, put both under one `connections`.
 | `folder` | Brine reads only in this folder and below. `/` is the whole project |
 | `caFile` | For your own certificate authority: `{ "path": "/etc/brine/providers/ca.pem" }` |
 
-## Protect the files
+### Protect the files
 
 | File | Must be |
 |---|---|
@@ -72,11 +91,10 @@ To use both, put both under one `connections`.
 
 None may be a symlink. In a container, mount the folder at the same path, read-only.
 
-## Start Brine with it
+### Start Brine with it
 
 1. Add `--secret-providers /etc/brine/providers.json` and restart Brine.
 2. Check that **Settings → Secrets** lists the connections.
-3. [Bind a secret](/stacks/secrets/) and choose a connection by its name, such as `vault`.
 
 | You see | Do |
 |---|---|
