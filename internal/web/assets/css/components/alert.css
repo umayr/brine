@@ -40,7 +40,7 @@
 .ui-alert-text small { margin-left: var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); line-height: 1; white-space: nowrap; }
 .ui-alert-text a, .ui-alert-more a:not(.ui-button) { text-decoration: underline; text-underline-offset: 3px; }
 .ui-alert-text b a { text-decoration: none; }
-.ui-alert-actions { grid-column: 3; grid-row: 1; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); padding-block: var(--alert-button); }
+.ui-alert-actions { grid-column: 3; grid-row: 1; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); padding-block: var(--alert-button); }
 .ui-alert-more { grid-column: 2 / -1; display: grid; justify-items: start; gap: var(--space-2); min-width: 0; padding: 0 var(--space-2) var(--alert-start) 0; overflow-wrap: anywhere; }
 .ui-alert-more > * { margin: 0; max-width: 100%; }
 .ui-alert-more:empty { display: none; }

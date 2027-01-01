@@ -131,8 +131,8 @@ for (const width of [1440, 390]) {
         const at = box.getBoundingClientRect(), mark = box.querySelector(':scope > .ui-mark').getBoundingClientRect();
         const range = document.createRange(); range.selectNodeContents(box.querySelector('.ui-alert-text'));
         const line = [...range.getClientRects()].find(r => r.width > 2);
-        const button = [...box.querySelectorAll(':scope > .ui-alert-actions .ui-button')].filter(b => b.offsetParent).pop()?.getBoundingClientRect();
-        return { mark: mark.left - at.left, words: line.left - at.left, middle: mark.top + mark.height / 2 - at.top, button: button && [button.top - at.top, at.right - button.right] };
+        const buttons = [...box.querySelectorAll(':scope > .ui-alert-actions .ui-button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect()), button = buttons.at(-1);
+        return { mark: mark.left - at.left, words: line.left - at.left, middle: mark.top + mark.height / 2 - at.top, button: button && [button.top - at.top, at.right - button.right], between: buttons.slice(1).map((b, i) => b.left - buttons[i].right) };
       })));
     }
     expect(seen.length).toBeGreaterThan(2);
@@ -141,6 +141,7 @@ for (const width of [1440, 390]) {
       expect(one.words).toBeCloseTo(34, 0);
       expect(one.middle).toBeCloseTo(width > 680 ? 22 : 26, 0);
       if (one.button) for (const room of one.button) expect(room).toBeCloseTo(4, 0);
+      for (const room of one.between) expect(room).toBeCloseTo(8, 0);
     }
   });
 }
