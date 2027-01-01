@@ -149,34 +149,53 @@ func (h *secretPages) removeProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(r.PostForm.Get("id"))
-	users, err := h.Secrets.Store.Using(id)
-	if err != nil {
-		h.renderAlert(w, "error", "The secret bindings cannot be read. Nothing was changed.")
-		return
-	}
-	var names []string
-	for _, stack := range users {
-		names = append(names, h.Stacks.Label(stack))
-	}
-	// A backup destination names connections too.
-	places, err := h.Destinations.List()
-	if err != nil {
-		h.renderAlert(w, "error", "The backup destinations cannot be read. Nothing was changed.")
-		return
-	}
-	for _, place := range places {
-		for _, credential := range place.Credentials {
-			if b := credential.Binding(); b != nil && b.Connection == id {
-				names = append(names, place.Name)
-				break
+	// usersOf names the stacks and destinations that use the connection, or an
+	// error where a list cannot be read.
+	usersOf := func() ([]string, error) {
+		users, err := h.Secrets.Store.Using(id)
+		if err != nil {
+			return nil, errors.New("bindings")
+		}
+		var names []string
+		for _, stack := range users {
+			names = append(names, h.Stacks.Label(stack))
+		}
+		places, err := h.Destinations.List()
+		if err != nil {
+			return nil, errors.New("destinations")
+		}
+		for _, place := range places {
+			for _, credential := range place.Credentials {
+				if b := credential.Binding(); b != nil && b.Connection == id {
+					names = append(names, place.Name)
+					break
+				}
 			}
 		}
+		return names, nil
+	}
+	names, err := usersOf()
+	if err != nil {
+		h.renderAlert(w, "error", "The secret bindings or backup destinations cannot be read. Nothing was changed.")
+		return
 	}
 	if len(names) > 0 {
 		h.renderAlert(w, "error", "The "+id+" connection is used by "+strings.Join(names, ", ")+". Bind those secrets elsewhere first. Nothing was removed.")
 		return
 	}
-	if err := svc.Remove(id, r.PostForm.Get("revision")); err != nil {
+	// The check runs again under the remove's lock, so a bind between the check
+	// and the delete is caught.
+	stillUnused := func() error {
+		names, err := usersOf()
+		if err != nil {
+			return err
+		}
+		if len(names) > 0 {
+			return &secretproviders.InUse{names}
+		}
+		return nil
+	}
+	if err := svc.Remove(id, r.PostForm.Get("revision"), stillUnused); err != nil {
 		h.renderProviderError(w, "", err)
 		return
 	}
@@ -194,7 +213,10 @@ func (h *secretPages) renderProviderError(w http.ResponseWriter, kind string, er
 func providerErrorText(kind string, err error) string {
 	var cfg *secrets.ConfigError
 	var se secrets.Error
+	var inUse *secretproviders.InUse
 	switch {
+	case errors.As(err, &inUse):
+		return "The connection is used by " + strings.Join(inUse.Names, ", ") + ". Bind those secrets elsewhere first. Nothing was removed."
 	case errors.Is(err, secretproviders.ErrChanged):
 		return "The connections changed since this page was loaded. Reload it."
 	case errors.Is(err, secretproviders.ErrFromFile):

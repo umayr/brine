@@ -495,8 +495,11 @@ func toSavedCredential(c Saved, cred *secrets.Credential) savedCredential {
 
 // Remove deletes a saved connection, refusing one from the file, only where the
 // connections are still as expect. It builds the would-be state first, so a
-// removal that cannot become a registry changes nothing.
-func (p *Providers) Remove(id, expect string) error {
+// removal that cannot become a registry changes nothing. stillUnused, when set,
+// runs under the same lock as the delete and refuses where something still uses
+// the connection: a bind between the caller's check and the delete is then
+// caught, not left on a missing connection.
+func (p *Providers) Remove(id, expect string, stillUnused func() error) error {
 	if p.store == nil {
 		return ErrNoStore
 	}
@@ -514,6 +517,11 @@ func (p *Providers) Remove(id, expect string) error {
 	}
 	if !slices.ContainsFunc(conns, func(c Saved) bool { return c.ID == id }) {
 		return ErrNotFound
+	}
+	if stillUnused != nil {
+		if err := stillUnused(); err != nil {
+			return err
+		}
 	}
 	if _, err := p.build(conns, savedCreds, nil, nil, id); err != nil {
 		return err

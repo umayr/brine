@@ -50,7 +50,7 @@ func TestSavedConnectionsRoundTrip(t *testing.T) {
 	if len(rows) != 1 || rows[0].ID != "vault" || rows[0].Kind != "Vault KV v2" || rows[0].FromFile || rows[0].NeedsCredential {
 		t.Fatalf("rows: %+v", rows)
 	}
-	if err := p.Remove("vault", p.Revision()); err != nil {
+	if err := p.Remove("vault", p.Revision(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.List()) != 0 {
@@ -95,7 +95,7 @@ func TestFileConnectionsWin(t *testing.T) {
 	if len(rows) != 1 || !rows[0].FromFile {
 		t.Fatalf("file connection: %+v", rows)
 	}
-	if err := p.Remove("file-vault", p.Revision()); err != ErrFromFile {
+	if err := p.Remove("file-vault", p.Revision(), nil); err != ErrFromFile {
 		t.Fatalf("removing a file connection: %v", err)
 	}
 	if err := p.Save(Saved{ID: "file-vault", Kind: "vault", Endpoint: "https://other.example", Mount: "kv", PathPrefix: "app"}, secrets.Credential{Token: "t"}, p.Revision(), true); err != ErrFromFile {

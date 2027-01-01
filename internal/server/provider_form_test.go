@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/testutil"
@@ -387,5 +388,51 @@ func TestProviderFormConcurrentSavesRefuseTheSecond(t *testing.T) {
 	}
 	if len(p.f.s.secrets.Service().List()) != 1 {
 		t.Fatal("a stale save changed the connections")
+	}
+}
+
+// A connection that a backup destination uses cannot be removed, and the
+// destination is named.
+func TestProviderFormRefusesRemovingAConnectionADestinationUses(t *testing.T) {
+	p := newProviderFormFixture(t)
+	form := p.vaultForm()
+	form.Set("revision", p.revision(t))
+	if w := p.save(t, form); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body.String())
+	}
+	place := destinations.Destination{Name: "backup", Kind: destinations.Restic, Address: "rest:http://nas:8000/app", Keep: 5, ReadDays: 3,
+		Credentials: []destinations.Credential{
+			{Variable: ""},
+			{Variable: "AWS_SECRET_ACCESS_KEY", Connection: "vault", Kind: secrets.KindVault, Path: "app", Key: "RESTIC_PASSWORD"},
+		}}
+	if err := p.f.s.destinations.Save(place); err != nil {
+		t.Fatal(err)
+	}
+	if w := p.remove(t, "vault", p.revision(t)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "backup") {
+		t.Fatalf("a connection a destination uses was removed: %d %s", w.Code, w.Body.String())
+	}
+	if len(p.f.s.secrets.Service().List()) != 1 {
+		t.Fatal("a connection a destination uses was removed")
+	}
+}
+
+// Every refusal speaks of its own fields: no answer holds "<name>", "File" or
+// "policy file" unless it is about the file.
+func TestProviderFormErrorsNameNoPlaceholder(t *testing.T) {
+	p := newProviderFormFixture(t)
+	for name, form := range map[string]url.Values{
+		"no token":       {"name": {"vault"}, "kind": {"vault"}, "endpoint": {p.vaultURL}, "mount": {"kv"}, "path_prefix": {"app"}, "ca_pem": {p.vaultCA}},
+		"half infisical": {"name": {"infisical"}, "kind": {"infisical"}, "endpoint": {p.infisicalURL}, "project_id": {"proj"}, "environment": {"prod"}, "folder": {"/"}, "client_id": {"id"}, "ca_pem": {p.infisicalCA}},
+		"plain http":     {"name": {"vault"}, "kind": {"vault"}, "endpoint": {"http://vault.example"}, "mount": {"kv"}, "path_prefix": {"app"}, "token": {"fixture-vault-token"}},
+	} {
+		form.Set("revision", p.revision(t))
+		w := p.save(t, form)
+		body := w.Body.String()
+		if strings.Contains(body, "<name>") || strings.Contains(body, "tokenFile") || strings.Contains(body, " File ") || strings.Contains(body, "policy file") {
+			t.Errorf("%s: the answer leaks an internal name or file: %s", name, body)
+		}
+		if !strings.Contains(body, ".") {
+			t.Errorf("%s: the answer has no full stop: %s", name, body)
+		}
 	}
 }

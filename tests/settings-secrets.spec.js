@@ -55,10 +55,18 @@ test('a Vault and an Infisical connection are added, changed and removed, and bo
   // Change the Vault connection's path prefix, keeping the address, so the
   // credential need not be given again.
   await section.locator('article').filter({ hasText: 'vault' }).getByRole('button', { name: 'Change' }).click();
+  await expect(form.getByRole('heading', { name: 'Change vault' })).toBeVisible();
   await form.locator('#provider-vault').getByLabel('Path prefix', { exact: true }).fill('app/prod');
   await form.getByLabel('Current password', { exact: true }).fill(password);
   await form.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(section.getByText('kv/app/prod')).toBeVisible();
+
+  // Change the Infisical connection's folder: its own field is filled too.
+  await section.locator('article').filter({ hasText: 'infisical' }).getByRole('button', { name: 'Change' }).click();
+  await form.locator('#provider-infisical').getByLabel('Folder', { exact: true }).fill('/app');
+  await form.getByLabel('Current password', { exact: true }).fill(password);
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(section.getByText('proj / prod / /app')).toBeVisible();
 
   // Bind a stack's secret to each: api-token to Vault, db-password to Infisical.
   await page.goto(`${base}${stackPath('homepage')}?tab=variables`);
@@ -88,7 +96,6 @@ test('a Vault and an Infisical connection are added, changed and removed, and bo
   const confirmRemove = () => page.locator('#confirm-modal').getByRole('button', { name: 'Remove connection' }).click();
   await page.goto(`${base}/settings/secrets`);
   const infisicalRow = section.locator('article').filter({ hasText: 'infisical' });
-  await infisicalRow.getByLabel('Current password', { exact: true }).fill(password);
   await infisicalRow.getByRole('button', { name: 'Remove infisical' }).click();
   await confirmRemove();
   await expect(infisicalRow).toContainText('homepage');
@@ -98,7 +105,6 @@ test('a Vault and an Infisical connection are added, changed and removed, and bo
   await panel.scrollIntoViewIfNeeded();
   await panel.getByRole('button', { name: 'Remove binding for db-password' }).click();
   await page.goto(`${base}/settings/secrets`);
-  await section.locator('article').filter({ hasText: 'infisical' }).getByLabel('Current password', { exact: true }).fill(password);
   await section.locator('article').filter({ hasText: 'infisical' }).getByRole('button', { name: 'Remove infisical' }).click();
   await confirmRemove();
   await expect(section.getByRole('heading', { name: 'vault' })).toBeVisible();

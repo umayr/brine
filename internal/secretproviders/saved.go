@@ -132,6 +132,12 @@ var ErrCredentialAgain = errors.New("give the credential again")
 // ErrNoStore is a save where Brine has no data directory to keep connections.
 var ErrNoStore = errors.New("there is nowhere to save provider connections")
 
+// InUse is a removal refused because something still uses the connection. It
+// names the users.
+type InUse struct{ Names []string }
+
+func (e *InUse) Error() string { return "the connection is used by " + strings.Join(e.Names, ", ") }
+
 // savedStore reads and writes the two owner files. Writes are serialized by the
 // Providers mutation lock; reads are safe against them because each file is
 // replaced in one step, and a credential is used only where its identity

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -151,4 +152,65 @@ func TestProbe(t *testing.T) {
 			t.Fatalf("probe: %v", err)
 		}
 	})
+}
+
+// A sign-in is keyed by the connection's identity, not its name alone, so a
+// token got at one address is never sent to another.
+func TestSignInKeyIncludesTheAddressAndCredential(t *testing.T) {
+	make := func(endpoint, id, secret string) infisicalProvider {
+		return infisicalProvider{name: "infisical", origin: mustOrigin(t, endpoint), clientID: id, clientSecret: secret,
+			cfg: InfisicalConfig{Endpoint: endpoint, ProjectID: "proj", Environment: "prod", Folder: "/"}}
+	}
+	same := make("https://a.example", "id", "secret")
+	if same.signInKey() != make("https://a.example", "id", "secret").signInKey() {
+		t.Fatal("the same connection has different keys")
+	}
+	for name, other := range map[string]infisicalProvider{
+		"address":    make("https://b.example", "id", "secret"),
+		"client id":  make("https://a.example", "other", "secret"),
+		"client sec": make("https://a.example", "id", "other"),
+		"certificate": func() infisicalProvider {
+			p := make("https://a.example", "id", "secret")
+			p.cfg.CAPem = "pem"
+			return p
+		}(),
+	} {
+		if same.signInKey() == other.signInKey() {
+			t.Errorf("a change of %s kept the same key", name)
+		}
+	}
+}
+
+func mustOrigin(t *testing.T, endpoint string) url.URL {
+	t.Helper()
+	origin, ok := parseOrigin(endpoint, false)
+	if !ok {
+		t.Fatalf("not an origin: %s", endpoint)
+	}
+	return origin
+}
+
+// A typed credential is validated like one read from a file.
+func TestTypedCredentialIsValidated(t *testing.T) {
+	cfg := Config{Version: SchemaVersion, Connections: map[string]ConnectionConfig{
+		"vault": {Vault: &VaultConfig{Endpoint: "https://vault.example", Mount: "kv", PathPrefix: "app"}},
+	}}
+	if _, err := NewWithCredentials(cfg, Credentials{"vault": {Token: "line\nbreak"}}); err == nil || !strings.Contains(err.Error(), "token must be") {
+		t.Fatalf("a typed credential with a newline was accepted: %v", err)
+	}
+	if _, err := NewWithCredentials(cfg, Credentials{"vault": {Token: ""}}); err == nil || !strings.Contains(err.Error(), "token must be") {
+		t.Fatalf("an empty typed credential was accepted: %v", err)
+	}
+}
+
+// A pasted authority takes only certificates: a private key with it is refused,
+// never saved or shown.
+func TestPastedCARejectsAPrivateKey(t *testing.T) {
+	key := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: []byte("synthetic")})
+	cfg := Config{Version: SchemaVersion, Connections: map[string]ConnectionConfig{
+		"vault": {Vault: &VaultConfig{Endpoint: "https://vault.example", Mount: "kv", PathPrefix: "app", CAPem: string(key)}},
+	}}
+	if _, err := NewWithCredentials(cfg, Credentials{"vault": {Token: "t"}}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("a private key as the authority was accepted: %v", err)
+	}
 }
