@@ -105,6 +105,10 @@ type syntheticHost struct {
 	images *agentapi.PlanImages
 	// status is the outcome Status reports; "" has no record of the request.
 	status string
+	// declines are the stacks whose Apply is declined, with what the host says,
+	// and asked what every Apply asked for.
+	declines map[string]string
+	asked    []*agentapi.DeployRequest
 	// storage answers CheckStorage.
 	storage *agentapi.CheckStorageResponse
 	// runs are those a plan is in the way of, and jobs what the host lists.
@@ -283,7 +287,11 @@ func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ..
 	h.last, h.logins = in.GetRequest(), in.GetLogins()
 	h.stopRuns = append(h.stopRuns, in.GetStopRuns()...)
 	h.applies++
+	h.asked = append(h.asked, in.GetRequest())
 	h.mu.Unlock()
+	if why, ok := h.declines[in.GetRequest().GetStack()]; ok {
+		return &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: "declined", Reason: "not_now", Detail: why}}}}}, nil
+	}
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
 	if h.outcome != "" {
 		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Reason: h.reason, Detail: h.detail, Resources: h.resources, Steps: h.steps}}})

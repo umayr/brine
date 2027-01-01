@@ -407,6 +407,11 @@ func (r routineDoes) apply(ctx context.Context, who routines.Person, st *store.S
 			return as(it, routines.NotRun, "")
 		}
 	}
+	return r.sendStep(ctx, who, st, action, it)
+}
+
+// sendStep sends the saved plan that the item names and waits for how it ends.
+func (r routineDoes) sendStep(ctx context.Context, who routines.Person, st *store.Stack, action hostdeploy.Action, it routines.Item) routines.Item {
 	out, err := r.s.deploys.ApplyStep(ctx, st.ID, who.Name, action, it.RequestID)
 	switch {
 	case err != nil && !out.Sent:
@@ -616,6 +621,10 @@ func (r routineDoes) Schedule(ctx context.Context, routine routines.Routine, m r
 	// What Brine sends itself, without a queued request: to where the stack was
 	// when the routine was saved, and nowhere else.
 	if it.Action == routines.Backup || it.Action == routines.Job {
+		// It would find the services down that it needs.
+		if r.s.maintained(st) {
+			return as(it, routines.Skipped, "maintenance")
+		}
 		var why string
 		job := it.Job
 		if it.Action == routines.Backup {

@@ -46,6 +46,16 @@ func (s *Service) planStep(ctx context.Context, id store.StackID, by string, act
 	return s.review(rec, hostdeploy.UpdatePulls{}, nil)
 }
 
+// PlanStart plans a start of a stack, or of the services named and no others,
+// and saves it to be applied by ApplyStep.
+func (s *Service) PlanStart(ctx context.Context, id store.StackID, by string, services []string) (*hostdeploy.Record, error) {
+	in, _, err := s.input(ctx, id, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionStart, Services: services, NoDeps: len(services) > 0})
+	if err != nil {
+		return nil, err
+	}
+	return s.Requests.Plan(ctx, in)
+}
+
 // ApplyStep sends what PlanStep saved, unless the stack's files or secret
 // bindings changed since, and waits for the answer.
 func (s *Service) ApplyStep(ctx context.Context, id store.StackID, by string, action hostdeploy.Action, requestID string) (hostdeploy.AutomateResult, error) {

@@ -38,6 +38,8 @@ type fake struct {
 	asked  []Question
 	gone   bool
 	awaits int
+	// targets are those that Maintain was called with.
+	targets []Target
 }
 
 func key(it Item) string { return it.Action + " " + string(it.ID) }
@@ -54,6 +56,11 @@ func (f *fake) Plan(_ context.Context, _ Person, _ Target, it Item, _ Before) It
 }
 
 func (f *fake) Discard(it Item) { f.discarded = append(f.discarded, it.RequestID) }
+
+func (f *fake) Maintain(_ context.Context, who Person, host string, m Target, it Item, sent func(Item) bool) Item {
+	f.ran, f.targets = append(f.ran, "maintain "+host+" "+who.Name), append(f.targets, m)
+	return f.run(it, Before{}, sent)
+}
 
 func (f *fake) Apply(ctx context.Context, who Person, m Target, it Item, before Before, sent func(Item) bool) Item {
 	f.ran = append(f.ran, "apply "+who.Name)

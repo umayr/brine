@@ -311,7 +311,11 @@ func (w worker) attended(ctx context.Context, who Person, allowed func() bool) {
 			it.State, it.Reason = Refused, "not_allowed"
 			return it
 		}
-		return w.does.Apply(ctx, who, w.routine.target(it), it, b, func(now Item) bool { return sent(now) && allowed() })
+		still := func(now Item) bool { return sent(now) && allowed() }
+		if w.routine.Host != "" {
+			return w.does.Maintain(ctx, who, w.routine.Host, w.routine.target(it), it, still)
+		}
+		return w.does.Apply(ctx, who, w.routine.target(it), it, b, still)
 	})
 }
 
@@ -339,6 +343,11 @@ func (s *Service) halt(id, run string) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.haltRun(r, run)
+}
+
+// haltRun stops a run of r. Callers hold s.mu.
+func (s *Service) haltRun(r *saved, run string) ([]Item, error) {
 	found := r.run(run)
 	switch {
 	case found == nil:
@@ -641,7 +650,7 @@ func (w worker) one(items []Item, i int, do func(it Item, b Before, sent func(It
 				return w.ended(i, got)
 			}
 			// A reviewed plan is sent as it is. Any other request is made anew.
-			if w.was.Cause != ByPerson || it.Action == Job || it.Action == Backup {
+			if w.was.Cause != ByPerson || it.Action == Job || it.Action == Backup || w.routine.Host != "" {
 				w.does.Discard(it)
 				it.RequestID = ""
 			}

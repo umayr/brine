@@ -76,6 +76,10 @@ func (f fakeDoes) Plan(_ context.Context, _ routines.Person, m routines.Target, 
 	return it
 }
 
+func (f fakeDoes) Maintain(ctx context.Context, who routines.Person, _ string, m routines.Target, it routines.Item, sent func(routines.Item) bool) routines.Item {
+	return f.Apply(ctx, who, m, it, routines.Before{}, sent)
+}
+
 func (f fakeDoes) Apply(_ context.Context, _ routines.Person, m routines.Target, it routines.Item, _ routines.Before, sent func(routines.Item) bool) routines.Item {
 	if it.RequestID == "" {
 		it.RequestID = requestID()

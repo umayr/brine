@@ -325,6 +325,8 @@ func (row *jobRow) ofSchedule(job StackJob, now time.Time) {
 		row.LeftOut = at + ", a deploy waited"
 	case job.DueWhy == "nothing_running":
 		row.LeftOut = at + ", nothing was running"
+	case job.DueWhy == "maintenance":
+		row.LeftOut = at + ", stopped for maintenance"
 	case job.Current != nil, job.Last != nil && job.Last.Asked.After(job.Due):
 	default:
 		row.Mark, row.Label = "unknown", "Missed"

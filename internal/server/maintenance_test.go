@@ -1,0 +1,362 @@
+//go:build linux || darwin
+
+package server
+
+// Stop all and Bring back of a host.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/routines"
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
+)
+
+var maintenanceRoutes = []string{
+	"GET /web/hosts/h1/stop-all", "POST /web/hosts/h1/stop-all", "POST /web/hosts/h1/bring-back",
+	"POST /web/hosts/h1/maintenance/stop", "POST /web/hosts/h1/maintenance/dismiss",
+	"POST /api/hosts/h1/stop-all", "POST /api/hosts/h1/bring-back",
+}
+
+// Nobody below a deployer, and no session without its CSRF token, stops a
+// host's stacks or brings them back.
+func TestWhoMayNotStopAll(t *testing.T) {
+	t.Parallel()
+	f := withStack(t)
+	viewer := f.session(t, "sso:viewer", auth.RoleViewer)
+	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
+	token := f.token(t, "ci", auth.RoleViewer)
+	for _, route := range maintenanceRoutes {
+		method, path, _ := strings.Cut(route, " ")
+		refused := map[string]*http.Request{
+			"signed out":     fixtureRequest(method, path, ""),
+			"a viewer":       f.as(viewer, true, method, path),
+			"viewer's token": withToken(token, method, path),
+		}
+		if method == http.MethodPost {
+			refused["no CSRF"] = f.as(deployer, false, method, path)
+		}
+		for who, r := range refused {
+			if code := f.send(r).Code; code != http.StatusUnauthorized && code != http.StatusForbidden && code != http.StatusFound && code != http.StatusSeeOther {
+				t.Errorf("%s, %s: %d", who, route, code)
+			}
+		}
+		// A deployer gets as far as the host, which is not there.
+		if code := f.send(f.as(deployer, true, method, path)).Code; code != http.StatusNotFound {
+			t.Errorf("a deployer, %s: %d", route, code)
+		}
+	}
+}
+
+// A person or a token with chosen stacks, or with all stacks in a limited
+// token, neither reads nor presses it.
+func TestChosenStacksDoNotReachMaintenance(t *testing.T) {
+	t.Parallel()
+	f := newHeldFixture(t)
+	mine := f.pairHosts(t)
+	held := f.held(t, "dora", stackLine(mine, auth.LevelDeploy))
+	for _, route := range append(slices.Clone(maintenanceRoutes), "GET /api/hosts/h1", "GET /web/hosts/h1/maintenance") {
+		method, path, _ := strings.Cut(strings.Replace(route, "h1", mine.Host, 1), " ")
+		if code := f.send(f.as(held, true, method, path)).Code; code != http.StatusForbidden && code != http.StatusNotFound {
+			t.Errorf("a held person, %s: %d", route, code)
+		}
+	}
+	if m, err := f.s.routines.Maintenance(mine.Host); err != nil || m.Run != nil {
+		t.Errorf("something was started: %+v %v", m, err)
+	}
+
+	c := newLimitedRig(t)
+	var token string
+	err := errors.New("not admitted")
+	c.asOwner(func(r *http.Request) {
+		token, err = c.authn.CreateLimitedToken(r, c.password, "all", auth.Limit{Right: auth.RightDeploy, All: true}, time.Hour)
+	})
+	testutil.OK(t, err)
+	for _, route := range append(slices.Clone(maintenanceRoutes), "GET /api/hosts/h1") {
+		method, path, _ := strings.Cut(route, " ")
+		if code := c.send(withToken(token, method, path)).Code; code != http.StatusForbidden && code != http.StatusSeeOther {
+			t.Errorf("a limited token, %s: %d", route, code)
+		}
+	}
+}
+
+// maintenanceRig is the automation rig's host with the stack "example", a
+// second one, one that is stopped and one that Brine runs in.
+func maintenanceRig(t *testing.T) (*Server, *syntheticHost) {
+	t.Helper()
+	s, _, host, _ := hostAutomationRig(t)
+	for _, name := range []string{"db", "idle", "brine"} {
+		st, err := s.Stacks.Create(name, "engine = \"docker\"\n")
+		testutil.OK(t, err)
+		testutil.OK(t, s.Stacks.SetHost(st.ID, "h1"))
+	}
+	own := stackContainer("brine", "web", "running")
+	own.Self = true
+	host.existing = []*agentapi.Container{stackContainer("example", "web", "running"), stackContainer("db", "db", "running"),
+		stackContainer("db", "admin", "exited"), stackContainer("idle", "web", "exited"), own}
+	return s, host
+}
+
+func stackContainer(stack, service, state string) *agentapi.Container {
+	status := "Up 1 hour"
+	if state == "exited" {
+		status = "Exited (0) 1 second ago"
+	}
+	return &agentapi.Container{Id: stack + "-" + service, Name: stack + "-" + service, Stack: stack, State: state, Status: status,
+		Labels: map[string]string{"dill.stack": stack, "dill.service": service}}
+}
+
+// stopAllContainers is the host once its stacks are stopped.
+func stopAllContainers(host *syntheticHost) {
+	for _, c := range host.existing {
+		if !c.Self {
+			c.State, c.Status = "exited", "Exited (0) 1 second ago"
+		}
+	}
+}
+
+// asOwner is a request of the rig's owner's token.
+func asOwner(s *Server, method, path string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, nil)
+	r.Host = "localhost"
+	r.Header.Set("Authorization", "Bearer fixture-token")
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, r)
+	return w
+}
+
+func maintenanceCall(t *testing.T, s *Server, method, path string, into any) int {
+	t.Helper()
+	w := asOwner(s, method, path)
+	s.routines.Wait()
+	if into != nil {
+		if err := json.Unmarshal(w.Body.Bytes(), into); err != nil {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+	}
+	return w.Code
+}
+
+// onEdge is the stack of that name on the rig's host.
+func onEdge(t *testing.T, s *Server, name string) *store.Stack {
+	t.Helper()
+	st, err := s.Stacks.Find("h1", name)
+	testutil.OK(t, err)
+	return st
+}
+
+type maintenanceAnswer struct {
+	Maintenance struct {
+		Stopped []string
+		Run     routines.Run
+	}
+}
+
+func keptOn(t *testing.T, s *Server) maintenanceAnswer {
+	t.Helper()
+	var out maintenanceAnswer
+	if code := maintenanceCall(t, s, http.MethodGet, "/api/hosts/edge", &out); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	slices.Sort(out.Maintenance.Stopped)
+	return out
+}
+
+func asked(host *syntheticHost) (out []string) {
+	for _, r := range host.asked {
+		verb := strings.ToLower(strings.TrimPrefix(r.GetAction().String(), "DEPLOY_ACTION_"))
+		words := append([]string{verb, r.GetStack()}, r.GetServices()...)
+		if r.GetNoDeps() {
+			words = append(words, "alone")
+		}
+		out = append(out, strings.Join(words, " "))
+	}
+	host.asked = nil
+	return out
+}
+
+func TestStopAllAndBringBackAreTheStacksOwnRequests(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	running := host.existing
+	host.existing = nil
+	for _, name := range []string{"example", "db"} {
+		_, err := s.deploys.Run(t.Context(), onEdge(t, s, name).ID, "admin", hostdeploy.ActionUp, "", nil)
+		testutil.OK(t, err)
+	}
+	asked(host)
+	host.existing = running
+	// The confirmation lists it all, and sends nothing.
+	review := asOwner(s, http.MethodGet, "/web/hosts/h1/stop-all").Body.String()
+	at := func(text string) int { return strings.Index(review, text) }
+	if !(at("data-stops") < at("<bdi>example</bdi>") && at("<bdi>example</bdi>") < at("<bdi>db</bdi>") && at("<bdi>db</bdi>") < at("data-leaves") &&
+		at("data-leaves") < at("runs Brine")) || !strings.Contains(review, "<small>db</small>") || len(asked(host)) != 0 {
+		t.Fatal(review)
+	}
+	var stopped struct {
+		Stops  []string
+		Leaves []struct{ Stack, Why string }
+	}
+	if code := maintenanceCall(t, s, http.MethodPost, "/api/hosts/edge/stop-all", &stopped); code != http.StatusAccepted {
+		t.Fatal(code)
+	}
+	// In the reverse of the order to start them.
+	if want := "example,db"; strings.Join(stopped.Stops, ",") != want {
+		t.Fatalf("stops %v", stopped.Stops)
+	}
+	if got := stopped.Leaves; len(got) != 2 || got[0].Stack != "idle" || got[0].Why != "stopped" || got[1].Stack != "brine" || got[1].Why != "runs Brine" {
+		t.Fatalf("leaves %+v", got)
+	}
+	if got := asked(host); strings.Join(got, ",") != "stop example,stop db" {
+		t.Fatalf("asked %v", got)
+	}
+	if got := keptOn(t, s); strings.Join(got.Maintenance.Stopped, ",") != "edge/db,edge/example" || got.Maintenance.Run.State != routines.Done {
+		t.Fatalf("%+v", got)
+	}
+	log, err := os.ReadFile(s.audit.Path())
+	testutil.OK(t, err)
+	for _, want := range []string{`"action":"host.stop-all"`, `"action":"stack.stop"`} {
+		if !strings.Contains(string(log), want) {
+			t.Errorf("the audit log has no %s", want)
+		}
+	}
+	stopAllContainers(host)
+
+	// Neither the start of apps whose storage is back nor the restart of
+	// unhealthy ones touches what is stopped.
+	for _, name := range []string{"example", "db"} {
+		st := onEdge(t, s, name)
+		if _, err := s.deploys.MayKeep(t.Context(), st); !errors.Is(err, deploys.ErrStoppedByPerson) {
+			t.Errorf("the keeper may start %s: %v", name, err)
+		}
+		if !s.deploys.Stops(st).Stopped() || !s.maintained(st) {
+			t.Errorf("%s is not left as stopped", name)
+		}
+		if why, _ := s.deploys.UpdateState(t.Context(), st); why != deploys.StackStopped {
+			t.Errorf("an update of %s would not pass it over: %q", name, why)
+		}
+	}
+
+	if code := maintenanceCall(t, s, http.MethodPost, "/api/hosts/edge/bring-back", nil); code != http.StatusAccepted {
+		t.Fatal(code)
+	}
+	// db ran only in part: what ran is started, and nothing with it.
+	if got := asked(host); strings.Join(got, ",") != "start db db alone,start example" {
+		t.Fatalf("asked %v", got)
+	}
+	if got := keptOn(t, s); len(got.Maintenance.Stopped) != 0 || got.Maintenance.Run.State != routines.Done {
+		t.Fatalf("%+v", got)
+	}
+	if s.maintained(onEdge(t, s, "example")) {
+		t.Error("a stack that is back is still held")
+	}
+}
+
+// A no and a failure do not stop the rest and are told with their reason. What
+// was not stopped is not brought back.
+func TestStopAllGoesOnPastANo(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	host.declines = map[string]string{"example": "someone is watching"}
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	got := keptOn(t, s)
+	items := got.Maintenance.Run.Items
+	if strings.Join(got.Maintenance.Stopped, ",") != "edge/db" || items[0].State != routines.Refused || items[0].Words != "someone is watching" || items[1].State != routines.Succeeded {
+		t.Fatalf("%+v", got)
+	}
+	// The page says so, with the reason.
+	page := asOwner(s, http.MethodGet, "/web/hosts/h1/maintenance")
+	for _, want := range []string{"Stopped for maintenance", "1 stack", "someone is watching", `id="host-bring-back"`} {
+		if !strings.Contains(page.Body.String(), want) {
+			t.Errorf("the notice lacks %q: %s", want, page.Body)
+		}
+	}
+	// A failed start stays.
+	stopAllContainers(host)
+	host.declines, host.outcome, host.reason = nil, "failed", "unhealthy"
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	if got = keptOn(t, s); strings.Join(got.Maintenance.Stopped, ",") != "edge/db" || got.Maintenance.Run.Items[0].State != routines.Failed {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// What a person started or stopped since is left alone, and a host whose
+// containers cannot be read is not touched.
+func TestBringBackLeavesWhatAPersonTouched(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	asked(host)
+	id := onEdge(t, s, "example").ID
+	// A person starts it and stops it again.
+	for _, action := range []hostdeploy.Action{hostdeploy.ActionStart, hostdeploy.ActionStop} {
+		_, err := s.deploys.RunServices(context.WithoutCancel(t.Context()), id, "admin", action, nil)
+		testutil.OK(t, err)
+	}
+	asked(host)
+
+	host.unlisted = true
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	if got := keptOn(t, s); len(asked(host)) != 0 || strings.Join(got.Maintenance.Stopped, ",") != "edge/db" {
+		t.Fatalf("with a host that cannot be read: %+v", got)
+	}
+	if code := maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil); code < 400 {
+		t.Errorf("stop all of a host that cannot be read: %d", code)
+	}
+	host.unlisted = false
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	if got := asked(host); strings.Join(got, ",") != "start db db alone" {
+		t.Fatalf("asked %v", got)
+	}
+	if got := keptOn(t, s); len(got.Maintenance.Stopped) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if code := maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil); code != http.StatusConflict {
+		t.Errorf("bring back with nothing left: %d", code)
+	}
+}
+
+// A backup or job step of a scheduled routine leaves a stack that is stopped for
+// maintenance.
+func TestScheduledRoutineLeavesJobsOfAStoppedStack(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	st := onEdge(t, s, "example")
+	m := routines.Target{Stack: st.ID, Name: st.Name, Identity: webhookStackID(st), TargetID: hostTargetID("h1")}
+	for _, action := range []string{routines.Backup, routines.Job} {
+		m.Job = "copy"
+		got := routineDoes{s}.Schedule(t.Context(), routines.Routine{Name: "nightly"}, m, routines.Item{Action: action, ID: st.ID}, routines.Before{},
+			func(routines.Item) bool { return true })
+		if got.State != routines.Skipped || got.Reason != "maintenance" {
+			t.Errorf("%s: %+v", action, got)
+		}
+	}
+}
+
+// Dismiss ends it without starting anything.
+func TestDismissStartsNothing(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	asked(host)
+	w := asOwner(s, http.MethodPost, "/web/hosts/h1/maintenance/dismiss")
+	if w.Code != http.StatusSeeOther || len(keptOn(t, s).Maintenance.Stopped) != 0 || len(asked(host)) != 0 {
+		t.Fatal(w.Code, w.Body)
+	}
+}

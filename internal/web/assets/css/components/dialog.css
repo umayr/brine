@@ -19,6 +19,10 @@
 .ui-dialog-field { margin-bottom: var(--space-4); }
 .ui-label.ui-dialog-check { justify-content: flex-start; gap: var(--space-2); padding: 0; cursor: pointer; }
 .ui-dialog-text { margin: 0 0 var(--space-3); color: var(--text-muted); }
+.ui-dialog-list { margin: 0 0 var(--space-4); padding-left: var(--space-6); overflow-wrap: anywhere; }
+ol.ui-dialog-list { list-style: decimal; }
+ul.ui-dialog-list { list-style: disc; }
+.ui-dialog-list small { color: var(--text-muted); }
 .ui-dialog-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); margin-top: var(--space-6); flex-wrap: wrap; }
 .ui-dialog-backdrop { position: absolute; inset: 0; z-index: 0; }
 .ui-dialog-backdrop button { width: 100%; height: 100%; cursor: default; font-size: 0; color: transparent; background: transparent; }

@@ -1,0 +1,39 @@
+{{/* ui/host-maintenance: the notice of a host that Stop all stopped, with Bring back. Data: web.maintenanceBar. While a
+     run works it reads itself again, into #host-maintenance. */ -}}
+{{define "ui/host-maintenance"}}{{if .Shown}}
+{{- template "ui/alert-open" (dict "Level" "info" "Role" "status")}}
+{{- if .Working}}<b>{{.Working}}</b> <i><bdi>{{.On}}</bdi></i> <small>{{.Step}}</small>
+{{- else if .Stopped}}<b>Stopped for maintenance</b> <span>{{.Stopped}} stack{{if ne .Stopped 1}}s{{end}}, {{template "stack-time" .At}}</span>
+{{- else}}<b>{{.Report}}</b> <span>{{len .Short}} stack{{if ne (len .Short) 1}}s{{end}}</span>{{end}}
+{{- if .May}}{{template "ui/alert-buttons"}}
+{{- if .Working}}{{template "host-maintenance-button" (dict "Bar" . "Do" "maintenance/stop" "ID" "host-maintenance-stop" "Label" "Stop")}}
+{{- else}}{{if .Stopped}}{{template "host-maintenance-button" (dict "Bar" . "Do" "bring-back" "ID" "host-bring-back" "Label" "Bring back" "Primary" true)}}{{end}}
+{{- template "host-maintenance-button" (dict "Bar" . "Do" "maintenance/dismiss" "ID" "host-maintenance-dismiss" "Label" "Dismiss")}}{{end}}{{end}}
+{{- if .Short}}{{template "ui/alert-more"}}
+<ul aria-label="{{.Report}}">{{range .Short}}<li><bdi>{{.Stack}}</bdi>: {{.Why}}</li>{{end}}</ul>{{end}}
+{{- template "ui/alert-end"}}
+{{- if .Working}}<span class="sr-only" hx-get="/web/hosts/{{.Host}}/maintenance" hx-trigger="every 2s" hx-target="#host-maintenance" hx-swap="innerHTML" data-poll-seen></span>{{end}}
+{{- end}}{{end}}
+
+{{/* host-maintenance-button: one action of the notice. */ -}}
+{{define "host-maintenance-button"}}<form method="post" action="/web/hosts/{{.Bar.Host}}/{{.Do}}">
+  <input type="hidden" name="_csrf" value="{{.Bar.CSRF}}">
+  <button type="submit" id="{{.ID}}" class="ui-button ui-button-sm {{if .Primary}}ui-button-primary{{else}}ui-button-ghost{{end}}">{{.Label}}</button>
+</form>{{end}}
+
+{{/* ui/host-stop-all: what Stop all would do, in the order it would, to confirm. */ -}}
+{{define "ui/host-stop-all"}}
+{{- if .Problem}}{{template "ui/alert" (dict "Level" "unknown" "Text" .Problem "Role" "alert")}}
+{{- else}}
+  {{- if .Stops}}<p class="ui-dialog-text" id="host-stop-all-stops">Stops, in this order</p>
+  <ol class="ui-dialog-list" aria-labelledby="host-stop-all-stops" data-stops>{{range .Stops}}<li><bdi>{{.Name}}</bdi>{{with .Services}} <small>{{range $i, $s := .}}{{if $i}}, {{end}}{{$s}}{{end}}</small>{{end}}</li>{{end}}</ol>
+  {{- else}}<p class="ui-dialog-text">Nothing to stop.</p>{{end}}
+  {{- if .Left}}<p class="ui-dialog-text" id="host-stop-all-left">Leaves</p>
+  <ul class="ui-dialog-list" aria-labelledby="host-stop-all-left" data-leaves>{{range .Left}}<li><bdi>{{.Stack}}</bdi> <small>{{.Why}}</small></li>{{end}}</ul>{{end}}
+{{- end}}
+<form method="post" action="/web/hosts/{{.Host}}/stop-all" class="ui-dialog-actions">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <button type="button" class="ui-button ui-button-ghost" data-dialog-close autofocus>Cancel</button>
+  {{if .Stops}}<button type="submit" class="ui-button ui-button-primary" id="host-stop-all-confirm">Stop all</button>{{end}}
+</form>
+{{- end}}

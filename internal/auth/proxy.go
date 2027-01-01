@@ -25,6 +25,15 @@ func ParseProxy(text string) (netip.Prefix, error) {
 
 type forwardedHostKey struct{}
 
+type proxyPeerKey struct{}
+
+// ProxyPeer is the address of the trusted proxy that r came from, which
+// TrustProxies replaced with that of whoever sent r.
+func ProxyPeer(r *http.Request) (netip.Addr, bool) {
+	addr, ok := r.Context().Value(proxyPeerKey{}).(netip.Addr)
+	return addr, ok
+}
+
 // forwardedHosts are the hosts a trusted proxy says r was asked for, none from
 // any other sender. Proxies behind one another may each add theirs.
 func forwardedHosts(r *http.Request) []string {
@@ -80,7 +89,8 @@ func TrustProxies(proxies []netip.Prefix, next http.Handler) http.Handler {
 				break
 			}
 		}
-		out := r.Clone(context.WithValue(r.Context(), forwardedHostKey{}, r.Header.Values("X-Forwarded-Host")))
+		ctx := context.WithValue(r.Context(), proxyPeerKey{}, peer.Unmap().WithZone(""))
+		out := r.Clone(context.WithValue(ctx, forwardedHostKey{}, r.Header.Values("X-Forwarded-Host")))
 		out.RemoteAddr = net.JoinHostPort(client.String(), "0")
 		next.ServeHTTP(w, out)
 	})

@@ -17,6 +17,12 @@ type Does interface {
 	// anything of a request ID that is not yet written down is sent, and a false
 	// answer means that nothing may be. An item is Running when ctx ends first.
 	Apply(ctx context.Context, who Person, m Target, it Item, before Before, sent func(Item) bool) Item
+	// Maintain sends the ordinary stop of a stack for Stop all, or for Bring
+	// back the start of what that stopped, and waits for how it ends. Nothing
+	// was reviewed but the stacks. It calls sent as Apply does. An item of a
+	// stop ends Refused where it is known that nothing was stopped, and one of a
+	// start Skipped where there is nothing left to start.
+	Maintain(ctx context.Context, who Person, host string, m Target, it Item, sent func(Item) bool) Item
 	// Schedule queues one item as a schedule of its stack would and waits for
 	// it, and calls sent as Apply does.
 	Schedule(ctx context.Context, r Routine, m Target, it Item, before Before, sent func(Item) bool) Item

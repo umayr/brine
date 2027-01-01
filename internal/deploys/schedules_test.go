@@ -844,3 +844,24 @@ func TestARunByHandMakesUpForAMissedTime(t *testing.T) {
 		t.Fatal("the next missed time is not told of")
 	}
 }
+
+// A stack stopped for maintenance has its jobs left out: none is started, and
+// none is missed. The next time after it is back is started as ever.
+func TestAStackStoppedForMaintenanceStartsNoJobAndMissesNone(t *testing.T) {
+	t.Parallel()
+	tt := scheduled(t, monday, quarterly)
+	stopped := true
+	tt.Maintained = func(st *store.Stack) bool { return stopped }
+	tt.to(t, "2031-03-10T10:15:00Z")
+	tt.to(t, "2031-03-10T11:15:00Z")
+	tt.starts(t, 0, "while stopped")
+	if o, ok := tt.overdue(t); ok {
+		t.Fatal("a time left out is overdue", o)
+	}
+	if why := tt.state(t).Why; why != whyMaintenance {
+		t.Fatalf("why %q", why)
+	}
+	stopped = false
+	tt.to(t, "2031-03-10T11:30:00Z")
+	tt.starts(t, 1, "back")
+}

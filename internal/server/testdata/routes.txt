@@ -36,6 +36,7 @@ GET /api/disk-usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/foundations	viewer	-	POST:405 PATCH:405 DELETE:405
 GET /api/groups	viewer	-	PUT:405 PATCH:405 DELETE:405
 GET /api/health	public	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/hosts/{host}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/images/	viewer	-	POST:/api/images PUT:/api/images PATCH:/api/images DELETE:/api/images
 GET /api/metrics-history/clear	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /api/recipes/	owner	-	PUT:/api/recipes PATCH:/api/recipes DELETE:/api/recipes
@@ -154,6 +155,8 @@ GET /web/hosts/{host}/containers/{id}/console	owner	-	PUT:405 PATCH:405 DELETE:4
 GET /web/hosts/{host}/containers/{id}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/hosts/{host}/containers/{id}/metrics	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/hosts/{host}/history	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/hosts/{host}/maintenance	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/hosts/{host}/stop-all	deployer	-	PUT:405 PATCH:405 DELETE:405
 GET /web/hosts/{host}/summary	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/hosts/{host}/usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/images	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -200,6 +203,8 @@ POST /api/containers/{id}/restart	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE
 POST /api/containers/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/containers/{id}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/groups	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/hosts/{host}/bring-back	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/hosts/{host}/stop-all	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/images/pull	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:/api/images/{id}
 POST /api/images/remove-unused	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:/api/images/{id}
 POST /api/metrics-history/clear	owner	csrf	PUT:405 PATCH:405 DELETE:405
@@ -338,12 +343,16 @@ POST /web/containers/{id}/restart	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE
 POST /web/containers/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/containers/{id}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/disk/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/bring-back	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/hosts/{host}/containers/{id}/console	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /web/hosts/{host}/containers/{id}/restart	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/hosts/{host}/containers/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/hosts/{host}/containers/{id}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/hosts/{host}/images/pull	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/hosts/{host}/images/{id}/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/maintenance/dismiss	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/maintenance/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/stop-all	deployer	csrf	PUT:405 PATCH:405 DELETE:405
 POST /web/images/pull	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/networks	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/networks/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

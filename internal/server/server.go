@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/fleet"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
@@ -151,6 +152,7 @@ func New(d Deps) (_ *Server, err error) {
 	}
 	s.groups = groups.Open(filepath.Join(cfg.DataDir, "groups.json"), groups.Stacks(d.Stacks, hostNames{s}))
 	s.routines = routines.Open(filepath.Join(cfg.DataDir, "routines.json"), routineDoes{s})
+	s.deploys.Maintained = s.maintained
 	s.moves = moves.Open(filepath.Join(cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
 	// A name stays with a stack on both hosts of its move while it runs.
 	s.Stacks.SetHeld(func(host, name string, except store.StackID) bool {
@@ -205,7 +207,7 @@ func (s *Server) route() error {
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Auth: authn, Audit: s.audit, Deploys: s.deploys, Secrets: s.secrets,
 		RegistryLogins: s.registryLogins, Destinations: s.destinations, Repos: s.repos, Catalogs: s.catalogs, Agents: s.agents,
 		Groups: s.groups, Routines: s.routines, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
-		Engine: cfg.Engine, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Dev: cfg.Dev,
+		Engine: cfg.Engine, EngineAddress: cmp.Or(cfg.EngineSocket, engine.DefaultHost(cfg.Engine)), Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Dev: cfg.Dev,
 		Paired: s.Hosts.Paired, Pairing: s.Pairing, PairingOff: s.PairingOff, LoopbackOnly: s.Hosts.Paired != nil && net.ParseIP(cfg.Bind).IsLoopback(),
 		Webhooks: s.webhooks, WebhooksFailed: s.webhooks == nil && authn.Enabled(), Triggers: s.webhookDispatcher, History: s.history, Versions: s.versions, Metrics: true,
 		Switches: s.switches,

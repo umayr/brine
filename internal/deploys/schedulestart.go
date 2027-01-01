@@ -28,6 +28,8 @@ const (
 	whyHeld   = "held_for_deploy"
 	whyBusy   = "stack_busy"
 	whyOpen   = "request_unresolved"
+	// A job of a stack stopped for maintenance would find its services down.
+	whyMaintenance = "maintenance"
 )
 
 // ending is what becomes of a due time.
@@ -171,6 +173,9 @@ func (s *Service) startSlot(ctx context.Context, on string) (release func(), ok 
 
 // tryDue starts the job for its due time, unless it was dealt with or cannot be.
 func (s *Service) tryDue(ctx context.Context, d due) (ending, string) {
+	if s.maintained(d.stack) {
+		return endSkipped, whyMaintenance
+	}
 	if s.waitsForRun(d.stack.ID, d.job) {
 		return d.held()
 	}

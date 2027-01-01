@@ -50,6 +50,10 @@ type saved struct {
 	Slot string `json:"slot,omitempty"`
 	// Runs are newest first.
 	Runs []*Run `json:"runs,omitempty"`
+	// Stopped is what Stop all stopped of a host and has not been brought back,
+	// and StoppedAt when it was last pressed.
+	Stopped   []Target  `json:"stopped,omitempty"`
+	StoppedAt time.Time `json:"stopped_at,omitzero"`
 }
 
 // Service keeps the routines in one private file and works through their runs.
@@ -204,12 +208,17 @@ func (s *Service) named(name string) bool {
 	return slices.ContainsFunc(s.all, func(r *saved) bool { return r.Routine.FromFile && r.Routine.Name == name })
 }
 
-// find is the routine of the ID. Callers hold s.mu.
+// find is the routine of the ID, never that of a host's maintenance. Callers
+// hold s.mu.
 func (s *Service) find(id string) (*saved, error) {
 	if err := s.sync(); err != nil {
 		return nil, err
 	}
-	return s.lookup(id)
+	r, err := s.lookup(id)
+	if err == nil && r.Routine.Host != "" {
+		return nil, ErrNotFound
+	}
+	return r, err
 }
 
 // lookup is find without reading the settings file again.
@@ -254,7 +263,7 @@ func (s *Service) List() ([]View, error) {
 	}
 	out := []View{}
 	for _, r := range s.all {
-		if !s.hidden(r) {
+		if !s.hidden(r) && r.Routine.Host == "" {
 			out = append(out, r.view())
 		}
 	}
@@ -372,7 +381,7 @@ func (s *Service) Save(in Routine) (Routine, error) {
 	if was == nil {
 		own := 0
 		for _, r := range s.all {
-			if !r.Routine.FromFile {
+			if !r.Routine.FromFile && r.Routine.Host == "" {
 				own++
 			}
 		}
@@ -420,6 +429,9 @@ func (s *Service) set(id, run string, change func(*Run)) bool {
 		return false
 	}
 	change(found)
+	if r.Routine.Host != "" {
+		r.settle(found)
+	}
 	return s.write() == nil
 }
 
