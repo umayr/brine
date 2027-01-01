@@ -119,3 +119,29 @@ for (const [colorScheme, viewport] of [['dark', { width: 1440, height: 900 }], [
     await context.close();
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`every notice has the same room around its mark, words and buttons: ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const seen = [];
+    for (const path of ['/', stackPath('homepage')]) {
+      await page.goto(new URL(path, base).href);
+      await expect(page.locator('.ui-alert').first()).toBeVisible();
+      seen.push(...await page.locator('.ui-alert:visible:is(.ui-alert-wrong, .ui-alert-waiting, .ui-alert-info, .ui-alert-unknown)').evaluateAll(all => all.map(box => {
+        const at = box.getBoundingClientRect(), mark = box.querySelector(':scope > .ui-mark').getBoundingClientRect();
+        const range = document.createRange(); range.selectNodeContents(box.querySelector('.ui-alert-text'));
+        const line = [...range.getClientRects()].find(r => r.width > 2);
+        const buttons = [...box.querySelectorAll(':scope > .ui-alert-actions .ui-button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect()), button = buttons.at(-1);
+        return { mark: mark.left - at.left, words: line.left - at.left, middle: mark.top + mark.height / 2 - at.top, button: button && [button.top - at.top, at.right - button.right], between: buttons.slice(1).map((b, i) => b.left - buttons[i].right) };
+      })));
+    }
+    expect(seen.length).toBeGreaterThan(2);
+    for (const one of seen) {
+      expect(one.mark).toBeCloseTo(12, 0);
+      expect(one.words).toBeCloseTo(34, 0);
+      expect(one.middle).toBeCloseTo(width > 680 ? 22 : 26, 0);
+      if (one.button) for (const room of one.button) expect(room).toBeCloseTo(4, 0);
+      for (const room of one.between) expect(room).toBeCloseTo(8, 0);
+    }
+  });
+}

@@ -1,11 +1,15 @@
 /* The one notice (ui/alert): a mark, two to four words, the reason behind the sign, one action. Wrong, waiting, info and
    unknown lie on their tint inside a line of the tone, which colours only mark and line; running and done are only a
-   line of words. */
+   line of words.
+   Spacing: one row of 2.75rem (3.25rem on a phone), line included. The words start 0.75rem in and a button has 0.25rem on
+   its three sides. Mark, first line of words and button share one middle, however many lines follow. */
 .ui-alert {
+  --alert-height: 2.75rem; --alert-edge: 0px; --alert-row: calc(var(--alert-height) - 2 * var(--alert-edge));
+  --alert-words: calc((var(--alert-row) - 1lh) / 2); --alert-button: calc(var(--space-1) - var(--alert-edge)); --alert-start: calc(var(--space-3) - var(--alert-edge));
   --alert-tone: var(--text-muted); --alert-fill: transparent; --alert-line: var(--line-default);
   --alert-btn-fg: var(--text-default); --alert-btn-bg: var(--surface-bg); --alert-btn-line: var(--line-strong); --alert-btn-hover: var(--surface-raised);
-  display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2);
-  min-height: 2.75rem; margin: 0 0 var(--space-4); padding: 0 var(--space-2) 0 var(--space-3);
+  display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) auto; grid-template-rows: minmax(var(--alert-row), auto); align-items: start; column-gap: var(--space-2);
+  margin: 0 0 var(--space-4); padding: 0 var(--alert-button) 0 var(--alert-start);
   border-radius: var(--radius-control); background: var(--alert-fill); text-align: left; white-space: normal;
 }
 .ui-alert-wrong { --alert-tone: var(--status-err); --alert-fill: var(--alert-wrong-tint); }
@@ -14,7 +18,7 @@
 .ui-alert-unknown { --alert-tone: var(--status-unknown); --alert-fill: var(--alert-unknown-tint); --alert-btn-bg: transparent; }
 .ui-alert:is(.ui-alert-wrong, .ui-alert-waiting, .ui-alert-info, .ui-alert-unknown) {
   --alert-line: color-mix(in srgb, var(--alert-tone) var(--alert-line-mix), transparent);
-  border: var(--border-width) solid var(--alert-line);
+  --alert-edge: var(--border-width); border: var(--alert-edge) solid var(--alert-line);
 }
 /* Buttons of these three have a line of the tone, on a little of its tint. */
 .ui-alert:is(.ui-alert-wrong, .ui-alert-waiting, .ui-alert-info) {
@@ -22,18 +26,22 @@
   --alert-btn-bg: color-mix(in srgb, var(--alert-tone) 7%, transparent); --alert-btn-hover: color-mix(in srgb, var(--alert-tone) 10%, transparent);
 }
 .ui-alert:is(.ui-alert-running, .ui-alert-done) { padding-inline: 0; }
-.ui-alert > .ui-mark { grid-column: 1; grid-row: 1; justify-self: center; }
-.ui-alert-text { grid-column: 2; grid-row: 1; min-width: 0; margin: 0; padding-block: var(--space-2); overflow-wrap: anywhere; }
-.ui-alert-text:has(> .ui-opens) { padding-block: 0; }
+.ui-alert > .ui-mark { grid-column: 1; grid-row: 1; justify-self: center; margin-top: calc((var(--alert-row) - 0.875rem) / 2); }
+.ui-alert-text { grid-column: 2; grid-row: 1; min-width: 0; margin: 0; padding: var(--alert-words) var(--space-2) var(--alert-words) 0; overflow-wrap: anywhere; }
+/* The words that open are as high as a line, and are pressed on the whole row. */
+.ui-alert-text > .ui-opens { position: relative; align-items: start; min-height: 0; vertical-align: top; }
+.ui-alert-text > .ui-opens::after { margin-top: calc((1lh - 1rem) / 2); }
+.ui-alert-text > .ui-opens::before { content: ""; position: absolute; inset: calc(-1 * var(--alert-words)) 0; }
+.ui-alert-text a { position: relative; z-index: 1; }
 .ui-alert-raw { white-space: pre-wrap; }
 .ui-alert-text b { font-weight: var(--font-weight-semibold); }
 .ui-alert-text > .ui-opens > span:only-of-type:not(:has(b, span)) { font-weight: var(--font-weight-semibold); }
-.ui-alert-text i { color: var(--text-muted); font-style: normal; font-size: var(--font-size-sm); }
-.ui-alert-text small { margin-left: var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); white-space: nowrap; }
+.ui-alert-text i { color: var(--text-muted); font-style: normal; font-size: var(--font-size-sm); line-height: 1; }
+.ui-alert-text small { margin-left: var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); line-height: 1; white-space: nowrap; }
 .ui-alert-text a, .ui-alert-more a:not(.ui-button) { text-decoration: underline; text-underline-offset: 3px; }
 .ui-alert-text b a { text-decoration: none; }
-.ui-alert-actions { grid-column: 3; grid-row: 1; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); padding-block: var(--space-1); }
-.ui-alert-more { grid-column: 2 / -1; display: grid; justify-items: start; gap: var(--space-2); min-width: 0; padding-bottom: var(--space-3); overflow-wrap: anywhere; }
+.ui-alert-actions { grid-column: 3; grid-row: 1; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); padding-block: var(--alert-button); }
+.ui-alert-more { grid-column: 2 / -1; display: grid; justify-items: start; gap: var(--space-2); min-width: 0; padding: 0 var(--space-2) var(--alert-start) 0; overflow-wrap: anywhere; }
 .ui-alert-more > * { margin: 0; max-width: 100%; }
 .ui-alert-more:empty { display: none; }
 .ui-alert-more pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-sm); }
@@ -42,14 +50,15 @@
 .ui-alert[data-href] { cursor: pointer; }
 .ui-alert[aria-selected="true"] { outline: var(--border-width) solid var(--accent); }
 .ui-alert[tabindex="-1"]:focus-visible { outline: 0; }
+.ui-alert:has(+ .ui-alert) { margin-bottom: var(--space-2); }
 .ui-alerts { display: grid; gap: var(--space-2); margin: 0 0 var(--space-4); padding: 0; list-style: none; }
 .ui-alerts > .ui-alert { margin: 0; }
 /* A wide window has several side by side, each with its action near its words. */
 @media (min-width: 1441px) { .ui-alerts { grid-template-columns: repeat(auto-fill, minmax(36rem, 1fr)); align-items: start; column-gap: var(--space-2); } }
 .ui-note { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); }
 @media (max-width: 680px) {
-  .ui-alert { min-height: 3.25rem; }
-  .ui-alert-text small { display: block; margin: 0; }
+  .ui-alert { --alert-height: 3.25rem; }
+  .ui-alert-text small { display: block; margin: 0; line-height: inherit; }
   /* The subject's link leads to what the second action shows. */
   .ui-alert-linked .ui-alert-actions > :nth-child(2) { display: none; }
 }
