@@ -70,7 +70,7 @@ func TestRefusedExternalFileIsNotRecordedAsWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := NewManager(NewStore(dir, stacks))
-	m.Providers = oneValue{}
+	m.SetProviders(oneValue{})
 	binding := &Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}
 	if err := m.Store.Set("example", "token", 0, "test", binding); err != nil {
 		t.Fatal(err)

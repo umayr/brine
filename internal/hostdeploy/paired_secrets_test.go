@@ -115,7 +115,7 @@ func TestPairedSecretFiles(t *testing.T) {
 	testutil.OK(t, records.Set(store.StackID(stack), "db-password", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
 	manager := secretfiles.NewManager(records)
 	provider := newPairedProvider(value)
-	manager.Providers = provider
+	manager.SetProviders(provider)
 	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), manager)
 
 	main := fmt.Sprintf(`amends "dill.pkl"

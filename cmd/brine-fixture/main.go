@@ -372,7 +372,7 @@ func main() {
 	logins := registrylogin.Open(dir)
 	manager := secretfiles.NewManager(secretfiles.NewStore(dir, st))
 	if *syntheticManaged {
-		manager.Providers = fixtureProviders{}
+		manager.SetProviders(fixtureProviders{})
 		if err := manager.Store.Set(idOf("homepage"), "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
 			log.Fatal(err)
 		}

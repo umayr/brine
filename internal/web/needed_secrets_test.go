@@ -35,7 +35,7 @@ func TestStackPageSaysWhichSecretsAreNeeded(t *testing.T) {
 	t.Parallel()
 	r, dir := newLocalDeployRig(t)
 	m := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), r.store))
-	m.Providers = folderProviders{}
+	m.SetProviders(folderProviders{})
 	r.handler.Secrets = m
 	r.host.Grants = []*agentapi.SecretGrant{{Name: "api-token", Mode: 0o400}, {Name: "db-password", Mode: 0o400}}
 

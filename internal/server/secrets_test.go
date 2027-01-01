@@ -168,7 +168,7 @@ func secretsServer(t *testing.T) secretsFixture {
 	host := &secretHost{syntheticHost: synthetic}
 	s.Hosts.Local = host
 	p := &fakeProviders{}
-	s.secrets.Providers = p
+	s.secrets.SetProviders(p)
 	return secretsFixture{s, st, runner, host, p}
 }
 
@@ -266,7 +266,7 @@ func TestFailedSecretPreparationStartsNothing(t *testing.T) {
 	for name, fail := range map[string]func(secretsFixture){
 		"acquisition":  func(f secretsFixture) { f.providers.err = secrets.ErrNotFound },
 		"write":        func(f secretsFixture) { f.host.refuseWrite = true },
-		"no providers": func(f secretsFixture) { f.s.secrets.Providers = nil },
+		"no providers": func(f secretsFixture) { f.s.secrets.SetProviders(nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := secretsServer(t)

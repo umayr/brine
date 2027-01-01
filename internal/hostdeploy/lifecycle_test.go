@@ -168,7 +168,7 @@ func TestStartAndRestartWriteSecretFilesWithoutRecordingADeploy(t *testing.T) {
 	records := secretfiles.NewStore(dataDir, stacks)
 	testutil.OK(t, records.Set("web", "db", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
 	s.Secrets = secretfiles.NewManager(records)
-	s.Secrets.Providers = oneValue{}
+	s.Secrets.SetProviders(oneValue{})
 	s.Dir = dir{secretHost{f}}
 	target := secretfiles.RemoteTarget("h1")
 
@@ -303,7 +303,7 @@ func TestAMovedStacksSecretFilesAreNotTheNextOnes(t *testing.T) {
 	records := secretfiles.NewStore(dataDir, stacks)
 	testutil.OK(t, records.Set("web", "db", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
 	s.Secrets = secretfiles.NewManager(records)
-	s.Secrets.Providers = oneValue{}
+	s.Secrets.SetProviders(oneValue{})
 	s.Dir, s.Known = dir{h}, stacks.Get
 	testutil.OK(t, stacks.SetHost("web", "h1"))
 	in.Action = ActionStart

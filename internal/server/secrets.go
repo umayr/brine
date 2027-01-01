@@ -20,7 +20,7 @@ func (s *Server) openSecretSources() error {
 		return err
 	}
 	if providers != nil {
-		s.secrets.Providers = providers
+		s.secrets.SetProviders(providers)
 	}
 	return nil
 }

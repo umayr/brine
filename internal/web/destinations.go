@@ -27,10 +27,11 @@ import (
 const credentialRows = 4
 
 func (h *backupPages) secretConnections() []secretproviders.Connection {
-	if h.Secrets.Providers == nil {
+	p := h.Secrets.Providers()
+	if p == nil {
 		return nil
 	}
-	return h.Secrets.Providers.ManagedConnections()
+	return p.ManagedConnections()
 }
 
 // credentialFrom is a credential as a page says it.

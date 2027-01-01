@@ -88,7 +88,7 @@ func TestTypedSecretGoesToTheHostAsTyped(t *testing.T) {
 	t.Parallel()
 	f := typedServer(t)
 	// No provider is configured.
-	f.s.secrets.Providers = nil
+	f.s.secrets.SetProviders(nil)
 	f.log(t)
 	code, body, header := f.post(typedPath, f.form(t, "save", "  one\r\ntwo\r\n"))
 	if code != http.StatusOK || header.Get("Cache-Control") != "no-store" {
@@ -247,7 +247,7 @@ func TestTypedSecretOutcomes(t *testing.T) {
 // not as it was left.
 func TestTypedSecretSurvivesOperations(t *testing.T) {
 	f := typedServer(t)
-	f.s.secrets.Providers = nil
+	f.s.secrets.SetProviders(nil)
 	logs := captureLog(t)
 	f.save(t, typedMarker)
 	f.log(t)

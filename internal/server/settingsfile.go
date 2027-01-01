@@ -72,8 +72,8 @@ func (s *Server) applySettingsFile() error {
 }
 
 func (s *Server) connectionKind(connection string) (secrets.Kind, bool) {
-	if s.secrets.Providers != nil {
-		for _, c := range s.secrets.Providers.ManagedConnections() {
+	if p := s.secrets.Providers(); p != nil {
+		for _, c := range p.ManagedConnections() {
 			if c.ID == connection {
 				return c.SecretKind(), true
 			}

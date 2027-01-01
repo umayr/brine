@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
@@ -107,11 +108,36 @@ type Providers interface {
 // Manager applies managed bindings before operations.
 type Manager struct {
 	Store *Store
-	// Providers is set at startup, before requests are served.
-	Providers Providers
+	// providers are the configured connections, swapped atomically so a change
+	// takes effect at once and an acquisition never mixes two sets.
+	providers atomic.Pointer[providerSet]
 }
 
+type providerSet struct{ set Providers }
+
 func NewManager(store *Store) *Manager { return &Manager{Store: store} }
+
+// Providers returns the configured connections, or nil when none are.
+func (m *Manager) Providers() Providers {
+	if m == nil {
+		return nil
+	}
+	p := m.providers.Load()
+	if p == nil {
+		return nil
+	}
+	return p.set
+}
+
+// SetProviders swaps the connections. It is safe to call while acquisitions
+// run: each finishes with the old set or the new, never a mix.
+func (m *Manager) SetProviders(p Providers) {
+	if p == nil {
+		m.providers.Store(nil)
+		return
+	}
+	m.providers.Store(&providerSet{p})
+}
 
 // HasWork reports whether an operation on target has files to write or remove.
 func (m *Manager) HasWork(stack store.StackID, target string) (bool, error) {
@@ -227,7 +253,8 @@ func (m *Manager) write(ctx context.Context, id store.StackID, stack, target str
 }
 
 func (m *Manager) writeBound(ctx context.Context, id store.StackID, stack, target string, writer Writer, bindings map[string]Binding, pending []Requirement) error {
-	if m.Providers == nil {
+	providers := m.Providers()
+	if providers == nil {
 		return &Error{pending[0].Name, reasonNoProviders}
 	}
 	values := make([]secrets.Value, 0, len(pending))
@@ -239,7 +266,7 @@ func (m *Manager) writeBound(ctx context.Context, id store.StackID, stack, targe
 	// Acquire everything before writing anything.
 	ctx = secrets.OneSignIn(ctx)
 	for _, r := range pending {
-		value, err := m.Providers.Acquire(ctx, bindings[r.Name].Selector())
+		value, err := providers.Acquire(ctx, bindings[r.Name].Selector())
 		if err != nil {
 			var safe secrets.Error
 			if !errors.As(err, &safe) {

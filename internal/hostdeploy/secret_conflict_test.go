@@ -34,7 +34,7 @@ func TestConflictingGrantsAreNamed(t *testing.T) {
 	records := secretfiles.NewStore(dataDir, stacks)
 	testutil.OK(t, records.Set("web", "db", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
 	s.Secrets = secretfiles.NewManager(records)
-	s.Secrets.Providers = oneValue{}
+	s.Secrets.SetProviders(oneValue{})
 	s.Dir = dir{conflictHost{f}}
 
 	const why = `Secret "db" is granted with different uid, gid or mode. Give every grant the same uid, gid and mode`

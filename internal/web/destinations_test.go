@@ -50,7 +50,7 @@ func TestBackupDestinations(t *testing.T) {
 	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, runner), r.handler.Stacks, t.TempDir())
 	r.remake(t)
 	manager := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), r.store))
-	manager.Providers = folderProviders{}
+	manager.SetProviders(folderProviders{})
 	r.handler.Secrets = manager
 
 	nas := destinationValues("nas", "restic", "rest:http://nas:8000/app", "inf", "AWS_SECRET_ACCESS_KEY")

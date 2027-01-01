@@ -149,8 +149,8 @@ func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read fun
 	d := managedSecretsData{Ref: h.at(stack), Name: name, Where: h.machineName(r.Context()), NameRefused: secretsNameRefused(name)}
 	d.CSRF = h.Auth.CSRFFor(r)
 	d.CanBind = mayOf(r).CanOwn()
-	if d.CanBind && h.Secrets.Providers != nil {
-		d.Connections = h.Secrets.Providers.ManagedConnections()
+	if d.CanBind && h.Secrets.Providers() != nil {
+		d.Connections = h.Secrets.Providers().ManagedConnections()
 	}
 	snapshot, err := h.Secrets.Store.Load(stack.ID)
 	if err != nil {
@@ -314,8 +314,8 @@ func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) 
 	case "save":
 		binding = &secretfiles.Binding{Connection: form.Get("connection")}
 		var connections []secretproviders.Connection
-		if h.Secrets.Providers != nil {
-			connections = h.Secrets.Providers.ManagedConnections()
+		if h.Secrets.Providers() != nil {
+			connections = h.Secrets.Providers().ManagedConnections()
 		}
 		i := slices.IndexFunc(connections, func(c secretproviders.Connection) bool { return c.ID == binding.Connection })
 		if i < 0 {

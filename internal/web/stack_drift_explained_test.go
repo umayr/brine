@@ -86,7 +86,7 @@ func (r *deployRig) managedSecrets(t *testing.T, external string, names ...strin
 	t.Helper()
 	dir := t.TempDir()
 	m := secretfiles.NewManager(secretfiles.NewStore(dir, r.store))
-	m.Providers = oneValue{}
+	m.SetProviders(oneValue{})
 	revision := int64(0)
 	var required []secretfiles.Requirement
 	for _, name := range names {
