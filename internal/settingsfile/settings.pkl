@@ -120,8 +120,9 @@ class Step {
   /// Run jobs, each as "host/stack/job".
   job: Listing<String(matches(Regex("[^/]+/[^/]+/[^/]+")))>? = Null(new Listing {})
 
-  /// When a stack of the step fails: "stop" ends the routine, "continue" goes on.
-  onFailure: "stop" | "continue" = "stop"
+  /// When a stack of the step fails: "stop" ends the routine, "continue" goes on
+  /// and "ask" waits until a person says to try again, skip or stop.
+  onFailure: "stop" | "continue" | "ask" = "stop"
 }
 
 local const function oneAction(step: Step): Boolean =

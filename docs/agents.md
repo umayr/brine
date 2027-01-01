@@ -269,7 +269,10 @@ ordinary request. Everything is planned first, and only who planned may start.
 | `POST /api/routines/<id>/plan` | Plans every item. Read the run until its `state` is `planned` or `blocked` | Deployer |
 | `POST /api/routines/<id>/start` with `{"run": "<run>"}` | Starts a planned run. Read it until `state` is no longer `running` | Deployer |
 | `POST /api/routines/<id>/runs/<run>/continue` | Plans what is left of a run that did not get through | Deployer |
-| `POST /api/routines/<id>/runs/<run>/stop` | Sends nothing more; what is in flight ends by itself. Also stops one that is planning | Deployer |
+| `POST /api/routines/<id>/runs/<run>/stop` | Sends nothing more; what is in flight ends by itself. Also stops one that is planning or asking | Deployer |
+| `POST /api/routines/<id>/runs/<run>/answer` | Answers a run that is `asking` | Deployer |
+| `POST /api/routines/<id>/webhook` | Gives it an address that starts it; answers `webhook` (the path) and `secret`, once. Browser session only | Owner |
+| `DELETE /api/routines/<id>/webhook` | Removes the address. Browser session only | Owner |
 
 ```json
 {"name": "Nightly backup", "schedule": {"at": "04:00", "zone": "UTC"}, "steps": [
@@ -278,11 +281,27 @@ ordinary request. Everything is planned first, and only who planned may start.
 ```
 
 `action` is `deploy`, `update`, `restart`, `stop`, `start`, `backup` or `job`.
-`on_failure` is `stop` (the default) or `continue`, which goes on also after an
-unknown outcome or a wait for a second person, but sends that stack nothing
-more (`unresolved`). A weekly schedule adds a
-`day` such as `"sun"`. Only a browser session saves or deletes a routine with a
-schedule. Starting one is starting everything in it: ask the person first.
+`on_failure` is `stop` (the default), `continue` or `ask`. `continue` goes on
+also after an unknown outcome or a wait for a second person, but sends that
+stack nothing more (`unresolved`). A weekly schedule adds a `day` such as
+`"sun"`. Only a browser session saves or deletes a routine with a schedule or a
+webhook. Starting one is starting everything in it: ask the person first.
+
+With `ask`, such an item leaves the run `asking`, without a time limit. Its
+`question` has a `number` and the `item`'s index. Show the person that item and
+send their word, never your own choice:
+`{"question": 1, "item": 1, "answer": "again"}`. `again` plans the item anew and
+sends it only if it does what was reviewed, `skip` goes on (the run ends
+`failed`) and `stop` ends it. An answer to a question that is no longer asked,
+or `again` while the outcome is still unknown, is refused (409). Answering
+approves nothing that needs a second person.
+
+After Brine restarts, a running run goes on if whoever started it may still
+deploy every stack; one that was planning is `interrupted`.
+
+A webhook takes the signed request of a stack's incoming webhook (`POST` to the
+path, body `{"id": "<your id>"}`) and answers `{"run": "<run>"}`, the same for
+the same `id`. It is refused (409) while a run is under way or asking.
 
 ### Jobs
 
