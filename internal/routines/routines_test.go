@@ -22,6 +22,8 @@ type fake struct {
 	plan, apply map[string]State
 	outcome     State
 	sent        []string
+	discarded   []string
+	planning    func(Item)
 	befores     []Before
 	missed      []string
 	during      func()
@@ -30,12 +32,17 @@ type fake struct {
 func key(it Item) string { return it.Action + " " + string(it.ID) }
 
 func (f *fake) Plan(_ context.Context, _ Person, _ Target, it Item, _ Before) Item {
-	it.State = Planned
+	if f.planning != nil {
+		f.planning(it)
+	}
+	it.State, it.RequestID = Planned, "review-"+key(it)
 	if state := f.plan[key(it)]; state != "" {
 		it.State = state
 	}
 	return it
 }
+
+func (f *fake) Discard(it Item) { f.discarded = append(f.discarded, it.RequestID) }
 
 func (f *fake) Apply(_ context.Context, _ Person, _ Target, it Item, before Before, sent func(string) bool) Item {
 	id := "id-" + key(it)
@@ -173,14 +180,62 @@ func TestWhatFollowsAnItemThatDidNotSucceed(t *testing.T) {
 		{Refused, StopHere, []State{Succeeded, Refused, NotRun, NotRun}},
 		{Failed, GoOn, []State{Succeeded, Failed, Succeeded, Succeeded}},
 		{Refused, GoOn, []State{Succeeded, Refused, Succeeded, Succeeded}},
-		{Waiting, GoOn, []State{Succeeded, Waiting, NotRun, NotRun}},
-		{Unknown, GoOn, []State{Succeeded, Unknown, NotRun, NotRun}},
+		{Waiting, StopHere, []State{Succeeded, Waiting, NotRun, NotRun}},
+		{Unknown, StopHere, []State{Succeeded, Unknown, NotRun, NotRun}},
+		{Waiting, GoOn, []State{Succeeded, Waiting, Succeeded, Succeeded}},
+		{Unknown, GoOn, []State{Succeeded, Unknown, Succeeded, Succeeded}},
 	} {
 		f := &fake{apply: map[string]State{"restart b": c.end}}
 		s, _ := open(t, f)
 		r := save(t, s, step(Restart, c.then, "a", "b", "c"), step(Stop, "", "a"))
 		if run := started(t, s, r.ID); run.State != Failed || !slices.Equal(states(run), c.states) {
 			t.Errorf("%s, %s: %s %v, want %v", c.end, c.then, run.State, states(run), c.states)
+		}
+	}
+}
+
+// Other stacks go on after an outcome that is not known, or a wait; the stack
+// itself gets nothing more. After a failure it still does, so that it is
+// started again.
+func TestWhatFollowsForTheSameStack(t *testing.T) {
+	for end, want := range map[State][]State{
+		Unknown: {Succeeded, Unknown, Succeeded, Refused, Succeeded},
+		Waiting: {Succeeded, Waiting, Succeeded, Refused, Succeeded},
+		Failed:  {Succeeded, Failed, Succeeded, Succeeded, Succeeded},
+		Refused: {Succeeded, Refused, Succeeded, Succeeded, Succeeded},
+	} {
+		f := &fake{apply: map[string]State{"backup a": end}}
+		s, _ := open(t, f)
+		r := save(t, s, step(Stop, "", "a"), step(Backup, GoOn, "a", "b"), step(Start, "", "a", "b"))
+		run := started(t, s, r.ID)
+		if run.State != Failed || !slices.Equal(states(run), want) {
+			t.Errorf("%s: %s %v, want %v", end, run.State, states(run), want)
+		}
+		held := end == Unknown || end == Waiting
+		if slices.Contains(f.sent, "start a") == held || held && run.Items[3].Reason != unresolved {
+			t.Errorf("%s: sent %v, %+v", end, f.sent, run.Items[3])
+		}
+	}
+}
+
+func TestAPlannedStopIsKnownWhenWhatFollowsIsPlanned(t *testing.T) {
+	stop := Item{ID: "a", Action: Stop, State: Planned, Changes: []string{"stop container web"}}
+	idle := Item{ID: "a", Action: Stop, State: Planned}
+	start := Item{ID: "a", Action: Start, State: Planned}
+	update := Item{ID: "a", Action: Update, State: Pending}
+	for name, c := range map[string]struct {
+		ahead   []Item
+		stopped bool
+	}{
+		"a planned stop":        {[]Item{stop}, true},
+		"of another stack":      {[]Item{{ID: "b", Action: Stop, State: Planned, Changes: stop.Changes}}, false},
+		"with nothing to stop":  {[]Item{idle}, false},
+		"started again":         {[]Item{stop, start}, false},
+		"a stop that was tried": {[]Item{{ID: "a", Action: Stop, State: Failed, Changes: stop.Changes}}, false},
+	} {
+		items := append(slices.Clone(c.ahead), update)
+		if got := before(nil, items, len(c.ahead)); got.Stopped != c.stopped {
+			t.Errorf("%s: %+v", name, got)
 		}
 	}
 }
@@ -250,6 +305,65 @@ func TestAPersonStopsARun(t *testing.T) {
 	}
 	if err := s.Halt(r.ID, "run_none"); !errors.Is(err, ErrNoRun) {
 		t.Errorf("no run: %v", err)
+	}
+}
+
+func TestAPersonStopsAPlan(t *testing.T) {
+	f := &fake{plan: map[string]State{"restart a": UpToDate}}
+	s, _ := open(t, f)
+	r := save(t, s, step(Restart, "", "a", "b", "c", "d"))
+	ctx := context.Background()
+	f.planning = func(it Item) {
+		if it.ID == "c" {
+			v, _ := s.Get(ctx, r.ID)
+			must(t, s.Halt(r.ID, v.Runs[0].ID))
+		}
+	}
+	run := planned(t, s, r.ID)
+	// Nothing was sent, so all of it is left, also what had nothing to do.
+	if run.State != Stopped || !slices.Equal(states(run), []State{NotRun, NotRun, NotRun, NotRun}) {
+		t.Fatalf("%s %v", run.State, states(run))
+	}
+	if !slices.Equal(f.discarded, []string{"review-restart b", "review-restart c"}) {
+		t.Errorf("discarded %v", f.discarded)
+	}
+	if err := s.Start(ctx, r.ID, run.ID, alice, yes); !errors.Is(err, ErrNotPlanned) {
+		t.Errorf("a stopped plan started: %v", err)
+	}
+	f.planning, f.plan = nil, nil
+	if _, err := s.Continue(ctx, r.ID, run.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	if next := latest(t, s, r.ID); next.State != Planned || len(next.Items) != 4 {
+		t.Fatalf("%s %+v", next.State, next.Items)
+	}
+}
+
+// Stopping the plan of what is left of a run does not make an item whose outcome
+// is not known one that is sent.
+func TestStoppingThePlanOfAContinuationKeepsWhatIsUnknown(t *testing.T) {
+	f := &fake{apply: map[string]State{"restart a": Unknown}}
+	s, _ := open(t, f)
+	r := save(t, s, step(Restart, "", "a", "b", "c"))
+	ctx := context.Background()
+	unknown := started(t, s, r.ID)
+	f.planning = func(it Item) {
+		v, _ := s.Get(ctx, r.ID)
+		must(t, s.Halt(r.ID, v.Runs[0].ID))
+	}
+	if _, err := s.Continue(ctx, r.ID, unknown.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	stopped := latest(t, s, r.ID)
+	if stopped.State != Stopped || stopped.Items[0].State != Unknown {
+		t.Fatalf("%s %+v", stopped.State, stopped.Items)
+	}
+	f.planning, f.sent = nil, nil
+	if _, err := s.Continue(ctx, r.ID, stopped.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	if next := latest(t, s, r.ID); next.State != Blocked || next.Items[0].State != Refused || next.Items[0].Reason != unresolved || len(f.sent) != 0 {
+		t.Fatalf("%s %+v sent %v", next.State, next.Items, f.sent)
 	}
 }
 
@@ -348,7 +462,7 @@ func TestBrineStopsWithAnItemInFlight(t *testing.T) {
 	f := &fake{apply: map[string]State{"restart a": Running}}
 	s, _ := open(t, f)
 	r := save(t, s, step(Restart, GoOn, "a", "b"))
-	if run := started(t, s, r.ID); run.State != Failed || !slices.Equal(states(run), []State{Unknown, NotRun}) {
+	if run := started(t, s, r.ID); run.State != Failed || !slices.Equal(states(run), []State{Unknown, Succeeded}) {
 		t.Errorf("no final answer: %s %v", run.State, states(run))
 	}
 	run := planned(t, s, r.ID)

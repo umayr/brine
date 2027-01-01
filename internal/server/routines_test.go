@@ -129,6 +129,41 @@ func TestRoutineStepsAfterAStop(t *testing.T) {
 	}
 }
 
+// An update that has nothing newer is sent all the same after the routine's own
+// stop, so that the stack comes up, as it does on a schedule. Without the stop
+// nothing is sent.
+func TestRoutineUpdateAfterAStopBringsTheStackUp(t *testing.T) {
+	t.Parallel()
+	for _, stopped := range []bool{false, true} {
+		s, d, host, tr := hostAutomationRig(t)
+		host.images = &agentapi.PlanImages{}
+		running(t, d, host, tr)
+		// Nothing newer: the running stack is as its files say.
+		host.verb, host.stopVerb = "none", "stop"
+		steps, applies := []routines.Step{step(tr, routines.Update)}, 0
+		if stopped {
+			steps, applies = append([]routines.Step{step(tr, routines.Stop)}, steps...), 2
+		}
+		id := saveSteps(t, s, steps...)
+		planned := planRoutine(t, s, id)
+		want := routines.UpToDate
+		if stopped {
+			want = routines.Planned
+		}
+		if got := planned.Items[len(steps)-1]; planned.State != routines.Planned || got.State != want {
+			t.Fatalf("stopped %v, plan: %v", stopped, itemStates(planned))
+		}
+		// As the host has it once the stop has run.
+		if stopped {
+			host.existing, host.verb = []*agentapi.Container{exampleContainer("web", "exited", "Exited (0) 1 second ago")}, "start"
+		}
+		got := sendRoutine(t, s, id, planned)
+		if got.State != routines.Done || host.applies != applies {
+			t.Errorf("stopped %v: %v applies=%d", stopped, itemStates(got), host.applies)
+		}
+	}
+}
+
 // What an earlier step left is planned again just before it is sent, and what
 // that plan would do has to be what was reviewed.
 func TestRoutinePlanThatIsNoLongerTheReviewedOne(t *testing.T) {
@@ -169,9 +204,10 @@ func TestRoutineItemOutcomes(t *testing.T) {
 		applies int
 		then    string
 	}{
-		"failed, going on":  {"failed", []string{"failed", "failed"}, 2, routines.GoOn},
-		"failed, stopping":  {"failed", []string{"failed", "not_run"}, 1, routines.StopHere},
-		"unknown, going on": {"unknown", []string{"unknown", "not_run"}, 1, routines.GoOn},
+		"failed, going on": {"failed", []string{"failed", "failed"}, 2, routines.GoOn},
+		"failed, stopping": {"failed", []string{"failed", "not_run"}, 1, routines.StopHere},
+		// Nothing more is sent to the stack whose outcome is not known.
+		"unknown, going on": {"unknown", []string{"unknown", "refused"}, 1, routines.GoOn},
 	} {
 		s, _, host, tr := hostAutomationRig(t)
 		host.outcome = c.outcome
@@ -215,10 +251,35 @@ func TestRoutineItemThatMayNotBeSent(t *testing.T) {
 		if got.Items[0].State != c.state || got.Items[0].Reason != c.reason || host.applies != 0 {
 			t.Errorf("%s: %v applies=%d", name, itemStates(got), host.applies)
 		}
-		// Waiting for a second person ends the run; a refusal is the step's choice.
-		if c.state == routines.Waiting && got.Items[1].State != routines.NotRun {
+		// Nothing more is sent to a stack that waits for a second person.
+		if c.state == routines.Waiting && got.Items[1].Reason != "unresolved" {
 			t.Errorf("%s went on: %v", name, itemStates(got))
 		}
+	}
+}
+
+// A plan that a person stops leaves no review of the stack behind.
+func TestRoutinePlanThatIsStoppedLeavesNoReview(t *testing.T) {
+	t.Parallel()
+	s, _, host, tr := hostAutomationRig(t)
+	id := saveSteps(t, s, step(tr, routines.Restart), step(tr, routines.Stop))
+	planned := planRoutine(t, s, id)
+	reviews := func() (n int) {
+		for _, rec := range records(t, s) {
+			if rec.State == hostdeploy.StateReviewed {
+				n++
+			}
+		}
+		return n
+	}
+	if n := reviews(); n != 2 {
+		t.Fatalf("%d reviews of %+v", n, planned)
+	}
+	for _, it := range planned.Items {
+		routineDoes{s}.Discard(it)
+	}
+	if n := reviews(); n != 0 || host.applies != 0 {
+		t.Errorf("%d reviews left, applies=%d", n, host.applies)
 	}
 }
 
@@ -727,5 +788,93 @@ func TestRoutineRequestsAreChecked(t *testing.T) {
 	}
 	if code, out := send(api(owner, true, http.MethodDelete, one+"?version=2", "")); code != http.StatusNoContent {
 		t.Errorf("delete: %d %s", code, out)
+	}
+}
+
+// routineActs are the addresses, of the API and of the pages, that plan, start,
+// continue and stop a routine.
+func routineActs(id, run string) (out []string) {
+	api, web := "/api/routines/"+id, "/web/routines/"+id
+	return []string{api + "/plan", api + "/start", api + "/runs/" + run + "/continue", api + "/runs/" + run + "/stop",
+		web + "/plan", web + "/start", web + "/continue", web + "/stop"}
+}
+
+// A token with chosen stacks sees a routine only if all of its stacks are its
+// own, and plans, starts, continues and stops none, not even one of those.
+func TestRoutinesAndATokenForChosenStacks(t *testing.T) {
+	t.Parallel()
+	rig := newLimitedRig(t)
+	target := func(name string) routines.Target {
+		return routines.Target{Stack: store.StackID(name), Name: name, Identity: webhooks.StackID(store.StackID(name), rig.bound(name)[0].Made), TargetID: "local"}
+	}
+	ids := map[string]string{}
+	for name, on := range map[string][]routines.Target{"mine": {target("app")}, "theirs": {target("other")}, "both": {target("app"), target("other")}} {
+		r, err := rig.s.routines.Save(routines.Routine{Name: name, Steps: []routines.Step{{Action: routines.Restart, On: on}}})
+		testutil.OK(t, err)
+		ids[name] = r.ID
+	}
+	token := rig.limited("ci", auth.RightDeploy, "app")
+
+	if w := rig.do(token, "GET", "/api/routines", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "mine") || strings.Contains(w.Body.String(), "theirs") || strings.Contains(w.Body.String(), "both") {
+		t.Errorf("list: %d %s", w.Code, w.Body)
+	}
+	if w := rig.do(token, "GET", "/api/routines/"+ids["mine"], nil); w.Code != 200 {
+		t.Errorf("its routine: %d %s", w.Code, w.Body)
+	}
+	absent := rig.do(token, "GET", "/api/routines/absent", nil)
+	for _, name := range []string{"theirs", "both"} {
+		if w := rig.do(token, "GET", "/api/routines/"+ids[name], nil); w.Code != http.StatusNotFound || w.Body.String() != absent.Body.String() {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	for _, id := range ids {
+		for _, path := range routineActs(id, "run_x") {
+			w := rig.do(token, "POST", path, nil)
+			if w.Code != http.StatusForbidden || rig.admits(withToken(token, "POST", path)) {
+				t.Errorf("%s: %d %s", path, w.Code, w.Body)
+			}
+		}
+	}
+	rig.s.routines.Wait()
+	all, err := rig.s.routines.List()
+	testutil.OK(t, err)
+	for _, v := range all {
+		if len(v.Runs) != 0 {
+			t.Errorf("%s has a run: %+v", v.Name, v.Runs)
+		}
+	}
+}
+
+// The same of a person who is held to chosen stacks.
+func TestRoutinesAndAPersonHeldToChosenStacks(t *testing.T) {
+	f := newHeldFixture(t)
+	dora := f.held(t, "dora", stackLine(f.mine, auth.LevelDeploy))
+	id := ""
+	for _, st := range []*store.Stack{f.mine, f.other} {
+		r, err := f.s.routines.Save(routines.Routine{Name: st.Name, Steps: []routines.Step{{Action: routines.Restart,
+			On: []routines.Target{{Stack: st.ID, Name: st.Name, Identity: member(st).Identity, TargetID: "local"}}}}})
+		testutil.OK(t, err)
+		if st == f.mine {
+			id = r.ID
+		}
+	}
+	for _, path := range []string{"/api/routines", "/api/routines/" + id} {
+		if w := f.get(path, &dora); strings.Contains(w.Body.String(), f.other.Name) {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	for _, path := range routineActs(id, "run_x") {
+		r := f.as(dora, true, http.MethodPost, path)
+		if w := f.send(r.Clone(r.Context())); w.Code != http.StatusForbidden || f.admits(r) {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	f.s.routines.Wait()
+	all, err := f.s.routines.List()
+	testutil.OK(t, err)
+	for _, v := range all {
+		if len(v.Runs) != 0 {
+			t.Errorf("%s has a run: %+v", v.Name, v.Runs)
+		}
 	}
 }

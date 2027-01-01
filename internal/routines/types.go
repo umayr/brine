@@ -25,8 +25,9 @@ const (
 // Actions are all of them, in the order they are offered.
 var Actions = []string{Deploy, Update, Restart, Stop, Start, Backup, Job}
 
-// What follows when a stack of a step fails or is refused. An outcome that is
-// not known always stops the routine.
+// What follows when a stack of a step does not succeed: it failed or was
+// refused, its outcome is not known or it waits for a second person. After the
+// last two nothing more is sent to that stack.
 const (
 	StopHere = "stop"     // nothing more is sent
 	GoOn     = "continue" // the next stack, and the next step

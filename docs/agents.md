@@ -269,7 +269,7 @@ ordinary request. Everything is planned first, and only who planned may start.
 | `POST /api/routines/<id>/plan` | Plans every item. Read the run until its `state` is `planned` or `blocked` | Deployer |
 | `POST /api/routines/<id>/start` with `{"run": "<run>"}` | Starts a planned run. Read it until `state` is no longer `running` | Deployer |
 | `POST /api/routines/<id>/runs/<run>/continue` | Plans what is left of a run that did not get through | Deployer |
-| `POST /api/routines/<id>/runs/<run>/stop` | Sends nothing more; what is in flight ends by itself | Deployer |
+| `POST /api/routines/<id>/runs/<run>/stop` | Sends nothing more; what is in flight ends by itself. Also stops one that is planning | Deployer |
 
 ```json
 {"name": "Nightly backup", "schedule": {"at": "04:00", "zone": "UTC"}, "steps": [
@@ -278,7 +278,9 @@ ordinary request. Everything is planned first, and only who planned may start.
 ```
 
 `action` is `deploy`, `update`, `restart`, `stop`, `start`, `backup` or `job`.
-`on_failure` is `stop` (the default) or `continue`. A weekly schedule adds a
+`on_failure` is `stop` (the default) or `continue`, which goes on also after an
+unknown outcome or a wait for a second person, but sends that stack nothing
+more (`unresolved`). A weekly schedule adds a
 `day` such as `"sun"`. Only a browser session saves or deletes a routine with a
 schedule. Starting one is starting everything in it: ask the person first.
 

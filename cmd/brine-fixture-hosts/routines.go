@@ -104,6 +104,7 @@ func (fakeDoes) Schedule(_ context.Context, _ routines.Routine, _ routines.Targe
 	return it
 }
 func (fakeDoes) Outcome(_ context.Context, it routines.Item) routines.Item { return it }
+func (fakeDoes) Discard(routines.Item)                                     {}
 func (fakeDoes) CanSchedule() bool                                         { return true }
 func (fakeDoes) Missed(context.Context, routines.Routine, string)          {}
 
