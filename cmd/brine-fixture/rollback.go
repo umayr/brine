@@ -127,6 +127,9 @@ func rolledBackSteps() []*agentapi.DeployStep {
 
 // FailedOutput answers what the container of a rolled back deploy last wrote.
 func (a fixtureAgent) FailedOutput(ctx context.Context, in *agentapi.FailedOutputRequest) (*agentapi.FailedOutputResponse, error) {
+	if out := a.held.output(in.GetRequestId()); out != nil {
+		return out, nil
+	}
 	if !a.rollback {
 		return a.Service.FailedOutput(ctx, in)
 	}

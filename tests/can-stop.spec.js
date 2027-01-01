@@ -120,6 +120,32 @@ test('a save asks once the host has answered', async ({ page }) => {
   expect(sent[1].get('stop_anyway')).toBe('game');
 });
 
+test('a failed beforeStop changed nothing, and can be passed over at 390 px', async ({ page }) => {
+  const set = query => page.request.get(root + '/fixture/held?stack=arcade&' + query);
+  await set('running=false');
+  await set('hook=fails');
+  const sent = said(page, '/web/stacks/local/arcade/host/apply');
+  await narrow(page);
+  await review(page);
+  await expect(page.locator('[data-plan-hook="beforeStop"]')).toHaveText('before the stop: save-world');
+  await expect(page.locator('[data-plan-hook="afterStart"]')).toHaveText('after the start: open-doors');
+
+  await send(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-host-record][data-words="Deploy failed, nothing changed"]').first()).toBeVisible();
+  await expect(page.locator('#not-now-title')).toHaveText('save-world failed');
+  await expect(apps(page)).toBeHidden();
+  await expect(anyway(page)).toHaveText('Deploy anyway');
+  await fits(page);
+  await anyway(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].get('stop_anyway')).toBe('game');
+  await set('hook=passes');
+  await set('running=true');
+});
+
 test('delete asks before it goes ahead', async ({ page }) => {
   await open(page, 'arcade');
   await page.locator('#stack-delete-button').click();

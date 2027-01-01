@@ -81,3 +81,18 @@ func TestASaveToldNotNowIsMissed(t *testing.T) {
 	sv.missed(t, "db", whyNotNow)
 	sv.missed(t, "files", whyNotNow)
 }
+
+// A save told not now that hears a yes within its window is made, and not missed.
+func TestASaveToldNotNowIsMadeOnceTheAppSaysYes(t *testing.T) {
+	t.Parallel()
+	sv := saving(t, monday, dbAndFiles())
+	yes := saysNo(sv.rig)
+	sv.to(t, "2031-03-10T10:15:00Z")
+	asked := len(sv.saves)
+	yes()
+	sv.to(t, "2031-03-10T10:21:00Z")
+	if asked != 1 || len(sv.saves) != 2 || len(sv.host.Applied.GetStopAnyway()) != 0 {
+		t.Fatalf("asked %d, saves %v", asked, sv.saves)
+	}
+	sv.notMissed(t, "after the yes")
+}
