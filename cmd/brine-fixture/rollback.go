@@ -79,6 +79,9 @@ func rollbackPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *agent
 }
 
 func (a fixtureAgent) Apply(in *agentapi.ApplyRequest, stream grpc.ServerStreamingServer[agentapi.ApplyResponse]) error {
+	if a.held != nil && in.GetRequest().GetStack() == arcadeStack {
+		return a.held.answers(in, stream)
+	}
 	// A request that a job held up succeeds once it is sent.
 	if _, ok := held[in.GetRequest().GetStack()]; a.held != nil && ok {
 		return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{
@@ -165,6 +168,10 @@ func (fixtureAgent) CheckImageVersions(_ context.Context, r *agentapi.CheckImage
 }
 
 func (a fixtureAgent) ListSnapshots(ctx context.Context, in *agentapi.ListSnapshotsRequest) (*agentapi.ListSnapshotsResponse, error) {
+	// A save of arcade looks for the project it was deployed from.
+	if a.held != nil && in.GetStack() == arcadeStack {
+		return &agentapi.ListSnapshotsResponse{Snapshots: []*agentapi.Snapshot{{SnapshotId: hexRun("5", 32), Stack: arcadeStack, Digest: hexRun("d", 64)}}}, nil
+	}
 	if !a.rollback {
 		return a.Service.ListSnapshots(ctx, in)
 	}

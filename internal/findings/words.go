@@ -81,7 +81,12 @@ func OutcomeWords(rec *hostdeploy.Record) string {
 	case hostdeploy.OutcomeCancelled:
 		words += " cancelled"
 	default:
-		words += " failed"
+		// A "not now" is no failure.
+		if rec.NotNowDeclined() != nil {
+			words += " not done"
+		} else {
+			words += " failed"
+		}
 	}
 	if left := WhatIsLeft(rec); left != "" {
 		words += ", " + left

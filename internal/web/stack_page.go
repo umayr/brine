@@ -176,6 +176,8 @@ func (h *stackPages) attemptNews(rec *hostdeploy.Record) []stackAlert {
 		return []stackAlert{{Level: levelRunning, Text: capitalize(findings.ActionWord(findings.RecordAction(rec))) + " running"}}
 	case rec.Unresolved() || rec.Outcome == hostdeploy.OutcomeUnknown:
 		return []stackAlert{{Level: levelUnknown, Text: findings.OutcomeWords(rec)}}
+	case rec.NotNowDeclined() != nil:
+		return []stackAlert{{Level: levelWaiting, Text: findings.OutcomeWords(rec)}}
 	}
 	return []stackAlert{{Level: levelWrong, Text: findings.OutcomeWords(rec)}}
 }

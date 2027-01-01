@@ -79,6 +79,10 @@ func TestANotNowIsNotAFailure(t *testing.T) {
 	failed := deployAt("games", "box", hostdeploy.ActionUp, hostdeploy.OutcomeFailed, time.Hour)
 	no := deployAt("games", "box", hostdeploy.ActionUp, hostdeploy.OutcomeDeclined, time.Minute)
 	no.Record.RequestID, no.Record.Reason = "no", host.ReasonNotNow
+	no.Record.Result = wire(t, &agentapi.DeployResult{NotNow: []*agentapi.NotNow{{Service: "game"}}})
+	if got := OutcomeWords(no.Record); got != "Deploy not done, nothing changed" {
+		t.Errorf("words: %q", got)
+	}
 	if f, ok := DeployFinding(no, now, time.Hour); ok {
 		t.Fatalf("%+v", f)
 	}

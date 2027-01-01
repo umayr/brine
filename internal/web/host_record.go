@@ -169,6 +169,8 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 
 	v.Level, v.Words = levelWrong, findings.OutcomeWords(rec)
 	switch {
+	case rec.NotNowDeclined() != nil:
+		v.Level, v.Why = levelWaiting, findings.OutcomeReason(rec)
 	case rec.State == hostdeploy.StateReviewed:
 		v.Words, v.Why = "Not sent", "Brine has the plan and has not sent it. Plan again to apply it."
 	case rec.Fenced:
@@ -214,7 +216,7 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 	if held := rec.NotNowDeclined(); held != nil && !hostdeploy.IsJob(rec.ActionName()) {
 		v.askedFirst(rec, held.Asked)
 	}
-	if v.Level == levelWrong && rec.Outcome != hostdeploy.OutcomeSucceeded {
+	if (v.Level == levelWrong || v.Level == levelWaiting) && rec.Outcome != hostdeploy.OutcomeSucceeded {
 		v.Brief = v.mainReason(rec)
 	}
 	if strings.Contains(v.Why, sentence(v.Detail)) {
