@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -429,5 +430,67 @@ func TestAStopWhileAStepIsQueuedCancelsIt(t *testing.T) {
 		func(routines.Item) bool { asked++; return asked == 1 })
 	if got.State != routines.NotRun || got.RequestID != "" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// Try again and a second person's approval fit together: one plan waits at
+// most, and one that was approved and deployed is the item's, not planned again.
+func TestTryAgainAndASecondPersonsApproval(t *testing.T) {
+	t.Parallel()
+	f := newHeldFixture(t)
+	bob, other := signedIn(t, f, "bob")
+	for _, c := range []struct {
+		name, outcome string
+		unattended    bool
+		run           routines.State
+		item          routines.State
+	}{
+		{"started by hand", "succeeded", false, routines.Done, routines.Succeeded},
+		{"started by a webhook", "succeeded", true, routines.Done, routines.Succeeded},
+		{"the approved deploy failed", "failed", true, routines.Asking, routines.Failed},
+	} {
+		s, d, host, tr := hostAutomationRig(t)
+		host.images, host.outcome = &agentapi.PlanImages{}, c.outcome
+		testutil.OK(t, s.Stacks.SetApproval("example", true, "admin"))
+		go s.webhooks.RunTriggers(t.Context(), d)
+		deploy := step(tr, routines.Deploy)
+		deploy.OnFailure = routines.Ask
+		id := saveSteps(t, s, deploy)
+		if c.unattended {
+			_, err := s.routines.Webhook(id)
+			testutil.OK(t, err)
+		} else {
+			testutil.OK(t, s.routines.Start(t.Context(), id, planRoutine(t, s, id).ID, planner, func() bool { return true }))
+		}
+		run := newestRun(t, s, id)
+		waiting := func() (ids []string) {
+			for _, rec := range records(t, s) {
+				if rec.State == hostdeploy.StateReviewed && rec.NeedsSecondPerson() {
+					ids = append(ids, rec.RequestID)
+				}
+			}
+			return ids
+		}
+		again := func() routines.Run {
+			testutil.OK(t, s.routines.Answer(t.Context(), id, run.ID, run.Question, routines.Again, planner, func() bool { return true }))
+			return newestRun(t, s, id)
+		}
+		for range 2 {
+			if run.State != routines.Asking || run.Items[0].State != routines.Waiting || !slices.Equal(waiting(), []string{run.Items[0].RequestID}) {
+				t.Fatalf("%s: %s %v, waiting %v", c.name, run.State, run.Items, waiting())
+			}
+			run = again()
+		}
+		plan := run.Items[0].RequestID
+		_, err := s.deploys.ApplyStep(bob, "example", other.By, hostdeploy.ActionUp, plan)
+		testutil.OK(t, err)
+		asked := run.Question.Number
+		run = again()
+		if run.State != c.run || run.Items[0].State != c.item || run.Items[0].RequestID != plan || host.applies != 1 || len(waiting()) != 0 {
+			t.Errorf("%s: %s %+v applies=%d waiting %v", c.name, run.State, run.Items[0], host.applies, waiting())
+		}
+		if c.run == routines.Asking && run.Question.Number != asked+1 {
+			t.Errorf("%s: asks %d after %d", c.name, run.Question.Number, asked)
+		}
 	}
 }

@@ -159,7 +159,7 @@ func (s *Service) Continue(ctx context.Context, id, run string, who Person) (Run
 	if err != nil {
 		return Run{}, err
 	}
-	s.ask(ctx, id, &was, Running, Unknown)
+	s.ask(ctx, id, &was, Running, Unknown, Waiting)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -416,9 +416,15 @@ func (s *Service) Answer(ctx context.Context, id, run string, q Question, answer
 		return err
 	}
 	// What became of it is asked first, so that nothing that happened is sent
-	// again.
+	// again. A plan that waited may have been approved and sent meanwhile.
 	now := it
-	if answer == Again && it.RequestID != "" {
+	if it.RequestID != "" && (answer == Again || answer == Skip && it.State == Waiting) {
+		now = s.does.Outcome(ctx, it)
+	}
+	if answer == Again && now.State == Waiting && it.RequestID != "" {
+		// The older plan goes first, so that only one waits. One that was sent
+		// just now stays, and is read again.
+		s.does.Discard(it)
 		now = s.does.Outcome(ctx, it)
 	}
 	if answer == Again {
@@ -446,13 +452,24 @@ func (s *Service) Answer(ctx context.Context, id, run string, q Question, answer
 	if found.Cause == ByPerson {
 		found.Person = who
 	}
+	// A plan that waited and was sent has an outcome of its own, which is the
+	// item's: no second plan is made for it.
+	ran := it.State == Waiting && (now.State == Succeeded || now.State == Failed || now.State == Unknown)
 	next := &found.Items[q.Item]
+	if ran {
+		now.Ended = s.now().UTC()
+		*next = now
+	}
 	switch {
 	case answer == Skip:
 		next.Passed = true
 	case now.Settled():
 		*next = now
 		next.Passed = true
+	case ran:
+		// It did not succeed, which is asked about.
+		found.State = Asking
+		found.Question = Question{Number: found.Question.Number + 1, Item: q.Item}
 	default:
 		next.State = found.unsent()
 		next.Reason, next.Words, next.RequestID, next.Crashed = "", "", "", false
@@ -463,9 +480,12 @@ func (s *Service) Answer(ctx context.Context, id, run string, q Question, answer
 		return err
 	}
 	w, ctx := s.work(r, found), context.WithoutCancel(ctx)
-	if found.Cause == ByPerson {
+	switch {
+	case found.State == Asking:
+		s.wg.Go(func() { s.does.Asked(ctx, w.routine, w.was) })
+	case found.Cause == ByPerson:
 		s.wg.Go(func() { w.attended(ctx, who, allowed) })
-	} else {
+	default:
 		s.wg.Go(w.unattended)
 	}
 	return nil

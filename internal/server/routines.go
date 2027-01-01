@@ -566,6 +566,8 @@ func requestItem(it routines.Item, q webhooks.IncomingRequest) routines.Item {
 	case q.Status == webhooks.StatusRejected && q.Reason == webhooks.ReasonNothingRunning:
 		return as(it, routines.Skipped, q.Reason)
 	case q.Status == webhooks.StatusRejected || q.Status == webhooks.StatusCancelled:
+		// From here the plan that was left waiting is what says how it went.
+		it.RequestID = cmp.Or(q.Plan, it.RequestID)
 		return refusedItem(it, q.Reason)
 	}
 	return as(it, routines.Unknown, q.Reason)
@@ -688,6 +690,18 @@ func (r routineDoes) Outcome(ctx context.Context, it routines.Item) routines.Ite
 	}
 	if hostdeploy.ValidRequestID(it.RequestID) {
 		rec, err := r.s.deploys.Requests.Store.Load(it.ID, it.RequestID)
+		// A plan that was left for a second person waits until it is sent, and
+		// then its record says how it went.
+		if it.State == routines.Waiting {
+			switch {
+			case err != nil || rec.State == hostdeploy.StateReviewed:
+				return it
+			case !rec.Final():
+				return as(it, routines.Running, "")
+			}
+			it.Words = ""
+			return recordItem(it, rec)
+		}
 		switch {
 		case errors.Is(err, hostdeploy.ErrNotFound):
 			return as(it, routines.Unknown, webhooks.ReasonUnconfirmed)

@@ -309,8 +309,8 @@ func (s *Service) List() ([]View, error) {
 	return out, nil
 }
 
-// Get is one routine. An item that was in flight when its run ended is asked
-// about again.
+// Get is one routine. An item that was in flight when its run ended, or waited
+// for a second person, is asked about again.
 func (s *Service) Get(ctx context.Context, id string) (View, error) {
 	s.mu.Lock()
 	r, err := s.find(id)
@@ -322,7 +322,7 @@ func (s *Service) Get(ctx context.Context, id string) (View, error) {
 	s.mu.Unlock()
 	for i := range v.Runs {
 		if run := &v.Runs[i]; !run.Active() {
-			s.ask(ctx, id, run, Running)
+			s.ask(ctx, id, run, Running, Waiting)
 		}
 	}
 	return v, nil

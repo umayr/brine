@@ -261,7 +261,11 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		return waits
 	}
 	if !out.Sent && err != nil {
-		return run.refuse(d.s.deploys.Reason(err))
+		refused := run.refuse(d.s.deploys.Reason(err))
+		if t.Step && errors.Is(err, hostdeploy.ErrNeedsApproval) && out.Record != nil {
+			refused.Plan = out.Record.RequestID
+		}
+		return refused
 	}
 	// The operation stays open until the record says how the deploy ended.
 	if sent, ok := sentResult(out); ok {

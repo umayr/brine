@@ -91,6 +91,9 @@ type IncomingRequest struct {
 	// Deploy is the deploy the request sent, once it has, whose record says how
 	// the request ended.
 	Deploy *DeployRef `json:"deploy,omitempty"`
+	// Plan is the plan that a routine's step left waiting for a second person,
+	// whose record says how it went once it is sent.
+	Plan string `json:"plan,omitempty"`
 	// Change is what an update rule's request is to update.
 	Change *UpdateChange `json:"change,omitempty"`
 	// Job is what a waiting request waits for. Resumed is when it was last queued
@@ -168,6 +171,8 @@ type TriggerResult struct {
 	Deploy *DeployRef
 	// Job goes with StatusWaiting.
 	Job string
+	// Plan goes with a routine's step that waits for a second person.
+	Plan string
 }
 
 const triggerSchema = `
