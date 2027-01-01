@@ -533,9 +533,8 @@ export const pictures = {
     watching(true);
     await page.go('/stacks/nas/media');
     await button(page, 'Stop').click();
-    const dialog = page.locator('dialog[open]');
-    await dialog.getByRole('button', { name: 'Stop', exact: true }).click().catch(() => {});
-    await page.getByText('Alex is watching a film').first().waitFor({ timeout: 60_000 });
+    await page.getByRole('button', { name: /^Stop on / }).click({ timeout: 60_000 });
+    await page.locator('dialog[open]', { hasText: 'Alex is watching a film' }).waitFor({ timeout: 60_000 });
     await page.settle();
     return { parts: ['dialog[open] > *'], keepFocus: true, after: async () => watching(false) };
   },

@@ -237,16 +237,16 @@ for name, note, stacks in [
 evening = b.send_json("POST", "/api/routines", {"name": "Restart the apps", "steps": [
     {"action": "restart", "on": ["local/home", "local/files", "local/notes"], "on_failure": "stop"}]})
 routine = evening["id"]
-run = b.send_json("POST", f"/api/routines/{routine}/plan")["run"]
+routine_run = b.send_json("POST", f"/api/routines/{routine}/plan")["run"]
 
 
 def routine_state():
     found = b.send_json("GET", f"/api/routines/{routine}")
-    return next(r for r in found["runs"] if r["id"] == run)["state"]
+    return next(r for r in found["runs"] if r["id"] == routine_run)["state"]
 
 
 wait_for(lambda: routine_state() == "planned", "the routine to be planned")
-b.send_json("POST", f"/api/routines/{routine}/start", {"run": run})
+b.send_json("POST", f"/api/routines/{routine}/start", {"run": routine_run})
 wait_for(lambda: routine_state() not in ("running", "planning"), "the routine to end", 300)
 
 # The picture of a run that waits starts this one itself.
