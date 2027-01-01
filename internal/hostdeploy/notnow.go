@@ -54,6 +54,19 @@ func NotNowTitle(asked []NotNow) string {
 	return asked[0].Service + " says not now"
 }
 
+// NotNowSaid is what each service said, for a page: "game: playing ranked".
+func NotNowSaid(asked []NotNow) string {
+	var out []string
+	for _, n := range asked {
+		if n.Failed {
+			out = append(out, n.Words())
+		} else {
+			out = append(out, n.Service+": "+n.Words())
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
 // NotNowNames are the services of asked, as StopAnyway names them.
 func NotNowNames(asked []NotNow) []string {
 	var out []string

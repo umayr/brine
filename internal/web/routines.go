@@ -154,6 +154,14 @@ func routineReason(reason string) string {
 	return findings.ReasonWords(host.Reason(fixed))
 }
 
+// itemReason is routineReason of an item, or what an app that said not now said.
+func itemReason(it routines.Item) string {
+	if it.Reason == webhooks.ReasonNotNow && it.Words != "" {
+		return it.Words
+	}
+	return routineReason(it.Reason)
+}
+
 // routineSummary says what a routine does in a few words.
 func routineSummary(steps []routines.Step) string {
 	count := map[string]int{}
@@ -358,7 +366,7 @@ func (h *routinePages) askOf(run *routines.Run, may may) *routineAsk {
 		word = "outcome unknown"
 	}
 	return &routineAsk{Run: run.ID, Question: run.Question.Number, Item: i, May: may.CanRun(),
-		Subject: h.routineStack(item.ID, item.Stack).Name + " " + word, Text: cmp.Or(routineReason(item.Reason), item.Words)}
+		Subject: h.routineStack(item.ID, item.Stack).Name + " " + word, Text: cmp.Or(itemReason(item), item.Words)}
 }
 
 // routinePanel is the part of a routine's page that is read again while a run
@@ -405,7 +413,7 @@ func (h *routinePages) rail(ctx context.Context, v routines.View, run *routines.
 	for i, item := range items {
 		link := h.routineStack(item.ID, item.Stack)
 		row := railItem{ID: "routine-item-" + strconv.Itoa(i), Stack: link.Name, Host: link.Host, What: actionOf(item.Action, item.Job), State: string(item.State),
-			Why: routineReason(item.Reason), Changes: item.Changes, Crashed: item.Crashed}
+			Why: itemReason(item), Changes: item.Changes, Crashed: item.Crashed}
 		row.Mark = "off"
 		if run != nil {
 			row.ID = "item-" + run.ID + "-" + strconv.Itoa(i)
@@ -413,7 +421,7 @@ func (h *routinePages) rail(ctx context.Context, v routines.View, run *routines.
 		}
 		if row.Why == "" {
 			row.Why = item.Words
-		} else if item.Words != "" {
+		} else if item.Words != row.Why {
 			row.Words = item.Words
 		}
 		if item.State == routines.Planned {

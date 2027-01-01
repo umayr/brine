@@ -123,3 +123,11 @@ func TestAgainRefusesAPlanThatChanged(t *testing.T) {
 		t.Fatalf("%+v", again)
 	}
 }
+
+func TestNotNowSaidNamesEachService(t *testing.T) {
+	t.Parallel()
+	got := NotNowSaid([]NotNow{{Service: "db"}, {Service: "game", Said: "2 are playing"}, {Service: "web", CheckFailed: true}, {Service: "world", Job: "save-world", Failed: true}})
+	if want := "db: not now, game: 2 are playing, web: check failed, save-world failed"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
