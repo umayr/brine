@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
@@ -247,9 +248,15 @@ func (a *applyRun) saveOne(ctx context.Context, saver *core.DataSaver, name stri
 	if down != nil {
 		down = fmt.Errorf("service %q: %w", name, down)
 	}
+	sick := saver.Unhealthy(name)
 	a.with(func() {
 		a.saveEnded(data, failed)
 		a.putBackEnded(container, stopped, down, failed)
+		if sick != nil {
+			// A warning: the data is saved all the same.
+			said := cut("; "+a.text(sick), MaxDetailBytes)
+			data.res.Detail = strings.TrimPrefix(cut(data.res.Detail, MaxDetailBytes-len(said))+said, "; ")
+		}
 		goOn = !a.unknown && down == nil && data.res.Reason != ReasonStateUnavailable
 	})
 	var hooks error

@@ -975,6 +975,11 @@
 // makes no update go back. In an update that has failed already, the Detail
 // says both.
 //
+// A save or restore starts all that it stopped before it waits for any of them.
+// One that does not become healthy has no afterStart jobs run. A [Save] is what
+// it was all the same, and the Detail of the service's [Snapshot] says so; an
+// update ends as one whose afterStart failed, with [ReasonUnhealthy].
+//
 // [Plan.Hooks] lists both, with the phases "beforeStop" and "afterStart", of
 // what runs when the plan is made and of what the plan starts. They recreate
 // nothing and are in no label of a container.

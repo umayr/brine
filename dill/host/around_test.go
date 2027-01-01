@@ -611,3 +611,35 @@ services {
 		}
 	}
 }
+
+// A save whose service does not become healthy again is a save all the same,
+// and its result says that afterStart did not run.
+func TestASaveSaysThatAfterStartDidNotRun(t *testing.T) {
+	t.Parallel()
+	recipe := strings.Replace(saveRecipe, `["api"] { image = "api:" + read("env:VERSION"); restart = "no";`,
+		`["api"] { hooks { afterStart { "open" } }; healthcheck { test { "true" } }; image = "api:" + read("env:VERSION"); restart = "no";`, 1) +
+		`jobs { ["open"] { runIn = "api"; command { "open" } } }
+`
+	recipe = strings.Replace(recipe, `["web"] { image = "web"; restart = "no"; mounts { ["/data"] { volume = "one" } } }`,
+		`["web"] { image = "web"; restart = "no" }`, 1)
+	r := newUpRig(t, recipe, nil)
+	r.timeout = unhurried
+	maps.Copy(r.vars, map[string]string{"API_SAVE": "dump", "API_WHILE": "stopped", "KEEP": "3", "PRIVILEGED": "no"})
+	health := "healthy"
+	r.set(func(e *upEngine) { e.health = func(*upContainer) string { return health } })
+	r.up()
+	log := r.traced(nil)
+	r.set(func(*upEngine) { health = "unhealthy" })
+	res, err := r.send(r.saveRequest("api"))
+	succeeded(t, res, err)
+	if got := only(log.take(), "open"); len(got) != 0 {
+		t.Fatal(got)
+	}
+	if len(r.snapshots()) != 1 {
+		t.Fatal(r.snapshots())
+	}
+	i := slices.IndexFunc(res.Resources, func(item host.ResourceResult) bool { return item.Resource.Kind == host.Snapshot })
+	if i < 0 || res.Resources[i].State != host.ResourceDone || !strings.Contains(res.Resources[i].Detail, "did not become healthy, so its afterStart jobs did not run") {
+		t.Fatalf("%+v", res.Resources)
+	}
+}

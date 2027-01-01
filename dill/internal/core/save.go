@@ -122,6 +122,10 @@ func (s *DataSaver) Save(ctx context.Context, name string, limit time.Duration, 
 // afterStart hook, and saw it ready.
 func (s *DataSaver) Resumed(name string) bool { return slices.Contains(s.run.resumed, name) }
 
+// Unhealthy says why a service that [DataSaver.PutBack] started is not ready,
+// and that its afterStart jobs do not run. It is nil of any other.
+func (s *DataSaver) Unhealthy(name string) error { return s.run.unhealthy[name] }
+
 // alone says of a failure that no replacement was waiting for the save.
 func alone(err error) error {
 	if failure, ok := errors.AsType[*SnapshotError](err); ok {

@@ -783,7 +783,8 @@ func (d *deployment) apply(ctx context.Context) error {
 		d.started = append(d.started, name)
 	}
 	err := d.change(ctx)
-	hooks := d.around().AfterStart(ctx, slices.Concat(d.started, d.saves.resumed))
+	// What did not come up again after a save is told as a hook that did not run.
+	hooks := errors.Join(d.saves.cameUpUnhealthy(), d.around().AfterStart(ctx, slices.Concat(d.started, d.saves.resumed)))
 	switch {
 	case hooks == nil:
 		return err
