@@ -3,6 +3,7 @@ package deploys
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -154,7 +156,11 @@ func (s *Service) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 	} else if digest, err := s.Requests.Store.Digest(vars); err != nil {
 		unknown = true
 	} else if digest != rec.VariablesDigest {
-		v.What = append(v.What, "variables")
+		// A variable changed. Only a stack whose recipe reads one is marked;
+		// where the recipe's reads cannot be told, the mark stays.
+		if ahead, known := s.variablesAhead(ctx, st, rec, vars); !known || ahead {
+			v.What = append(v.What, "variables")
+		}
 	}
 	switch {
 	case len(v.What) > 0:
@@ -190,6 +196,46 @@ func (s *Service) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 		}
 	}
 	return v
+}
+
+// variablesAhead reports whether a variable the stack's recipe reads changed
+// since rec. known is false where that cannot be told, in which case the caller
+// keeps the mark.
+func (s *Service) variablesAhead(ctx context.Context, st *store.Stack, rec *hostdeploy.Record, vars map[string]string) (ahead, known bool) {
+	names, only, err := s.recipeReads(ctx, st)
+	if err != nil || !only {
+		return false, false
+	}
+	if rec.VariableDigests == nil {
+		return false, false
+	}
+	for _, name := range names {
+		key := pkl.VariablePrefix + name
+		want, had := rec.VariableDigests[key]
+		value, has := vars[key]
+		if has != had {
+			return true, true // added or removed
+		}
+		if !has {
+			continue // read but never given a value
+		}
+		digest, err := s.Requests.Store.Digest(map[string]string{key: value})
+		if err != nil || digest != want {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// recipeReads names the variables a stack's recipe reads, and whether that is
+// all it reads. Where the recipe cannot be read, only is false.
+func (s *Service) recipeReads(ctx context.Context, st *store.Stack) (names []string, only bool, err error) {
+	files, _, err := s.RepositoryModules(ctx, st.ID, s.stacks.ReadEditorFile)
+	if err != nil {
+		return nil, false, err
+	}
+	names, only = pkl.Variables(strings.Join(slices.Collect(maps.Values(files)), "\n"))
+	return names, only, nil
 }
 
 // SourceSince compares the stack's files with those rec deployed: same, differs,
