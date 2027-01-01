@@ -147,7 +147,8 @@ func (s *Service) waitStack(ctx context.Context, id store.StackID) time.Time {
 	}
 	// One thing at a time: each would hold the stack against the next.
 	switch {
-	case review != nil && over(review.Waits.Runs):
+	// A reviewed deploy goes on once a stack stopped for maintenance is back.
+	case review != nil && over(review.Waits.Runs) && !s.maintained(stack):
 		s.applyWaiting(ctx, stack, review)
 	case deploy != nil && over(deploy.Runs):
 		s.again(ctx, stack, deploy)
