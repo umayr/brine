@@ -6,6 +6,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/umayr/brine/internal/deploys"
@@ -106,29 +107,45 @@ func (r routineDoes) toStart(ctx context.Context, on string, st *store.Stack, m 
 	return routines.Running, ""
 }
 
-// stopOrStart plans the request and sends it, as the stack's own button does.
+// stopOrStart plans the request and sends it, as the stack's own button does,
+// and asks a host that is not ready again, as one may not be just after it
+// started.
 func (r routineDoes) stopOrStart(ctx context.Context, who routines.Person, st *store.Stack, m routines.Target, it routines.Item, sent func(routines.Item) bool) routines.Item {
 	action := deployAction(it.Action)
 	beside := hostdeploy.Beside(ctx) // a person's open review stays
-	var rec *hostdeploy.Record
-	var err error
-	if action == hostdeploy.ActionStart {
-		rec, err = r.s.deploys.PlanStart(beside, st.ID, who.Name, m.Services, m.Waiting)
-	} else {
-		var review deploys.UpdateReview
-		review, err = r.s.deploys.PlanStep(beside, st.ID, who.Name, action)
-		rec = review.Record
+	plan := func() (*hostdeploy.Record, error) {
+		if action == hostdeploy.ActionStart {
+			return r.s.deploys.PlanStart(beside, st.ID, who.Name, m.Services, m.Waiting)
+		}
+		review, err := r.s.deploys.PlanStep(beside, st.ID, who.Name, action)
+		return review.Record, err
 	}
-	if err != nil {
-		return r.refusedBy(ctx, it, err)
+	unplan := func() {
+		if it.RequestID != "" {
+			r.s.deploys.Discard(st.ID, it.RequestID)
+			it.RequestID = ""
+		}
 	}
-	it.RequestID = rec.RequestID
-	if !sent(it) {
-		r.s.deploys.Discard(st.ID, rec.RequestID)
-		it.RequestID = ""
+	answer, err := askAgain(ctx, hostPause, func() (hostdeploy.AutomateResult, error) {
+		unplan() // that of the try before, which was not sent
+		if !sent(it) {
+			return hostdeploy.AutomateResult{}, errNotToBeSent
+		}
+		rec, err := plan()
+		if err != nil {
+			return hostdeploy.AutomateResult{}, err
+		}
+		it.RequestID = rec.RequestID
+		if !sent(it) {
+			unplan()
+			return hostdeploy.AutomateResult{}, errNotToBeSent
+		}
+		return r.s.deploys.ApplyStep(ctx, st.ID, who.Name, action, it.RequestID)
+	})
+	if errors.Is(err, errNotToBeSent) {
 		return as(it, routines.NotRun, "")
 	}
-	out := r.sendStep(ctx, who, st, action, it)
+	out := r.stepEnded(ctx, st, it, answer, err)
 	if out.State == routines.Succeeded || out.State == routines.Running {
 		return out
 	}

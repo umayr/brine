@@ -448,6 +448,11 @@ func (r routineDoes) apply(ctx context.Context, who routines.Person, st *store.S
 // sendStep sends the saved plan that the item names and waits for how it ends.
 func (r routineDoes) sendStep(ctx context.Context, who routines.Person, st *store.Stack, action hostdeploy.Action, it routines.Item) routines.Item {
 	out, err := r.s.deploys.ApplyStep(ctx, st.ID, who.Name, action, it.RequestID)
+	return r.stepEnded(ctx, st, it, out, err)
+}
+
+// stepEnded is how the request that the item names ended, once it has.
+func (r routineDoes) stepEnded(ctx context.Context, st *store.Stack, it routines.Item, out hostdeploy.AutomateResult, err error) routines.Item {
 	switch {
 	case err != nil && !out.Sent:
 		return r.refusedBy(ctx, it, err)
