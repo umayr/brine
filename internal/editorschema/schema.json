@@ -677,7 +677,7 @@
       "props": {
         "canStop": {
           "type": "Listing<ResourceName>",
-          "doc": "Names of jobs asked, in order, whether the running container of the service\nmay be stopped, before anything stops, replaces, restarts or removes it.\nExit code 0 is yes. Any other is \"not now\", and the last line the job\nprinted says why. A job that cannot run, or takes longer than its\n`timeout` (30 s without one), counts as no. The first no declines the\nrequest with nothing changed; a person can go ahead anyway. A job with\n`runIn` runs its command in a running service. One with an `image` is held\nto what [check] holds a check to, and can be in no other kind of hook."
+          "doc": "Names of jobs asked, in order, whether the running container of the service\nmay be stopped, before anything stops, replaces, restarts or removes it.\nExit code 0 is yes. Any other is \"not now\", and the last line the job\nprinted says why. A job that cannot run, or takes longer than its\n`timeout` (30 s without one), counts as no. The first no declines the\nrequest with nothing changed; a person can go ahead anyway. A job with\n`runIn` runs its command in a running service. One with an `image` is held\nto what [check] holds a check to, and can be in no other kind of hook.\nDuring an update the command runs in the container that is there, so in\nthe old version."
         },
         "beforeUp": {
           "type": "Mapping<ResourceName,UpHook>",

@@ -729,6 +729,8 @@ class LifecycleHooks {
   /// request with nothing changed; a person can go ahead anyway. A job with
   /// `runIn` runs its command in a running service. One with an `image` is held
   /// to what [check] holds a check to, and can be in no other kind of hook.
+  /// During an update the command runs in the container that is there, so in
+  /// the old version.
   canStop: Listing<ResourceName>
 
   /// Jobs run before the service is started, by name.

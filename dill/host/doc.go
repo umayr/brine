@@ -920,12 +920,16 @@
 // the jobs of the request's recipe are run in order, and the first that does not
 // exit 0 is that service's no. A job with runIn is run in the container that is
 // there now; another runs in a container of its own, which is removed. A job
-// that answers no service twice is run once.
+// named by several services is run once per look.
 //
-// A service that does not run is not asked, and one that is paused cannot be, so
-// its check fails. Going back after a failed update, [Host.Recover], a take-over
-// and a service that the recipe no longer has are not asked, and a request
-// without a recipe has nothing to ask.
+// A service that does not run is not asked, nor is one that is restarting, or
+// stopped by Podman with a restart pending: nobody uses it. One that is paused
+// cannot be asked, so its check fails. Going back after a failed update,
+// [Host.Recover], a take-over and a service that the recipe no longer has are
+// not asked, and a request without a recipe has nothing to ask.
+//
+// A service that shares the network of another is recreated or restarted with
+// it, and so is asked too, before either is stopped.
 //
 // [Plan.Asks] names who would be asked; planning asks nothing, and it is no part
 // of the Digest. [ApplyRequest.StopAnyway] names services that are not asked.
@@ -937,9 +941,9 @@
 // Any no declines the request with [ReasonNotNow] and changes nothing.
 // [Error.NotNow] holds, for each service, the job and the last line it printed,
 // which is a container's own text. CheckFailed marks a check that could not
-// answer: it did not start, exited 126 or 127, printed nothing on a failure, or
-// took longer than its timeout. An engine cannot end a command it runs in a
-// container, so such a command may go on; the service is never stopped for it.
+// answer: it did not start, exited 126 or 127, or took longer than its timeout.
+// An engine cannot end a command it runs in a container, so such a command may
+// go on; the service is never stopped for it.
 // A canceled request stops waiting in the same way.
 //
 // # Panics

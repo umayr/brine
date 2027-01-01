@@ -116,7 +116,9 @@ printed says why. A job that cannot run, or takes longer than its
 \`timeout\` (30 s without one), counts as no. The first no declines the
 request with nothing changed; a person can go ahead anyway. A job with
 \`runIn\` runs its command in a running service. One with an \`image\` is held
-to what [check] holds a check to, and can be in no other kind of hook.`},beforeUp:{type:"Mapping<ResourceName,UpHook>",doc:"Jobs run before the service is started, by name."},check:{type:"Listing<ResourceName>",doc:`Names of jobs that check that the service works, run one after the other
+to what [check] holds a check to, and can be in no other kind of hook.
+During an update the command runs in the container that is there, so in
+the old version.`},beforeUp:{type:"Mapping<ResourceName,UpHook>",doc:"Jobs run before the service is started, by name."},check:{type:"Listing<ResourceName>",doc:`Names of jobs that check that the service works, run one after the other
 when it is created or replaced: once every service of the deployment is
 ready, and before the containers it replaces are removed. A check that
 fails undoes an update with rollback; without rollback the new containers

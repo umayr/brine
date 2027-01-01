@@ -84,10 +84,11 @@ type asking struct {
 	paused      bool
 }
 
-// running are those of the containers, by name or ID, that run and whose
-// service has a canStop hook, in the order of the services. Restarting and
-// paused ones run. A container that is not a service's of Dill has no label to
-// say whose it is, and is not asked about.
+// running are those of the containers, by name or ID, that run or are paused
+// and whose service has a canStop hook, in the order of the services. One that
+// is restarting, as a stopped Podman one with a restart pending, is between two
+// crashes: nobody uses it. A container that is not a service's of Dill has no
+// label to say whose it is, and is not asked about.
 func (a *Asker) running(ctx context.Context, containers []string) ([]asking, error) {
 	if a.Config == nil || len(a.Config.Asked()) == 0 {
 		return nil, nil
@@ -119,13 +120,8 @@ func (a *Asker) running(ctx context.Context, containers []string) ([]asking, err
 		if status == nil || status.State == "" {
 			return nil, errors.New("the engine gave no state of " + name)
 		}
-		switch status.State {
-		case "exited", "created", "dead", "configured", "initialized", "removing":
+		if status.State != "running" && status.State != "paused" {
 			continue
-		case "stopped":
-			if !orchestrator.RestartPending(status.State, live.RestartPolicy) {
-				continue
-			}
 		}
 		out = append(out, asking{service, live.ID, status.State == "paused"})
 	}
@@ -146,8 +142,9 @@ func (a *Asker) Asked(ctx context.Context, containers []string) ([]Asked, error)
 }
 
 // Ask asks every service of these containers, which a request is about to stop,
-// replace, restart or remove, unless it said yes just now. Each is asked its jobs in order up to the first no. When any says
-// no the error is a [*NotNowError] with all that did.
+// replace, restart or remove, unless it said yes just now. Each is asked its
+// jobs in order up to the first no. When any says no the error is a
+// [*NotNowError] with all that did.
 func (a *Asker) Ask(ctx context.Context, containers []string) error {
 	running, err := a.running(ctx, containers)
 	if err != nil {

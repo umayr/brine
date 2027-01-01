@@ -68,6 +68,33 @@ func TestCommandsAskBeforeTheyStop(t *testing.T) {
 	}
 }
 
+// What shares the network of a service is recreated or restarted with it, and
+// so is asked before either is stopped.
+func TestCommandsAskWhatSharesANetwork(t *testing.T) {
+	for _, command := range []string{"up --force-recreate", "restart vpn"} {
+		t.Run(command, func(t *testing.T) {
+			engine, cfg := newAskedEngine(t)
+			engine.statuses["app_vpn"] = &orchestrator.ContainerStatus{State: "running"}
+			cfg.Services["vpn"] = &config.Service{Image: "busybox"}
+			cfg.Services["web"].NetworkOwner = "vpn"
+			if err := config.BindNetworkOwners(cfg); err != nil {
+				t.Fatal(err)
+			}
+			withTestRuntime(t, engine, cfg, func() {
+				_, _, err := captureCommand(t, "", func() error {
+					return run(append([]string{"--yes", "--quiet"}, strings.Fields(command)...))
+				})
+				if err == nil || !strings.Contains(err.Error(), `service "web": job "idle" says not now`) {
+					t.Fatal(err)
+				}
+			})
+			if len(engine.changes) != 0 || len(engine.removed) != 0 || !slices.Equal(engine.ran, []string{"app_web idle"}) {
+				t.Fatal(engine.changes, engine.removed, engine.ran)
+			}
+		})
+	}
+}
+
 func TestPlanNamesWhoIsAsked(t *testing.T) {
 	engine, cfg := newAskedEngine(t)
 	withTestRuntime(t, engine, cfg, func() {

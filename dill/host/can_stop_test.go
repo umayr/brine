@@ -221,10 +221,11 @@ func TestWhatIsMadeOfAnAnswer(t *testing.T) {
 	}
 }
 
-// A paused service cannot be asked, and one that does not run is not.
+// A paused service cannot be asked, and one that does not run, or is between
+// two crashes, is not.
 func TestWhoCanBeAsked(t *testing.T) {
 	t.Parallel()
-	for status, want := range map[string]string{"paused": "the service is paused", "restarting": "3 players online", "exited": "", "created": "", "absent": ""} {
+	for status, want := range map[string]string{"paused": "the service is paused", "restarting": "", "exited": "", "created": "", "absent": ""} {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
 			r := canStopRig(t, canStopRecipe)
@@ -416,6 +417,56 @@ engine = "docker"; services { ["plain"] { image = "plain:" + read("env:VERSION")
 			t.Fatal(got)
 		}
 	})
+}
+
+// Replacing or restarting a service takes what shares its network with it, so
+// that one is asked too, and a no of it leaves both.
+func TestWhatSharesANetworkIsAsked(t *testing.T) {
+	t.Parallel()
+	const shared = `amends "../dill.pkl"
+engine = "docker"
+services {
+  ["vpn"] { image = "vpn:" + read("env:VERSION"); restart = "no"; hooks { canStop { "tunnel" } } }
+  ["app"] { image = "app"; restart = "no"; network { service = "vpn" }; hooks { canStop { "idle" } } }
+}
+jobs {
+  ["tunnel"] { runIn = "vpn"; command { "tunnel" } }
+  ["idle"] { runIn = "app"; command { "idle" } }
+}
+`
+	for name, request := range map[string]func(*upRig) host.Request{
+		"up that replaces": func(r *upRig) host.Request { r.vars["VERSION"] = "2"; return r.request() },
+		"restart":          func(r *upRig) host.Request { return r.action(host.Restart, "vpn") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := canStopRig(t, shared)
+			r.answer(busy)
+			before := r.containers()
+			asked := request(r)
+			if got := askedOf(r.planOf(asked)); !slices.Equal(got, []string{"app:idle", "vpn:tunnel"}) {
+				t.Fatal(got)
+			}
+
+			res, err := r.send(asked)
+			got := notNow(t, res, err)
+			if !slices.Equal(got, []host.NotNow{{Service: "app", Job: "idle", Said: "3 players online"}}) {
+				t.Fatalf("%+v", got)
+			}
+			if w := r.writes(); len(w) != 0 || !slices.Equal(before, r.containers()) {
+				t.Fatal("changed: ", w)
+			}
+
+			r.answer(nil)
+			res, err = r.send(asked)
+			succeeded(t, res, err)
+			ran := r.asked()
+			slices.Sort(ran)
+			if !slices.Equal(ran, []string{"app_app idle", "app_vpn tunnel"}) {
+				t.Fatal(ran)
+			}
+		})
+	}
 }
 
 // A job with an image runs in a container of its own, which does not stay.
