@@ -1330,6 +1330,17 @@ message DeployPlan {
   repeated PlannedJob jobs = 17;
   // save_schedules are host.Plan.SaveSchedules. They are no part of digest.
   repeated PlannedSaveSchedule save_schedules = 18;
+  // asks are host.Plan.Asks: who will be asked whether they may be stopped.
+  // They are no part of digest.
+  repeated PlannedAsk asks = 19;
+  // asks_first are host.Plan.AsksFirst. They are no part of digest.
+  repeated string asks_first = 20;
+}
+
+// PlannedAsk is host.PlanAsk.
+message PlannedAsk {
+  string service = 1;
+  repeated string jobs = 2;
 }
 
 // PlannedSaveSchedule is host.PlanSaveSchedule.
@@ -1487,6 +1498,9 @@ message ApplyRequest {
   // says nothing, which Dill takes for a person. actor is at most 200 bytes.
   JobRunCause cause = 6;
   string actor = 7;
+  // stop_anyway are host.ApplyRequest.StopAnyway: services that are not asked
+  // whether they may be stopped. At most 100.
+  repeated string stop_anyway = 8;
 }
 
 // ApplyResponse is one message of the stream: events while it runs, then one
@@ -1549,6 +1563,18 @@ message DeployResult {
   repeated DeployStep steps = 12;
   // job is the manual job behind a declined "job_required", kept like detail.
   string job = 13;
+  // not_now are the services that said no behind a declined "not_now", kept
+  // like detail.
+  repeated NotNow not_now = 14;
+}
+
+// NotNow is host.NotNow.
+message NotNow {
+  string service = 1;
+  string job = 2;
+  bool check_failed = 3;
+  // said is the last line the job printed, a container's own text.
+  string said = 4;
 }
 
 // DeployStep is host.Step.

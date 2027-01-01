@@ -283,7 +283,7 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 		defer s.imagesChanged()
 		result, err := d.Deployer.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request, Digest: in.GetDigest(), Logins: hostLogins(in.GetLogins()),
 			// Dill refuses each where the request cannot take it, and too much.
-			StopRuns: in.GetStopRuns(), Cause: cause, Actor: in.GetActor()}, func(e host.Event) {
+			StopRuns: in.GetStopRuns(), Cause: cause, Actor: in.GetActor(), StopAnyway: in.GetStopAnyway()}, func(e host.Event) {
 			select {
 			case events <- e:
 			default: // a caller that falls behind misses events; seq shows the gap
@@ -333,6 +333,9 @@ func applyEnd(ctx context.Context, result host.Result, err error) (*agentapi.App
 		inChecks := result.Outcome == host.OutcomeFailed && !slices.ContainsFunc(result.Resources, func(r host.ResourceResult) bool { return r.State != host.ResourceNotAttempted })
 		if (result.Outcome == host.OutcomeDeclined || inChecks) && errors.As(err, &declined) {
 			message.Detail, message.Checks, message.Job = declined.Detail, checkMessages(declined.Checks), declined.Job
+			for _, n := range declined.NotNow {
+				message.NotNow = append(message.NotNow, &agentapi.NotNow{Service: n.Service, Job: n.Job, CheckFailed: n.CheckFailed, Said: n.Said})
+			}
 		}
 		return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: message}}, nil
 	}

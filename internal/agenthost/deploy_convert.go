@@ -172,6 +172,10 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 	for _, run := range p.Runs {
 		out.Runs = append(out.Runs, plannedRunMessage(run))
 	}
+	out.AsksFirst = p.AsksFirst
+	for _, a := range p.Asks {
+		out.Asks = append(out.Asks, &agentapi.PlannedAsk{Service: a.Service, Jobs: a.Jobs})
+	}
 	for _, r := range p.Removals {
 		m := &agentapi.PlannedRemoval{Service: r.Service, Waiting: uint32(r.Waiting), Why: r.Why}
 		for _, s := range r.Snapshots {
