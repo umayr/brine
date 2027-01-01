@@ -69,6 +69,8 @@ var builtinAlerts = []AlertKind{
 	{"snapshot_failed", "A snapshot save failed", true},
 	{"schedule_skipped", "A scheduled run was skipped", true},
 	{"auto_deploy_waiting", "An automatic deploy is waiting for you", true},
+	// A run waits without a time limit, so someone has to hear of it.
+	{RoutineAsking, "A routine asks what to do", true},
 	{"deploy_succeeded", "A deploy succeeded", false},
 }
 
@@ -84,7 +86,7 @@ var silentTypes = []string{
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",
 	"container.state_changed", "container.health_changed", "stack.health_changed", "webhook.test",
 	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed",
-	"stack.broken", "stack.recovered", MoveWaiting, StorageLate, StorageBack, RestartsSpent,
+	"stack.broken", "stack.recovered", MoveWaiting, StorageLate, StorageBack, RestartsSpent, RoutineAsking,
 }
 
 // approvalWaiting is the event of a plan left for a second person.

@@ -561,3 +561,17 @@ func TestAlertsTellThatARoutineAsks(t *testing.T) {
 		}
 	}
 }
+
+// A destination that is added is told by default that a routine asks.
+func TestARoutineThatAsksIsAmongTheDefaults(t *testing.T) {
+	t.Parallel()
+	var found []AlertKind
+	for _, k := range AlertKinds() {
+		if k.ID == RoutineAsking {
+			found = append(found, k)
+		}
+	}
+	if len(found) != 1 || !found[0].Default || found[0].Label != "A routine asks what to do" {
+		t.Fatalf("%+v", found)
+	}
+}
