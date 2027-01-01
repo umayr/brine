@@ -35,6 +35,10 @@ networks: Networks
 /// A group here takes the place of a saved one of the same name, with its note and update rule.
 groups: Mapping<String(length.isBetween(1, 60)), Listing<String>>
 
+/// Routines: steps over several stacks, in order, by name.
+/// A routine here takes the place of a saved one of the same name.
+routines: Mapping<String(length.isBetween(1, 60)), Routine>
+
 /// Settings, Alerts: where Brine sends them, by the destination's name. Needs sign-in.
 alerts: Mapping<String(length.isBetween(1, 60)), Alert>
 
@@ -70,6 +74,56 @@ warnings: Warnings
 
 /// Sign-in through a provider, and the address people open Brine at.
 signIn: SignIn
+
+class Routine {
+  /// When it starts by itself. Needs sign-in.
+  schedule: Schedule? = Null(new Schedule {})
+
+  /// What it does, one step after the other.
+  steps: Listing<Step(oneAction(this))>(!isEmpty)
+}
+
+class Schedule {
+  /// The time of day, such as "04:00".
+  at: String(matches(Regex(#"([01][0-9]|2[0-3]):[0-5][0-9]"#)))
+
+  /// The day of a weekly schedule. Without one it is daily.
+  day: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")?
+
+  /// The time zone, such as "Europe/Berlin". Without one, that of job schedules.
+  zone: String(!isBlank)?
+}
+
+/// One action on stacks, one after the other. A step has exactly one of the actions.
+class Step {
+  /// Deploy the files of these stacks, each as "host/name".
+  deploy: Listing<StackRef>? = Null(new Listing {})
+
+  /// Pull newer images and deploy them.
+  update: Listing<StackRef>? = Null(new Listing {})
+
+  /// Restart.
+  restart: Listing<StackRef>? = Null(new Listing {})
+
+  /// Stop.
+  stop: Listing<StackRef>? = Null(new Listing {})
+
+  /// Start.
+  start: Listing<StackRef>? = Null(new Listing {})
+
+  /// Back up.
+  backup: Listing<StackRef>? = Null(new Listing {})
+
+  /// Run jobs, each as "host/stack/job".
+  job: Listing<String(matches(Regex("[^/]+/[^/]+/[^/]+")))>? = Null(new Listing {})
+
+  /// When a stack of the step fails: "stop" ends the routine, "continue" goes on.
+  onFailure: "stop" | "continue" = "stop"
+}
+
+local const function oneAction(step: Step): Boolean =
+  let (named = List(step.deploy, step.update, step.restart, step.stop, step.start, step.backup, step.job).filter((it) -> it != null))
+    named.length == 1 && !named.first!!.isEmpty
 
 class Warnings {
   /// A stack that writes to storage and has no backup schedule.
@@ -290,6 +344,9 @@ class SignIn {
   /// As `--oidc-groups-claim`.
   groupsClaim: String?
 }
+
+/// A stack as its address names it.
+typealias StackRef = String(matches(Regex("[^/]+/[^/]+")))
 
 /// Where a file is, from the root.
 typealias AbsolutePath = String(startsWith("/"))
