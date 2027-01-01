@@ -128,8 +128,8 @@ func (h *heldRuns) asks(req *agentapi.DeployRequest) *agentapi.PlanResponse {
 		Asks:      []*agentapi.PlannedAsk{{Service: "game", Jobs: []string{"nobody-playing"}}},
 		Images:    &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Services: []string{"game"}, Snapshots: []string{"game"}}}},
 		Snapshots: []*agentapi.PlannedSnapshot{{Service: "game", Action: "save"}},
-		Hooks: []*agentapi.PlannedHook{{Phase: "beforeStop", Job: "save-world", Services: []string{"game"}},
-			{Phase: "afterStart", Job: "open-doors", Services: []string{"game"}}},
+		Hooks: []*agentapi.PlannedHook{{Phase: "beforeStop", Job: "save-world", Services: []string{"game"}, Exec: true},
+			{Phase: "afterStart", Job: "open-doors", Services: []string{"game"}, Exec: true}},
 	}}}
 }
 
