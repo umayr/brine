@@ -167,6 +167,7 @@ type VaultConfig struct {
 	PathPrefix string // mandatory scope within the mount
 	TokenFile  FileRef
 	CAFile     *CAFile
+	CAPem      string // certificates pasted as PEM, instead of CAFile
 }
 
 type InfisicalConfig struct {
@@ -177,6 +178,7 @@ type InfisicalConfig struct {
 	ClientIDFile     FileRef
 	ClientSecretFile FileRef
 	CAFile           *CAFile
+	CAPem            string // certificates pasted as PEM, instead of CAFile
 }
 
 // CAFile holds the PEM certificates of the operator's own authority. A
@@ -297,7 +299,7 @@ func newRegistry(cfg Config, creds Credentials, testTransport http.RoundTripper)
 			if err := firstBroken("connections.<name>.vault.", rules); err != nil {
 				return nil, err
 			}
-			own, err := c.CAFile.client(client, "connections.<name>.vault.")
+			own, err := caClient(client, c.CAFile, c.CAPem, "connections.<name>.vault.")
 			if err != nil {
 				return nil, err
 			}
@@ -318,7 +320,7 @@ func newRegistry(cfg Config, creds Credentials, testTransport http.RoundTripper)
 			if err := firstBroken("connections.<name>.infisical.", rules); err != nil {
 				return nil, err
 			}
-			own, err := c.CAFile.client(client, "connections.<name>.infisical.")
+			own, err := caClient(client, c.CAFile, c.CAPem, "connections.<name>.infisical.")
 			if err != nil {
 				return nil, err
 			}

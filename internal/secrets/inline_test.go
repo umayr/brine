@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
@@ -50,6 +51,44 @@ func TestNewWithCredentialsStillValidates(t *testing.T) {
 		"vault": {Vault: &VaultConfig{Endpoint: "not an https origin", Mount: "kv", PathPrefix: "approved"}},
 	}}, Credentials{"vault": {Token: "synthetic-token"}}); err == nil || strings.Contains(err.Error(), "synthetic-token") {
 		t.Fatal("a validation error did not refuse, or exposed the credential")
+	}
+}
+
+// A pasted certificate authority is trusted as its own connection's only root,
+// and it is never a file path.
+func TestPastedCAIsTrusted(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"data":{"data":{"password":"`+synthetic+`"},"metadata":{"version":3}}}`)
+	}))
+	defer srv.Close()
+	caPem := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	cfg := Config{Version: SchemaVersion, Connections: map[string]ConnectionConfig{
+		"vault": {Vault: &VaultConfig{Endpoint: srv.URL, Mount: "kv", PathPrefix: "approved/team", CAPem: caPem}},
+	}}
+	r, err := NewWithCredentials(cfg, Credentials{"vault": {Token: "fixture-vault-token"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The production client trusts only the pasted authority, so a working
+	// acquisition proves the PEM was used.
+	assertAcquisition(t, r, context.Background(), vaultBinding(), synthetic, nil)
+}
+
+func TestPastedCAIsRefusedWhenInvalidOrWithAFile(t *testing.T) {
+	cfg := func(caPem string, caFile *CAFile) Config {
+		return Config{Version: SchemaVersion, Connections: map[string]ConnectionConfig{
+			"vault": {Vault: &VaultConfig{Endpoint: "https://example.test", Mount: "kv", PathPrefix: "approved", CAPem: caPem, CAFile: caFile}},
+		}}
+	}
+	if _, err := NewWithCredentials(cfg("not a certificate", nil), Credentials{"vault": {Token: "t"}}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatal("a non-PEM authority was accepted")
+	}
+	if _, err := NewWithCredentials(cfg("", &CAFile{"/ca.pem"}), Credentials{"vault": {Token: "t"}}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatal("a missing CA file was accepted")
+	}
+	// Both a file and pasted PEM is ambiguous and refused.
+	if _, err := NewWithCredentials(cfg("not a certificate", &CAFile{"/ca.pem"}), Credentials{"vault": {Token: "t"}}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatal("a pasted authority with a file was accepted")
 	}
 }
 
