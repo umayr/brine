@@ -327,7 +327,7 @@ func (s *FSRecipeStore) seed() error {
   }
   // Declare the secret beside services: secrets { "postgres-password" }
   secrets {
-    ["postgres-password"] { uid = 999; gid = 999; mode = 0o440 }
+    ["postgres-password"] { uid = 70; gid = 70; mode = 0o440 }
   }
   // Declare the volume beside services: volumes { ["pgdata"] {} }
   mounts {
