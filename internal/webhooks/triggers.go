@@ -315,6 +315,19 @@ func cancelQueued(ctx context.Context, tx *sql.Tx, id string, now time.Time, rea
 	return nil
 }
 
+// CancelStep takes a routine's queued step off the queue, if nothing has begun
+// on it. One that is claimed, or was never queued, is left as it is.
+func (s *requests) CancelStep(ctx context.Context, id string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		r, e := firstRecord[IncomingRequest](ctx, tx, "SELECT record FROM incoming_requests WHERE id=?", id)
+		if e != nil || r == nil || r.Status != StatusAccepted {
+			return e
+		}
+		r.Status, r.Reason, r.UpdatedAt = StatusCancelled, ReasonRoutineStopped, s.now()
+		return saveRequest(ctx, tx, *r, StatusAccepted)
+	})
+}
+
 func (s *triggers) DeleteTrigger(ctx context.Context, id string, version int64) error {
 	return s.retire(ctx, id, version, func(tx *sql.Tx, _ Trigger) error {
 		if e := write(ctx, tx, "DELETE FROM trigger_validation WHERE trigger_id=?", id); e != nil {

@@ -114,6 +114,7 @@ func (fakeDoes) Resume(ctx context.Context, _ routines.Person) (context.Context,
 }
 func (fakeDoes) Asked(context.Context, routines.Routine, routines.Run) {}
 func (fakeDoes) Discard(routines.Item)                                 {}
+func (fakeDoes) Withdraw(routines.Item)                                {}
 func (fakeDoes) CanSchedule() bool                                     { return true }
 func (fakeDoes) Missed(context.Context, routines.Routine, string)      {}
 

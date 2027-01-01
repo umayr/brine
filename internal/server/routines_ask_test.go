@@ -383,3 +383,51 @@ func TestTheRunThatAsksIsShownBeforeASkippedTime(t *testing.T) {
 		}
 	}
 }
+
+// Stop takes a step that is only queued off the queue: it is not run later.
+func TestStopCancelsAQueuedStep(t *testing.T) {
+	t.Parallel()
+	s, d, host, tr := hostAutomationRig(t)
+	host.images = &agentapi.PlanImages{}
+	running(t, d, host, tr)
+	id := saveSteps(t, s, step(tr, routines.Restart), step(tr, routines.Stop))
+	// Nothing takes from the queue yet.
+	_, err := s.routines.Webhook(id)
+	testutil.OK(t, err)
+	var run routines.Run
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		v, err := s.routines.List()
+		testutil.OK(t, err)
+		run = v[0].Runs[0]
+		if queued, err := s.webhooks.Requests(t.Context(), ""); err == nil && len(queued) == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nothing was queued")
+		}
+	}
+	testutil.OK(t, s.routines.Halt(id, run.ID))
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go s.webhooks.RunTriggers(ctx, d)
+	s.routines.Wait()
+	got := newestRun(t, s, id)
+	if got.State != routines.Stopped || got.Items[0].State != routines.NotRun || got.Items[1].State != routines.NotRun || host.applies != 0 {
+		t.Fatalf("%s %v applies=%d", got.State, itemStates(got), host.applies)
+	}
+}
+
+// A stop that lands as a step is being queued cancels it too.
+func TestAStopWhileAStepIsQueuedCancelsIt(t *testing.T) {
+	t.Parallel()
+	s, d, host, tr := hostAutomationRig(t)
+	host.images = &agentapi.PlanImages{}
+	running(t, d, host, tr)
+	m, asked := step(tr, routines.Restart).On[0], 0
+	got := routineDoes{s}.Schedule(t.Context(), routines.Routine{ID: "rtn_test", Name: "nightly"}, m,
+		routines.Item{Action: routines.Restart, ID: m.Stack}, routines.Before{},
+		func(routines.Item) bool { asked++; return asked == 1 })
+	if got.State != routines.NotRun || got.RequestID != "" {
+		t.Fatalf("%+v", got)
+	}
+}

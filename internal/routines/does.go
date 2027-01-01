@@ -20,6 +20,9 @@ type Does interface {
 	// Schedule queues one item as a schedule of its stack would and waits for
 	// it, and calls sent as Apply does.
 	Schedule(ctx context.Context, r Routine, m Target, it Item, before Before, sent func(Item) bool) Item
+	// Withdraw takes an item's request off the queue, where nothing has begun on
+	// it. It is NotRun then.
+	Withdraw(it Item)
 	// Outcome reads what became of an item's request since it was last seen. It
 	// is NotRun where nothing of it was sent.
 	Outcome(ctx context.Context, it Item) Item

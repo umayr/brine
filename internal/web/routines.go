@@ -116,6 +116,7 @@ var routineReasons = map[string]string{
 	"restart_requires_inspection": "Brine restarted",
 	"review_replaced":             "planned again",
 	"rolled_back":                 "previous containers restored",
+	"routine_stopped":             "stopped",
 	"schedule_busy":               "an earlier request has no answer",
 	"schedule_missed":             "Brine was not running",
 	"schedule_queue_full":         "too many requests queued",

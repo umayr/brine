@@ -25,6 +25,7 @@ type fake struct {
 	outcome     State
 	sent        []string
 	discarded   []string
+	withdrawn   []string
 	planning    func(Item)
 	befores     []Before
 	missed      []string
@@ -54,6 +55,8 @@ func (f *fake) Plan(_ context.Context, _ Person, _ Target, it Item, _ Before) It
 }
 
 func (f *fake) Discard(it Item) { f.discarded = append(f.discarded, it.RequestID) }
+
+func (f *fake) Withdraw(it Item) { f.withdrawn = append(f.withdrawn, it.RequestID) }
 
 func (f *fake) Apply(ctx context.Context, who Person, m Target, it Item, before Before, sent func(Item) bool) Item {
 	f.ran = append(f.ran, "apply "+who.Name)

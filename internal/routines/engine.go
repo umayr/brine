@@ -288,6 +288,15 @@ func (s *Service) discard(items []Item) {
 	}
 }
 
+// withdraw takes off the queue what of the items is only queued.
+func (s *Service) withdraw(items []Item) {
+	for _, it := range items {
+		if it.State == Running && it.RequestID != "" {
+			s.does.Withdraw(it)
+		}
+	}
+}
+
 // Start sends a planned run, item by item. Only who planned it may, so that a
 // stack that needs a second person waits for one on its own page. allowed is
 // asked before every item whether they still may.
@@ -338,39 +347,42 @@ func (w worker) unattended() {
 	})
 }
 
-// Halt is a person stopping a run: nothing more is sent, and what is in flight
-// ends by itself. One that is being planned is planned no further, and one that
-// asks is ended.
+// Halt is a person stopping a run: nothing more is sent, what is only queued is
+// taken off the queue, and what is further ends by itself. One that is being
+// planned is planned no further, and one that asks is ended.
 func (s *Service) Halt(id, run string) error {
-	reviews, err := s.halt(id, run)
+	reviews, sent, err := s.halt(id, run)
 	s.discard(reviews)
+	s.withdraw(sent)
 	return err
 }
 
-// halt is Halt but for the reviews to drop, which it returns.
-func (s *Service) halt(id, run string) ([]Item, error) {
+// halt is Halt but for the reviews to drop and the requests to take off the
+// queue, whose items it returns.
+func (s *Service) halt(id, run string) (reviews, sent []Item, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, err := s.find(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	found := r.run(run)
 	switch {
 	case found == nil:
-		return nil, ErrNoRun
+		return nil, nil, ErrNoRun
 	case found.State == Asking:
-		return s.endAsking(found)
+		reviews, err = s.endAsking(found)
+		return reviews, nil, err
 	case found.State != Running && found.State != Planning:
-		return nil, ErrNotRunning
+		return nil, nil, ErrNotRunning
 	}
 	was := found.Reason
 	found.Reason = stopping
 	if err := s.write(); err != nil {
 		found.Reason = was
-		return nil, err
+		return nil, nil, err
 	}
-	return nil, nil
+	return nil, found.clone().Items, nil
 }
 
 // endAsking stops a run that asks, and returns its items as they were. Callers
@@ -523,6 +535,7 @@ func (s *Service) Resume(ctx context.Context) {
 	s.left = nil
 	s.mu.Unlock()
 	for _, w := range ending {
+		w.withdraw(w.was.Items)
 		w.end(Interrupted, "")
 	}
 	for _, w := range asking {
@@ -579,10 +592,13 @@ func (w worker) send(do func(it Item, b Before, sent func(Item) bool) Item) {
 			switch {
 			case w.life.Err() != nil:
 				return
+			// One queued before a restart may still be there.
 			case w.halted():
+				w.withdraw(items[i : i+1])
 				w.end(Stopped, "")
 				return
 			case w.replaced():
+				w.withdraw(items[i : i+1])
 				w.end(Interrupted, "")
 				return
 			}
@@ -664,6 +680,12 @@ func (w worker) one(items []Item, i int, do func(it Item, b Before, sent func(It
 			}
 			if got.State != NotRun {
 				return w.ended(i, got)
+			}
+			// A stop took it off the queue: it is not made anew.
+			if w.halted() {
+				w.put(i, got)
+				w.end(Stopped, "")
+				return got, false
 			}
 			// A reviewed plan is sent as it is. Any other request is made anew.
 			if w.was.Cause != ByPerson || it.Action == Job || it.Action == Backup {
