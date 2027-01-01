@@ -27,6 +27,7 @@ import (
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
+	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/settingsfile"
@@ -56,7 +57,7 @@ type Deps struct {
 	Agents         *agents.Server
 	Groups         *groups.Service
 	Runs           *runs.Service
-	Routines       RoutineService
+	Routines       *routines.Service
 	Moves          *moves.Service
 	// RepositoryMoved is told of each stack a sync moved, so that its auto-deploy
 	// need not wait for its next pass.

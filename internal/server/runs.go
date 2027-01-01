@@ -18,7 +18,6 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
-	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -53,16 +52,6 @@ func refusedStep(step runs.Step, reason string) runs.Step {
 		return step.As(runs.Waiting, reason)
 	}
 	return step.As(runs.Refused, reason)
-}
-
-// refusalWords is what the API and a run say of err, in the stack page's words.
-// A refusal over secret files is named in full by its reason, so nothing is
-// added to it.
-func (s *Server) refusalWords(ctx context.Context, stack store.StackID, err error) string {
-	if _, ok := errors.AsType[*secretfiles.Error](err); ok {
-		return ""
-	}
-	return s.web.RefusalWords(ctx, stack, err)
 }
 
 func (r runSteps) refusedBy(ctx context.Context, step runs.Step, err error) runs.Step {
@@ -222,14 +211,6 @@ func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st 
 		}
 	}
 	return recordStep(step, rec)
-}
-
-// deployAction is a run's action as a stack's deploy request names it.
-func deployAction(action string) hostdeploy.Action {
-	if action == runs.Deploy {
-		return hostdeploy.ActionUp
-	}
-	return hostdeploy.Action(action)
 }
 
 // backUpByRecipe runs what the recipe's schedules back the stack up with, named

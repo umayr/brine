@@ -133,20 +133,8 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 	return h.Runs.Save(run)
 }
 
-// person is who the audit log and records name for r.
-func person(r *http.Request) runs.Person {
-	p := runs.Person{By: auth.By(r.Context()), Name: auth.Identity(r), Via: "bearer"}
-	if auth.CookieAuthenticated(r) {
-		p.Via = "cookie"
-	}
-	if role := auth.RoleOf(r); role < auth.RoleOwner {
-		p.Below = role.String()
-	}
-	return p
-}
-
 func (h *runPages) startRun(r *http.Request, id, execution string) error {
-	return h.Runs.Start(r.Context(), id, execution, person(r), h.Auth.Standing(r, auth.RoleDeployer))
+	return h.Runs.Start(r.Context(), id, execution, runs.Person(person(r)), h.Auth.Standing(r, auth.RoleDeployer))
 }
 
 // named fills in what each of the run's stacks is called now. One that is gone
@@ -298,7 +286,7 @@ func (h *runPages) runPlanAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleDeployer) {
 		return
 	}
-	e, err := h.Runs.Plan(r.Context(), chi.URLParam(r, "id"), person(r))
+	e, err := h.Runs.Plan(r.Context(), chi.URLParam(r, "id"), runs.Person(person(r)))
 	if err != nil {
 		runsError(w, err)
 		return

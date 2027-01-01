@@ -110,6 +110,8 @@ var routeRoles = map[string]Role{
 	"GET /api/foundations":                          RoleViewer,
 	"GET /api/runs":                                 RoleViewer,
 	"GET /api/runs/{id}":                            RoleViewer,
+	"GET /api/routines":                             RoleViewer,
+	"GET /api/routines/{id}":                        RoleViewer,
 
 	// What is hidden of Needs attention. A message of Brine itself is the
 	// owner's, which the handler sees to.
@@ -197,10 +199,15 @@ var routeRoles = map[string]Role{
 	"POST /api/stacks/{host}/{name}/backup":                     RoleDeployer,
 	"POST /api/runs/{id}/plan":                                  RoleDeployer,
 	"POST /api/runs/{id}/start":                                 RoleDeployer,
+	"GET /web/routines/{id}/runs/{run}/items/{n}":               RoleDeployer,
 	"POST /web/routines/{id}/plan":                              RoleDeployer,
 	"POST /web/routines/{id}/start":                             RoleDeployer,
 	"POST /web/routines/{id}/continue":                          RoleDeployer,
 	"POST /web/routines/{id}/stop":                              RoleDeployer,
+	"POST /api/routines/{id}/plan":                              RoleDeployer,
+	"POST /api/routines/{id}/start":                             RoleDeployer,
+	"POST /api/routines/{id}/runs/{run}/continue":               RoleDeployer,
+	"POST /api/routines/{id}/runs/{run}/stop":                   RoleDeployer,
 	"POST /api/stacks/{host}/{name}/git/pull":                   RoleDeployer,
 	"POST /web/containers/{id}/start":                           RoleDeployer,
 	"POST /web/containers/{id}/stop":                            RoleDeployer,

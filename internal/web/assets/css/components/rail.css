@@ -29,6 +29,10 @@
 .ui-rail-more ul { padding: 0; list-style: none; font-family: var(--font-family-code); }
 .ui-rail-item:has([aria-expanded="true"]) .ui-rail-card { border-color: var(--text-default); background: var(--surface-panel); }
 .ui-rail-item:has([aria-expanded="true"]) .ui-rail-node { border-color: var(--text-default); }
+/* The keyboard's ring is the card's frame, not a second one inside it. */
+.ui-rail-card > .ui-opens:focus-visible { outline: 0; }
+.ui-rail-card:has(> .ui-opens:focus-visible) { outline: var(--focus-width) solid var(--accent); outline-offset: calc(-1 * var(--border-width)); border-color: transparent; }
+.ui-rail-plan { align-self: stretch; min-width: 0; }
 @media (max-width: 680px) {
   .ui-rail { --rail-row: 3.5rem; }
   .ui-rail-item { column-gap: var(--space-2); }

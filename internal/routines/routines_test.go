@@ -1,0 +1,571 @@
+package routines
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/settingsfile"
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
+)
+
+// fake answers each item, named "action stack", with the state named for it,
+// and records what was sent.
+type fake struct {
+	plan, apply map[string]State
+	outcome     State
+	sent        []string
+	befores     []Before
+	missed      []string
+	during      func()
+}
+
+func key(it Item) string { return it.Action + " " + string(it.ID) }
+
+func (f *fake) Plan(_ context.Context, _ Person, _ Target, it Item, _ Before) Item {
+	it.State = Planned
+	if state := f.plan[key(it)]; state != "" {
+		it.State = state
+	}
+	return it
+}
+
+func (f *fake) Apply(_ context.Context, _ Person, _ Target, it Item, before Before, sent func(string) bool) Item {
+	id := "id-" + key(it)
+	if !sent(id) {
+		it.State = NotRun
+		return it
+	}
+	f.sent, f.befores = append(f.sent, key(it)), append(f.befores, before)
+	if f.during != nil {
+		f.during()
+	}
+	it.State, it.RequestID = Succeeded, id
+	if state := f.apply[key(it)]; state != "" {
+		it.State = state
+	}
+	if it.Action == Stop {
+		it.Changes = []string{"stop the stack"}
+	}
+	return it
+}
+
+func (f *fake) Schedule(_ context.Context, _ Routine, m Target, it Item, before Before, sent func(string) bool) Item {
+	return f.Apply(context.Background(), Person{}, m, it, before, sent)
+}
+
+func (f *fake) Outcome(_ context.Context, it Item) Item {
+	if f.outcome != "" {
+		it.State = f.outcome
+	}
+	return it
+}
+
+func (f *fake) CanSchedule() bool { return true }
+
+func (f *fake) Missed(_ context.Context, _ Routine, reason string) {
+	f.missed = append(f.missed, reason)
+}
+
+var alice = Person{By: "user:alice", Name: "alice"}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func open(t *testing.T, f *fake) (*Service, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "routines.json")
+	s := Open(path, f)
+	t.Cleanup(func() { s.Stop(); s.Wait() })
+	return s, path
+}
+
+func step(action, then string, stacks ...string) Step {
+	out := Step{Action: action, OnFailure: then}
+	for _, name := range stacks {
+		m := Target{Stack: store.StackID(name), Identity: "id:" + name}
+		if action == Job {
+			m.Job = "copy"
+		}
+		out.On = append(out.On, m)
+	}
+	return out
+}
+
+func save(t *testing.T, s *Service, steps ...Step) Routine {
+	t.Helper()
+	r, err := s.Save(Routine{Name: "nightly", Steps: steps})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func latest(t *testing.T, s *Service, id string) Run {
+	t.Helper()
+	s.Wait()
+	v, err := s.Get(context.Background(), id)
+	if err != nil || len(v.Runs) == 0 {
+		t.Fatalf("get %v %+v", err, v)
+	}
+	return v.Runs[0]
+}
+
+func states(run Run) (out []State) {
+	for _, it := range run.Items {
+		out = append(out, it.State)
+	}
+	return out
+}
+
+func planned(t *testing.T, s *Service, id string) Run {
+	t.Helper()
+	if _, err := s.Plan(context.Background(), id, alice); err != nil {
+		t.Fatal(err)
+	}
+	return latest(t, s, id)
+}
+
+func yes() bool { return true }
+
+func started(t *testing.T, s *Service, id string) Run {
+	t.Helper()
+	run := planned(t, s, id)
+	must(t, s.Start(context.Background(), id, run.ID, alice, yes))
+	return latest(t, s, id)
+}
+
+func TestItemsGoInTheOrderWritten(t *testing.T) {
+	f := &fake{}
+	s, _ := open(t, f)
+	r := save(t, s, step(Stop, "", "a", "b"), step(Backup, "", "b", "a"), step(Start, "", "b"))
+	if run := started(t, s, r.ID); run.State != Done {
+		t.Fatalf("%s %v", run.State, states(run))
+	}
+	want := []string{"stop a", "stop b", "backup b", "backup a", "start b"}
+	if !slices.Equal(f.sent, want) {
+		t.Errorf("sent %v", f.sent)
+	}
+	// Each stack is known to have been stopped by the routine until it starts it.
+	if !f.befores[2].Stopped || !f.befores[2].Touched || !f.befores[4].Stopped {
+		t.Errorf("before: %+v", f.befores)
+	}
+}
+
+func TestWhatFollowsAnItemThatDidNotSucceed(t *testing.T) {
+	for _, c := range []struct {
+		end    State
+		then   string
+		states []State
+	}{
+		{Failed, StopHere, []State{Succeeded, Failed, NotRun, NotRun}},
+		{Refused, StopHere, []State{Succeeded, Refused, NotRun, NotRun}},
+		{Failed, GoOn, []State{Succeeded, Failed, Succeeded, Succeeded}},
+		{Refused, GoOn, []State{Succeeded, Refused, Succeeded, Succeeded}},
+		{Waiting, GoOn, []State{Succeeded, Waiting, NotRun, NotRun}},
+		{Unknown, GoOn, []State{Succeeded, Unknown, NotRun, NotRun}},
+	} {
+		f := &fake{apply: map[string]State{"restart b": c.end}}
+		s, _ := open(t, f)
+		r := save(t, s, step(Restart, c.then, "a", "b", "c"), step(Stop, "", "a"))
+		if run := started(t, s, r.ID); run.State != Failed || !slices.Equal(states(run), c.states) {
+			t.Errorf("%s, %s: %s %v, want %v", c.end, c.then, run.State, states(run), c.states)
+		}
+	}
+}
+
+func TestOnlyAFreshPlanByTheSamePersonStarts(t *testing.T) {
+	f := &fake{plan: map[string]State{"restart b": Refused}}
+	s, _ := open(t, f)
+	r := save(t, s, step(Restart, GoOn, "a", "b"))
+	ctx := context.Background()
+
+	run := planned(t, s, r.ID)
+	if run.State != Blocked || !errors.Is(s.Start(ctx, r.ID, run.ID, alice, yes), ErrNotPlanned) {
+		t.Fatalf("a blocked plan started: %s", run.State)
+	}
+	f.plan = map[string]State{"restart b": UpToDate}
+	run = planned(t, s, r.ID)
+	if err := s.Start(ctx, r.ID, run.ID, Person{By: "user:bob"}, yes); !errors.Is(err, ErrNotPlanned) {
+		t.Errorf("another person's plan: %v", err)
+	}
+	r.Steps = []Step{step(Restart, "", "a")}
+	if _, err := s.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(ctx, r.ID, run.ID, alice, yes); !errors.Is(err, ErrNotPlanned) {
+		t.Errorf("plan of the routine before it changed: %v", err)
+	}
+	run = started(t, s, r.ID)
+	if err := s.Start(ctx, r.ID, run.ID, alice, yes); !errors.Is(err, ErrNotPlanned) {
+		t.Errorf("a finished run started again: %v", err)
+	}
+	if err := s.Start(ctx, r.ID, "run_none", alice, yes); !errors.Is(err, ErrNoRun) {
+		t.Errorf("no run: %v", err)
+	}
+}
+
+func TestRoleIsAskedBeforeEveryItem(t *testing.T) {
+	f := &fake{}
+	s, _ := open(t, f)
+	r := save(t, s, step(Restart, "", "a", "b"))
+	run := planned(t, s, r.ID)
+	may := true
+	f.during = func() { may = false }
+	must(t, s.Start(context.Background(), r.ID, run.ID, alice, func() bool { return may }))
+	run = latest(t, s, r.ID)
+	if run.Items[1].State != Refused || run.Items[1].Reason != "not_allowed" || len(f.sent) != 1 {
+		t.Fatalf("%+v sent %v", run.Items, f.sent)
+	}
+}
+
+func TestAPersonStopsARun(t *testing.T) {
+	f := &fake{}
+	s, _ := open(t, f)
+	r := save(t, s, step(Restart, GoOn, "a", "b"))
+	ctx := context.Background()
+	run := planned(t, s, r.ID)
+	if err := s.Halt(r.ID, run.ID); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("stopped a plan: %v", err)
+	}
+	f.during = func() { must(t, s.Halt(r.ID, run.ID)) }
+	must(t, s.Start(ctx, r.ID, run.ID, alice, yes))
+	// What is in flight ends by itself; nothing more is sent.
+	if got := latest(t, s, r.ID); got.State != Stopped || !slices.Equal(states(got), []State{Succeeded, NotRun}) || len(f.sent) != 1 {
+		t.Fatalf("%s %v sent %v", got.State, states(got), f.sent)
+	}
+	if err := s.Halt(r.ID, run.ID); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("stopped twice: %v", err)
+	}
+	if err := s.Halt(r.ID, "run_none"); !errors.Is(err, ErrNoRun) {
+		t.Errorf("no run: %v", err)
+	}
+}
+
+func TestContinueIsWhatIsLeft(t *testing.T) {
+	f := &fake{apply: map[string]State{"restart b": Failed}}
+	s, _ := open(t, f)
+	r := save(t, s, step(Stop, "", "a"), step(Restart, "", "b", "c"), step(Start, "", "a"))
+	ctx := context.Background()
+	run := planned(t, s, r.ID)
+	if _, err := s.Continue(ctx, r.ID, run.ID, alice); !errors.Is(err, ErrNotContinuable) {
+		t.Errorf("continued a plan: %v", err)
+	}
+	must(t, s.Start(ctx, r.ID, run.ID, alice, yes))
+	failed := latest(t, s, r.ID)
+	f.apply, f.sent, f.befores = nil, nil, nil
+	if _, err := s.Continue(ctx, r.ID, failed.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	next := latest(t, s, r.ID)
+	if next.State != Planned || next.Continues != failed.ID || len(next.Items) != 3 {
+		t.Fatalf("%s %+v", next.State, next.Items)
+	}
+	must(t, s.Start(ctx, r.ID, next.ID, alice, yes))
+	if got := latest(t, s, r.ID); got.State != Done || !slices.Equal(f.sent, []string{"restart b", "restart c", "start a"}) {
+		t.Fatalf("%s sent %v", got.State, f.sent)
+	}
+	// What the run before it stopped is still known to be stopped.
+	if !f.befores[2].Stopped {
+		t.Errorf("before: %+v", f.befores)
+	}
+	if _, err := s.Continue(ctx, r.ID, next.ID, alice); !errors.Is(err, ErrNotContinuable) {
+		t.Errorf("continued a done run: %v", err)
+	}
+	if _, err := s.Continue(ctx, r.ID, "run_none", alice); !errors.Is(err, ErrNoRun) {
+		t.Errorf("no run: %v", err)
+	}
+	// Not a run of the routine as it no longer is.
+	r.Steps = r.Steps[:2]
+	if _, err := s.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Continue(ctx, r.ID, failed.ID, alice); !errors.Is(err, ErrChanged) {
+		t.Errorf("continued a changed routine: %v", err)
+	}
+}
+
+func TestAnUnknownOutcomeIsContinuedOnlyWithAnAnswer(t *testing.T) {
+	f := &fake{apply: map[string]State{"restart a": Unknown}}
+	s, _ := open(t, f)
+	r := save(t, s, step(Restart, "", "a", "b"))
+	ctx := context.Background()
+	unknown := started(t, s, r.ID)
+	f.apply = nil
+	if _, err := s.Continue(ctx, r.ID, unknown.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	next := latest(t, s, r.ID)
+	if next.State != Blocked || next.Items[0].State != Refused || next.Items[0].Reason != unresolved {
+		t.Fatalf("%s %+v", next.State, next.Items)
+	}
+	// Its record has an answer now: the item is done with, and what is left runs.
+	f.outcome = Succeeded
+	if _, err := s.Continue(ctx, r.ID, unknown.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	if next = latest(t, s, r.ID); next.State != Planned || len(next.Items) != 1 || next.Items[0].ID != "b" {
+		t.Fatalf("%s %+v", next.State, next.Items)
+	}
+}
+
+func TestARestartInterruptsAndNeverGoesOn(t *testing.T) {
+	f := &fake{}
+	s, path := open(t, f)
+	r := save(t, s, step(Restart, GoOn, "a", "b"))
+	run := planned(t, s, r.ID)
+	var later []byte
+	f.during = func() {
+		if later == nil {
+			later, _ = os.ReadFile(path)
+		}
+	}
+	must(t, s.Start(context.Background(), r.ID, run.ID, alice, yes))
+	s.Wait()
+	// The file as it was while the first item was in flight: its request is
+	// asked how it ended, and the second is never sent.
+	must(t, os.WriteFile(path, later, 0o600))
+	f.sent, f.outcome = nil, Succeeded
+	again := Open(path, f)
+	got := latest(t, again, r.ID)
+	if want := []State{Succeeded, NotRun}; got.State != Interrupted || !slices.Equal(states(got), want) || len(f.sent) != 0 {
+		t.Fatalf("%s %v sent %v", got.State, states(got), f.sent)
+	}
+}
+
+func TestBrineStopsWithAnItemInFlight(t *testing.T) {
+	f := &fake{apply: map[string]State{"restart a": Running}}
+	s, _ := open(t, f)
+	r := save(t, s, step(Restart, GoOn, "a", "b"))
+	if run := started(t, s, r.ID); run.State != Failed || !slices.Equal(states(run), []State{Unknown, NotRun}) {
+		t.Errorf("no final answer: %s %v", run.State, states(run))
+	}
+	run := planned(t, s, r.ID)
+	f.during = s.Stop
+	must(t, s.Start(context.Background(), r.ID, run.ID, alice, yes))
+	s.Wait()
+	all, _ := s.List()
+	if run := all[0].Runs[0]; run.State != Interrupted || !slices.Equal(states(run), []State{Running, NotRun}) || run.Ended.IsZero() {
+		t.Errorf("stopping: %s %v", run.State, states(run))
+	}
+	if _, err := s.Plan(context.Background(), r.ID, alice); !errors.Is(err, errStopping) {
+		t.Errorf("planned while stopping: %v", err)
+	}
+}
+
+func TestNothingIsSentThatCouldNotBeWrittenDown(t *testing.T) {
+	f := &fake{}
+	s, path := open(t, f)
+	r := save(t, s, step(Restart, GoOn, "a", "b"))
+	run := planned(t, s, r.ID)
+	f.during = func() { os.RemoveAll(filepath.Dir(path)) }
+	ctx := context.Background()
+	must(t, s.Start(ctx, r.ID, run.ID, alice, yes))
+	run = latest(t, s, r.ID)
+	if run.State != Failed || run.Reason != "not_recorded" || !slices.Equal(states(run), []State{Succeeded, NotRun}) || len(f.sent) != 1 {
+		t.Fatalf("%s %s %v sent %v", run.State, run.Reason, states(run), f.sent)
+	}
+	before, _ := s.List()
+	changed := r
+	changed.Name = "other"
+	_, change := s.Save(changed)
+	_, add := s.Save(Routine{Name: "new", Steps: r.Steps})
+	_, plan := s.Plan(ctx, r.ID, alice)
+	for name, err := range map[string]error{"change": change, "add": add, "plan": plan, "delete": s.Delete(r.ID, r.Version)} {
+		if !errors.Is(err, errStorage) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if after, _ := s.List(); !reflect.DeepEqual(after, before) {
+		t.Errorf("refused changes stayed: %+v", after)
+	}
+}
+
+func TestUnreadableRoutinesAreNotTakenForNone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "routines.json")
+	must(t, os.WriteFile(path, []byte("{broken"), 0o600))
+	s := Open(path, &fake{})
+	s.Fix(func() []Routine { return nil })
+	if _, err := s.List(); err == nil {
+		t.Error("list succeeded")
+	}
+	if _, err := s.Save(Routine{Name: "n", Steps: []Step{step(Stop, "", "a")}}); err == nil {
+		t.Error("save succeeded")
+	}
+	s.due(context.Background())
+	if data, _ := os.ReadFile(path); string(data) != "{broken" {
+		t.Errorf("the file was overwritten: %s", data)
+	}
+}
+
+func TestWhatCannotBeSaved(t *testing.T) {
+	s, _ := open(t, &fake{})
+	one := []Step{step(Stop, "", "a")}
+	many := make([]string, MaxTargets+1)
+	for i := range many {
+		many[i] = strconv.Itoa(i)
+	}
+	jobless, jobbed := step(Job, "", "a"), step(Stop, "", "a")
+	jobless.On[0].Job, jobbed.On[0].Job = "", "copy"
+	for name, in := range map[string]Routine{
+		"no name":         {Steps: one},
+		"a line break":    {Name: "a\nb", Steps: one},
+		"no steps":        {Name: "n"},
+		"too many steps":  {Name: "n", Steps: make([]Step, MaxSteps+1)},
+		"action":          {Name: "n", Steps: []Step{step("down", "", "a")}},
+		"what follows":    {Name: "n", Steps: []Step{step(Stop, "ask", "a")}},
+		"no stacks":       {Name: "n", Steps: []Step{step(Stop, "")}},
+		"too many stacks": {Name: "n", Steps: []Step{step(Stop, "", many...)}},
+		"twice in a step": {Name: "n", Steps: []Step{step(Stop, "", "a", "a")}},
+		"no job":          {Name: "n", Steps: []Step{jobless}},
+		"a job elsewhere": {Name: "n", Steps: []Step{jobbed}},
+		"deployed twice":  {Name: "n", Steps: []Step{step(Deploy, "", "a"), step(Update, "", "a")}},
+		"bad zone":        {Name: "n", Steps: one, Schedule: &webhooks.DailySchedule{At: "02:00", Zone: "Nowhere/Town"}},
+	} {
+		var invalid Invalid
+		if _, err := s.Save(in); !errors.As(err, &invalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A stack may be in steps of other kinds.
+	first := save(t, s, step(Stop, "", "a"), step(Backup, "", "a"), step(Update, "", "a"), step(Start, "", "a"))
+	if first.Steps[0].OnFailure != StopHere {
+		t.Errorf("what follows is left out: %+v", first.Steps[0])
+	}
+	var invalid Invalid
+	if _, err := s.Save(Routine{Name: first.Name, Steps: one}); !errors.As(err, &invalid) {
+		t.Errorf("a second of the name: %v", err)
+	}
+	for range history {
+		s.all[0].begin(Done, ByPerson, time.Now())
+	}
+	for i := 1; i < MaxRoutines; i++ {
+		s.all = append(s.all, &saved{Routine: Routine{ID: strconv.Itoa(i), Name: strconv.Itoa(i)}})
+	}
+	if _, err := s.Save(Routine{Name: "one more", Steps: one}); !errors.Is(err, ErrFull) {
+		t.Errorf("over the bound: %v", err)
+	}
+	stale := first
+	stale.Version = 7
+	if _, err := s.Save(stale); !errors.Is(err, ErrChanged) {
+		t.Errorf("stale save: %v", err)
+	}
+	if err := s.Delete(first.ID, 7); !errors.Is(err, ErrChanged) {
+		t.Errorf("stale delete: %v", err)
+	}
+	planned(t, s, first.ID)
+	if v, _ := s.Get(context.Background(), first.ID); len(v.Runs) != history {
+		t.Errorf("kept %d runs", len(v.Runs))
+	}
+}
+
+func TestScheduledTimes(t *testing.T) {
+	f := &fake{}
+	s, _ := open(t, f)
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	r, err := s.Save(Routine{Name: "n", Steps: []Step{step(Stop, "", "a")}, Schedule: &webhooks.DailySchedule{At: "02:00", Zone: "UTC"}})
+	must(t, err)
+	due := func(at time.Time) {
+		now = at
+		s.due(context.Background())
+		s.Wait()
+	}
+	count := func() int {
+		v, _ := s.Get(context.Background(), r.ID)
+		return len(v.Runs)
+	}
+
+	due(now.Add(time.Hour))
+	if count() != 0 {
+		t.Fatal("ran before its time")
+	}
+	due(time.Date(2030, 1, 1, 2, 30, 0, 0, time.UTC))
+	due(time.Date(2030, 1, 1, 2, 31, 0, 0, time.UTC))
+	if run := latest(t, s, r.ID); count() != 1 || run.State != Done || run.Cause != BySchedule || len(f.sent) != 1 {
+		t.Fatalf("once a day: %d %+v sent %v", count(), run, f.sent)
+	}
+	due(time.Date(2030, 1, 2, 3, 1, 0, 0, time.UTC))
+	if run := latest(t, s, r.ID); run.State != Skipped || run.Reason != "schedule_missed" || len(f.sent) != 1 || !slices.Equal(f.missed, []string{"schedule_missed"}) {
+		t.Fatalf("over an hour late: %+v %v", run, f.missed)
+	}
+	f.during = func() {
+		f.during = nil
+		now = now.Add(24 * time.Hour)
+		s.due(context.Background())
+	}
+	due(time.Date(2030, 1, 3, 2, 0, 0, 0, time.UTC))
+	if v, _ := s.Get(context.Background(), r.ID); v.Runs[0].Reason != "schedule_busy" || v.Runs[1].State != Done || len(f.sent) != 2 || f.missed[1] != "schedule_busy" {
+		t.Fatalf("a second while one runs: %+v %v", v.Runs[:2], f.missed)
+	}
+}
+
+func TestAWeeklyScheduleStartsOnItsDay(t *testing.T) {
+	f := &fake{}
+	s, _ := open(t, f)
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) // a Tuesday
+	s.now = func() time.Time { return now }
+	r, err := s.Save(Routine{Name: "n", Steps: []Step{step(Stop, "", "a")}, Schedule: &webhooks.DailySchedule{At: "02:00", Zone: "UTC", Day: "thu"}})
+	must(t, err)
+	for day := 1; day <= 10; day++ {
+		now = time.Date(2030, 1, day, 2, 0, 0, 0, time.UTC)
+		s.due(context.Background())
+		s.Wait()
+	}
+	v, _ := s.Get(context.Background(), r.ID)
+	if len(v.Runs) != 2 || v.Runs[0].At.Day() != 10 || v.Runs[1].At.Day() != 3 || len(f.missed) != 0 {
+		t.Fatalf("%+v %v", v.Runs, f.missed)
+	}
+}
+
+func TestTheSettingsFilesRoutines(t *testing.T) {
+	f := &fake{}
+	s, path := open(t, f)
+	own := save(t, s, step(Stop, "", "a"))
+	file := []Routine{{ID: "rtn_file", Name: "nightly", Steps: []Step{step(Restart, "", "a")}, Version: 5}}
+	s.Fix(func() []Routine { return file })
+	ctx := context.Background()
+
+	all, err := s.List()
+	if err != nil || len(all) != 1 || all[0].ID != "rtn_file" || !all[0].FromFile {
+		t.Fatalf("%+v %v", all, err)
+	}
+	if _, err := s.Get(ctx, own.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the saved one of its name: %v", err)
+	}
+	if _, err := s.Save(all[0].Routine); !errors.Is(err, settingsfile.ErrSet) {
+		t.Errorf("changed: %v", err)
+	}
+	if _, err := s.Save(Routine{Name: "nightly", Steps: file[0].Steps}); !errors.Is(err, settingsfile.ErrSet) {
+		t.Errorf("added: %v", err)
+	}
+	if err := s.Delete("rtn_file", 5); !errors.Is(err, settingsfile.ErrSet) {
+		t.Errorf("deleted: %v", err)
+	}
+
+	// A review is not started once the file says something else.
+	run := planned(t, s, "rtn_file")
+	file = []Routine{{ID: "rtn_file", Name: "nightly", Steps: []Step{step(Restart, "", "a", "b")}, Version: 6}}
+	if err := s.Start(ctx, "rtn_file", run.ID, alice, yes); !errors.Is(err, ErrNotPlanned) {
+		t.Errorf("started: %v", err)
+	}
+	// Its runs are kept, until the file no longer has it.
+	if got := Open(path, f); len(got.all) != 2 {
+		t.Errorf("kept: %d", len(got.all))
+	}
+	file = nil
+	if all, err = s.List(); err != nil || len(all) != 1 || all[0].ID != own.ID {
+		t.Fatalf("without it: %+v %v", all, err)
+	}
+}

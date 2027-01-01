@@ -480,12 +480,19 @@ func (p *planning) recordEarlier(rec *Record) {
 	}
 }
 
+type besideKey struct{}
+
+// Beside is ctx for a plan that replaces no older review: a routine can have
+// more than one plan of a stack to send, one after the other.
+func Beside(ctx context.Context) context.Context { return context.WithValue(ctx, besideKey{}, true) }
+
 // save keeps rec in place of an older review that was never sent. Where a second
 // person is needed, a plan that waits for one is replaced only by another such
 // plan, and not by a backup's. Another person's stays until it expires or someone
-// who was shown whose it is discards it. A scheduled start replaces none.
+// who was shown whose it is discards it. A scheduled start replaces none, and
+// nor does a plan made [Beside] others.
 func (p *planning) save(ctx context.Context, rec *Record) (*Record, error) {
-	if p.in.Scheduled {
+	if p.in.Scheduled || ctx.Value(besideKey{}) != nil {
 		return rec, p.Store.Save(rec)
 	}
 	old, err := p.Store.List(rec.StackID)

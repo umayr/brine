@@ -256,6 +256,32 @@ With a viewer's token, `GET /api/stacks/<host>/<name>/containers` shows each con
 stream: set a time limit.
 Look before you say it works.
 
+### Routines
+
+A routine is steps over several stacks, run in order. Each item is the stack's
+ordinary request. Everything is planned first, and only who planned may start.
+
+| Call | Does | Role |
+|---|---|---|
+| `GET /api/routines`, `GET /api/routines/<id>` | Routines, each with its last runs, newest first | Viewer |
+| `POST /api/routines`, `PUT /api/routines/<id>` | Saves one; a change names its `version` | Owner |
+| `DELETE /api/routines/<id>?version=<n>` | Deletes it | Owner |
+| `POST /api/routines/<id>/plan` | Plans every item. Read the run until its `state` is `planned` or `blocked` | Deployer |
+| `POST /api/routines/<id>/start` with `{"run": "<run>"}` | Starts a planned run. Read it until `state` is no longer `running` | Deployer |
+| `POST /api/routines/<id>/runs/<run>/continue` | Plans what is left of a run that did not get through | Deployer |
+| `POST /api/routines/<id>/runs/<run>/stop` | Sends nothing more; what is in flight ends by itself | Deployer |
+
+```json
+{"name": "Nightly backup", "schedule": {"at": "04:00", "zone": "UTC"}, "steps": [
+  {"action": "backup", "on": ["nas/photos", "nas/notes"], "on_failure": "continue"},
+  {"action": "job", "on": ["nas/offsite/copy"]}]}
+```
+
+`action` is `deploy`, `update`, `restart`, `stop`, `start`, `backup` or `job`.
+`on_failure` is `stop` (the default) or `continue`. A weekly schedule adds a
+`day` such as `"sun"`. Only a browser session saves or deletes a routine with a
+schedule. Starting one is starting everything in it: ask the person first.
+
 ### Jobs
 
 A job is **started** over the API, never waited for. A start answers

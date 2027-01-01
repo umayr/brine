@@ -98,12 +98,12 @@ func main() {
 	p := brinetest.Open(dir, stacks, pages.Git, pages.Deploys)
 	pages.Audit, pages.Secrets, pages.RegistryLogins, pages.Destinations, pages.Repos = p.Audit, p.Secrets, p.RegistryLogins, p.Destinations, p.Repos
 	pages.Catalogs, pages.Agents, pages.Groups, pages.Runs, pages.Versions = p.Catalogs, p.Agents, p.Groups, p.Runs, p.Versions
+	pages.Routines = p.Routines
 	if pages.Moves == nil {
 		pages.Moves = p.Moves
 	}
-	pages.Routines = p.Routines
 	if *withRoutines {
-		if err := fixtureRoutines(&pages, p.Routines); err != nil {
+		if err := fixtureRoutines(&pages); err != nil {
 			log.Fatal(err)
 		}
 	}

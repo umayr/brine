@@ -51,6 +51,9 @@ type Routine struct {
 	// Version goes up with every change.
 	Version   int       `json:"version"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// FromFile says that the settings file names the routine, so Brine cannot
+	// change or delete it.
+	FromFile bool `json:"from_file,omitempty"`
 }
 
 // Step does one thing to stacks, one after the other.

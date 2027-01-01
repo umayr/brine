@@ -3,6 +3,7 @@ DELETE /api/groups/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 DELETE /api/images/{id}	owner	csrf	GET:405 POST:405 PUT:405 PATCH:405
 DELETE /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}
 DELETE /api/repositories/{id}	owner	csrf	POST:405 PUT:405 PATCH:405
+DELETE /api/routines/{id}	owner	csrf	POST:405 PATCH:405
 DELETE /api/runs/{id}	owner	csrf	POST:405 PATCH:405
 DELETE /api/stacks/{host}/{name}/	owner	csrf	POST:/api/stacks/{host}/{name} PATCH:/api/stacks/{host}/{name}
 DELETE /api/stacks/{host}/{name}/change	owner	csrf	POST:405 PUT:405 PATCH:405
@@ -42,6 +43,8 @@ GET /api/recipes/{slug}/	owner	-	POST:/api/recipes/{slug}
 GET /api/repositories	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /api/repositories/{id}	owner	-	POST:405 PUT:405 PATCH:405
 GET /api/repositories/{id}/switch	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /api/routines	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /api/routines/{id}	viewer	-	POST:405 PATCH:405
 GET /api/runs	viewer	-	PUT:405 PATCH:405 DELETE:405
 GET /api/runs/{id}	viewer	-	POST:405 PATCH:405
 GET /api/stacks/	viewer	-	PUT:/api/stacks PATCH:/api/stacks DELETE:/api/stacks
@@ -160,6 +163,7 @@ GET /web/networks/new	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/palette	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/recipe-stacks/{id}	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /web/routines/{id}	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /web/routines/{id}/runs/{run}/items/{n}	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks	viewer	-	PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/backups	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{host}/{name}/containers	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -208,6 +212,11 @@ POST /api/repositories/{id}/place/review	owner	csrf	GET:405 PUT:405 PATCH:405 DE
 POST /api/repositories/{id}/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/repositories/{id}/switch	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/repositories/{id}/sync	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/routines	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/routines/{id}/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/routines/{id}/runs/{run}/continue	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/routines/{id}/runs/{run}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/routines/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/runs	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/runs/{id}/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/runs/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
@@ -419,6 +428,7 @@ PUT /api/foundations	owner	csrf	POST:405 PATCH:405 DELETE:405
 PUT /api/groups/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 PUT /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}
 PUT /api/repositories/{id}/changes	owner	csrf	GET:405 POST:405 PATCH:405 DELETE:405
+PUT /api/routines/{id}	owner	csrf	POST:405 PATCH:405
 PUT /api/runs/{id}	owner	csrf	POST:405 PATCH:405
 PUT /api/stacks/{host}/{name}/	owner	csrf	POST:/api/stacks/{host}/{name} PATCH:/api/stacks/{host}/{name}
 PUT /api/stacks/{host}/{name}/auto-rollback	owner	csrf	GET:405 POST:405 PATCH:405 DELETE:405

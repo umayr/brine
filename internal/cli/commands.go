@@ -617,6 +617,7 @@ type run struct {
 type schedule struct {
 	At   string `json:"at"`
 	Zone string `json:"zone"`
+	Day  string `json:"day,omitempty"`
 }
 
 type execution struct {

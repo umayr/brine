@@ -2,13 +2,19 @@ package web
 
 import (
 	"context"
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"google.golang.org/protobuf/encoding/protojson"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +35,7 @@ func TestRoutineFormIsReadAsTheAPITakesIt(t *testing.T) {
 		"action-2": {"backup"}, "on-2": {"local/b", "local/a"}, "job-2": {"local/x/y"}, "fails-2": {"continue"},
 		"action-0": {"job"}, "on-0": {"local/b"}, "job-0": {"local/offsite/copy", ""}, "fails-0": {"stop"},
 	})
-	want := routineInput{Version: 3, Name: "nightly", Schedule: &webhooks.DailySchedule{At: "03:00", Day: "sun", Zone: "UTC"}, Steps: []routineInputStep{
+	want := routineInput{Version: 3, Name: "nightly", Schedule: &webhooks.DailySchedule{At: "03:00", Day: "sun", Zone: "UTC"}, Steps: []stepInput{
 		{Action: "backup", On: []string{"local/b", "local/a"}, OnFailure: "continue"},
 		{Action: "job", On: []string{"local/offsite/copy"}, OnFailure: "stop"},
 	}}
@@ -52,7 +58,7 @@ func TestRoutineFormProblemsAreAtTheirEntries(t *testing.T) {
 		}
 		return out
 	}
-	got := entries(routineInput{Schedule: &webhooks.DailySchedule{}, Steps: []routineInputStep{{Action: "stop"}, {Action: "job"}}}, "4", "7")
+	got := entries(routineInput{Schedule: &webhooks.DailySchedule{}, Steps: []stepInput{{Action: "stop"}, {Action: "job"}}}, "4", "7")
 	if want := []string{"name", "at", "zone", "add-4", "job-7"}; !slices.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
 	}
@@ -99,32 +105,108 @@ func TestRanRuns(t *testing.T) {
 	}
 }
 
-// A stack that the person may not see is not named, nor what is said of it.
-func TestRoutineDoesNotNameAStackOutOfSight(t *testing.T) {
+// A token for other stacks sees nothing of a routine, on the list or its page.
+func TestRoutineOutOfSightIsNotThere(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, Deps{})
 	st, err := h.Stacks.Create("secret-stack", "// synthetic\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := routines.View{
-		Routine: routines.Routine{ID: "r", Steps: []routines.Step{{Action: routines.Job, On: []routines.Target{{Stack: st.ID, Name: st.Name, Job: "secret-job"}}}}},
-		Runs: []routines.Run{{ID: "x", State: routines.Done, Items: []routines.Item{
-			{Action: routines.Job, Stack: st.Name, ID: st.ID, Job: "secret-job", State: routines.Failed, Words: "secret-stack failed", Changes: []string{"secret-stack"}},
-		}}, {ID: "y", State: routines.Done}},
+	saved, err := h.Routines.Save(routines.Routine{Name: "secret-routine", Steps: []routines.Step{{Action: routines.Restart,
+		On: []routines.Target{{Stack: st.ID, Name: st.Name, Identity: webhooks.StackID(st.ID, st.CreatedAt)}}}}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A token that is held to another stack.
-	ctx := boundContext(t)
-	rail := h.routines.rail(ctx, v, &v.Runs[0])
-	grid := h.routines.grid(ctx, v, "x")
-	if row := rail[0]; row.Stack != "a stack you cannot see" || row.Href != "" || row.Why != "" || row.Changes != nil || row.What != "job" {
-		t.Errorf("%+v", row)
+	pages := chi.NewRouter()
+	pages.Get("/routines", h.routines.list)
+	pages.Get("/routines/{id}", h.routines.show)
+	pages.Get("/web/routines/{id}", h.routines.panelPart)
+	pages.Get("/web/routines/{id}/runs/{run}/items/{n}", h.routines.planPart)
+	pages.Post("/web/routines/{id}/plan", h.routines.plan)
+	ask := func(ctx context.Context, method, path string) (int, string) {
+		w := httptest.NewRecorder()
+		pages.ServeHTTP(w, httptest.NewRequest(method, path, nil).WithContext(ctx))
+		return w.Code, w.Body.String()
 	}
-	if row := grid.Rows[0]; row.Stack != "a stack you cannot see" || row.What != "job" {
-		t.Errorf("%+v", row)
+	other := boundContext(t)
+	if code, out := ask(other, http.MethodGet, "/routines"); code != http.StatusOK || strings.Contains(out, "secret-") {
+		t.Errorf("the list: %d %s", code, out)
 	}
-	if row := h.routines.rail(context.Background(), v, &v.Runs[0])[0]; row.Stack != "secret-stack" || row.What != "job secret-job" || row.Href == "" {
-		t.Errorf("who may see it: %+v", row)
+	for _, path := range []string{"/routines/" + saved.ID, "/web/routines/" + saved.ID} {
+		if code, out := ask(other, http.MethodGet, path); code != http.StatusNotFound || strings.Contains(out, "secret-") {
+			t.Errorf("%s: %d %s", path, code, out)
+		}
+	}
+}
+
+// The words of a planned update are its tags, its digests where the tag stays,
+// or how many images change.
+func TestRoutineImageWords(t *testing.T) {
+	t.Parallel()
+	a, b := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	field := func(name, before, after string) *agentapi.PlannedField {
+		return &agentapi.PlannedField{Name: name, Before: before, After: after}
+	}
+	change := func(fields ...*agentapi.PlannedField) *agentapi.PlannedChange {
+		return &agentapi.PlannedChange{Verb: "recreate", Fields: fields}
+	}
+	tagged := change(field("image", "host:5000/app:1.118.0", "host:5000/app:1.119.1"), field("image_id", a, b))
+	pulled := change(field("image_id", a, b))
+	for name, tc := range map[string]struct {
+		changes []*agentapi.PlannedChange
+		want    string
+	}{
+		"another tag":      {[]*agentapi.PlannedChange{tagged}, "1.118.0 → 1.119.1"},
+		"two of one image": {[]*agentapi.PlannedChange{tagged, tagged}, "1.118.0 → 1.119.1"},
+		"the same tag":     {[]*agentapi.PlannedChange{pulled}, "aaaaaaaaaaaa → bbbbbbbbbbbb"},
+		"two images":       {[]*agentapi.PlannedChange{tagged, pulled}, "2 images"},
+		"a new container":  {[]*agentapi.PlannedChange{change(field("image", "", "app:1"))}, ""},
+		"no image changes": {[]*agentapi.PlannedChange{change(field("memLimit", "1", "2"))}, ""},
+	} {
+		plan, err := protojson.Marshal(&agentapi.DeployPlan{Changes: tc.changes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := imageWords(&hostdeploy.Record{Plan: plan}); got != tc.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// Every fixed word that the routines give as a reason has words of its own.
+func TestEveryReasonOfARoutineHasWords(t *testing.T) {
+	t.Parallel()
+	var source []byte
+	for _, path := range []string{"../server/routines.go", "../routines/engine.go"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source = append(source, data...)
+	}
+	found := regexp.MustCompile(`(?:refusedItem\([^)"]*?|as\([^)"]*?|\.end\([^)"]*?|it\.Reason = [^"\n]*|return "", |return |const \w+ = )"([a-z]+(?:_[a-z]+)+|unresolved|stopping)"`).FindAllSubmatch(source, -1)
+	if len(found) < 10 {
+		t.Fatalf("only %d reasons found", len(found))
+	}
+	reasons := []string{webhooks.ReasonApprovalWaiting, webhooks.ReasonUnconfirmed, webhooks.ReasonNothingRunning, webhooks.ReasonTriggerChanged,
+		webhooks.ReasonScheduleBusy, webhooks.ReasonScheduleMissed, deploys.StackStopped, deploys.StackNoContainers, deploys.StackNotRead}
+	for _, m := range found {
+		reasons = append(reasons, string(m[1]))
+	}
+	for _, reason := range reasons {
+		if why := routineReasons[reason]; why == "" || len(why) > 32 {
+			t.Errorf("%s: %q", reason, why)
+		}
+	}
+}
+
+// A routine of the settings file says so in place of Edit and Delete.
+func TestRoutineOfTheSettingsFile(t *testing.T) {
+	t.Parallel()
+	out := renderPart(t, "ui/routine-panel", routinePanel{ID: "r", Owns: true, FromFile: true})
+	if !strings.Contains(out, "data-by-file") || strings.Contains(out, `id="routine-edit"`) || strings.Contains(out, `id="routine-delete"`) {
+		t.Error(out)
 	}
 }
 

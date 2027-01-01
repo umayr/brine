@@ -262,7 +262,7 @@ func (h *movePages) moveReview(r *http.Request, stack *store.Stack) error {
 }
 
 func mover(r *http.Request) moves.Person {
-	p := routinePerson(r)
+	p := person(r)
 	return moves.Person{By: p.By, Name: p.Name, Via: p.Via}
 }
 

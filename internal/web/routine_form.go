@@ -14,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/routines"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -30,7 +31,7 @@ func readRoutineForm(form url.Values) routineInput {
 		in.Schedule = &webhooks.DailySchedule{At: form.Get("at"), Day: day, Zone: strings.TrimSpace(form.Get("zone"))}
 	}
 	for _, key := range form["step"] {
-		step := routineInputStep{Action: form.Get("action-" + key), OnFailure: form.Get("fails-" + key)}
+		step := stepInput{Action: form.Get("action-" + key), OnFailure: form.Get("fails-" + key)}
 		field := "on-"
 		if step.Action == routines.Job {
 			field = "job-"
@@ -150,7 +151,7 @@ func (h *routinePages) routineChoices() (stacks, jobs []formTarget, unread, jobs
 
 // newFormStep is step as the form shows it. A stack or job that is chosen and
 // not offered is kept, by its address, until someone takes it out.
-func newFormStep(key string, n int, step routineInputStep, stacks, jobs []formTarget) formStep {
+func newFormStep(key string, n int, step stepInput, stacks, jobs []formTarget) formStep {
 	s := formStep{Key: key, N: n, Action: step.Action, OnFailure: step.OnFailure, Stacks: slices.Clone(stacks), Jobs: slices.Clone(jobs)}
 	for _, action := range routines.Actions {
 		s.Actions = append(s.Actions, formTarget{Value: action, Name: routineActions[action].verb, Picked: action == step.Action})
@@ -177,26 +178,6 @@ func newFormStep(key string, n int, step routineInputStep, stacks, jobs []formTa
 	return s
 }
 
-// routineInputOf is a saved routine as the form and the API have it.
-func (h *routinePages) routineInputOf(r routines.Routine) routineInput {
-	in := routineInput{Version: r.Version, Name: r.Name, Schedule: r.Schedule}
-	for _, step := range r.Steps {
-		out := routineInputStep{Action: step.Action, OnFailure: step.OnFailure}
-		for _, t := range step.On {
-			at := t.Name
-			if st, err := h.Stacks.Get(t.Stack); err == nil {
-				at = h.at(st)
-			}
-			if step.Action == routines.Job {
-				at += "/" + t.Job
-			}
-			out.On = append(out.On, at)
-		}
-		in.Steps = append(in.Steps, out)
-	}
-	return in
-}
-
 // routineOfGroup is a new routine of a group's stacks, to be named and saved. It
 // keeps the list it is saved with.
 func (h *routinePages) routineOfGroup(id, action string) (routineInput, error) {
@@ -207,7 +188,7 @@ func (h *routinePages) routineOfGroup(id, action string) (routineInput, error) {
 	if err != nil {
 		return routineInput{}, err
 	}
-	step := routineInputStep{Action: action, OnFailure: routines.StopHere}
+	step := stepInput{Action: action, OnFailure: routines.StopHere}
 	for _, m := range g.Stacks {
 		at := m.Name
 		if st, err := h.Stacks.Get(m.Stack); err == nil {
@@ -216,7 +197,7 @@ func (h *routinePages) routineOfGroup(id, action string) (routineInput, error) {
 		step.On = append(step.On, at)
 	}
 	base := routineActions[action].verb + " " + g.Name
-	in := routineInput{Name: base, Steps: []routineInputStep{step}}
+	in := routineInput{Name: base, Steps: []stepInput{step}}
 	saved, _ := h.Routines.List() // unread, the name is still to be saved
 	for n := 2; slices.ContainsFunc(saved, func(v routines.View) bool { return v.Name == in.Name }); n++ {
 		in.Name = base + " " + strconv.Itoa(n)
@@ -250,15 +231,15 @@ func (h *routinePages) renderForm(w http.ResponseWriter, r *http.Request, id str
 		s.First, s.Last = i == 0, i == len(in.Steps)-1
 		d.Steps = append(d.Steps, s)
 	}
-	d.Blank = newFormStep(blankKey, 0, routineInputStep{Action: routines.Update, OnFailure: routines.StopHere}, stacks, jobs)
+	d.Blank = newFormStep(blankKey, 0, stepInput{Action: routines.Update, OnFailure: routines.StopHere}, stacks, jobs)
 	h.render(w, "routines/form.html", d)
 }
 
 func (h *routinePages) newForm(w http.ResponseWriter, r *http.Request) {
-	if !h.routinesAccess(w, r, auth.RoleOwner) {
+	if !h.routineAccess(w, r, auth.RoleOwner) {
 		return
 	}
-	in := routineInput{Steps: []routineInputStep{{Action: routines.Update, OnFailure: routines.StopHere}}}
+	in := routineInput{Steps: []stepInput{{Action: routines.Update, OnFailure: routines.StopHere}}}
 	if group := r.URL.Query().Get("group"); group != "" {
 		from, err := h.routineOfGroup(group, r.URL.Query().Get("action"))
 		if err != nil {
@@ -271,17 +252,21 @@ func (h *routinePages) newForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *routinePages) editForm(w http.ResponseWriter, r *http.Request) {
-	if !h.routinesAccess(w, r, auth.RoleOwner) {
+	if !h.routineAccess(w, r, auth.RoleOwner) {
 		return
 	}
 	if v, ok := h.view(w, r); ok {
-		h.renderForm(w, r, v.ID, h.routineInputOf(v.Routine))
+		if v.FromFile {
+			http.Error(w, sentence(settingsfile.ErrSet.Error())+".", routinesStatus(settingsfile.ErrSet))
+			return
+		}
+		h.renderForm(w, r, v.ID, routineInput{Version: v.Version, Name: v.Name, Schedule: v.Schedule, Steps: h.stepRefs(v.Routine).Steps})
 	}
 }
 
 // save answers the form: to the routine's page, or with what is wrong.
 func (h *routinePages) save(w http.ResponseWriter, r *http.Request) {
-	if !h.routinesAccess(w, r, auth.RoleOwner) {
+	if !h.routineAccess(w, r, auth.RoleOwner) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)

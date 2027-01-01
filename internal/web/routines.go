@@ -1,14 +1,11 @@
 package web
 
-// Routines: steps over several stacks, in order, by hand or on a schedule. The
-// routines package keeps and works through them; these are its pages. Saving one
-// is an owner's; planning, running and stopping one needs a deployer.
+// The pages of routines. What they may do, and who may see a routine, is
+// routines_api.go's.
 
 import (
 	"cmp"
 	"context"
-	"errors"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"slices"
@@ -18,24 +15,15 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/findings"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
-
-// RoutineService keeps the saved routines and works through them.
-type RoutineService interface {
-	List() ([]routines.View, error)
-	Get(ctx context.Context, id string) (routines.View, error)
-	Delete(id string, version int) error
-	Plan(ctx context.Context, id string, who routines.Person) (routines.Run, error)
-	Continue(ctx context.Context, id, run string, who routines.Person) (routines.Run, error)
-	Start(ctx context.Context, id, run string, who routines.Person, allowed func() bool) error
-	Halt(id, run string) error
-	Save(in routines.Routine) (routines.Routine, error)
-}
 
 type routinePages struct{ *Handler }
 
@@ -45,6 +33,7 @@ func (h *routinePages) routes(r router) {
 	r.Get("/routines/{id}", h.show)
 	r.Get("/routines/{id}/edit", h.editForm)
 	r.Get("/web/routines/{id}", h.panelPart)
+	r.Get("/web/routines/{id}/runs/{run}/items/{n}", h.planPart)
 	r.Post("/web/routines", h.save)
 	r.Post("/web/routines/{id}", h.save)
 	r.Post("/web/routines/{id}/delete", h.delete)
@@ -52,18 +41,6 @@ func (h *routinePages) routes(r router) {
 	r.Post("/web/routines/{id}/start", h.start)
 	r.Post("/web/routines/{id}/continue", h.goOn)
 	r.Post("/web/routines/{id}/stop", h.stop)
-}
-
-// routinePerson is who the audit log and records name for r.
-func routinePerson(r *http.Request) routines.Person {
-	p := routines.Person{By: auth.By(r.Context()), Name: auth.Identity(r), Via: "bearer"}
-	if auth.CookieAuthenticated(r) {
-		p.Via = "cookie"
-	}
-	if role := auth.RoleOf(r); role < auth.RoleOwner {
-		p.Below = role.String()
-	}
-	return p
 }
 
 // ---------------------------------------------------------------- words
@@ -92,42 +69,80 @@ var routineActions = map[string]struct{ verb, noun string }{
 	routines.Stop: {"Stop", "stop"}, routines.Start: {"Start", "start"}, routines.Backup: {"Back up", "backup"}, routines.Job: {"Job", "job"},
 }
 
-// routineReasons are the reasons an item has and a stack's backup does not.
+// routineReasons are why an item, or a run, did not go its way, in a few words:
+// those of the stack's page where it has them.
 var routineReasons = map[string]string{
-	"stack_gone":             "The stack was deleted. Edit the routine.",
-	"not_allowed":            "Whoever started the routine was signed out or may no longer do this.",
-	"no_backup":              "The stack has no backup. Set one on its Backups tab.",
-	"backup_unreadable":      "The stack's backup cannot be read.",
-	"schedules_off":          "Backups and schedules are not available here. Brine's log says why.",
-	"files_changed":          "The stack's files changed since the plan.",
-	"bindings_changed":       "The stack's secret bindings changed since the plan.",
-	"review_replaced":        "The stack was planned again since.",
-	"waiting_for_approval":   "Another person has to approve it on the stack's page.",
-	"stopped":                "It keeps its version until you press Update on its page.",
-	"no_containers":          "It has no containers.",
-	"state_unknown":          "Whether it is stopped cannot be read, so nothing was sent.",
-	"not_recorded":           "The routine could not be saved, so nothing more was sent.",
-	"rolled_back":            "The update failed and the previous containers are back.",
-	"execution_failed":       "Failed. See the stack's History.",
-	"trigger_target_changed": "The stack moved to another target. Save the routine again.",
-	"schedule_busy":          "An earlier run or request has no confirmed end.",
+	"admission_denied":            "not admitted for a schedule",
+	"backup_source_not_approved":  "files not approved",
+	"backup_unreadable":           "backup not readable",
+	"bindings_changed":            "secret bindings changed",
+	"engine_changed":              "the engine changed",
+	"engine_mismatch":             "made for another engine",
+	"execution_failed":            "see the stack's History",
+	"execution_unconfirmed":       "outcome not confirmed",
+	"files_changed":               "files changed",
+	"host_busy":                   "the host is busy",
+	"host_not_connected":          "the host is not connected",
+	"host_not_deployable":         "the host cannot deploy",
+	"host_not_ready":              "the host is not ready",
+	"host_unavailable":            "the host is not connected",
+	"image_unavailable":           "image not pulled",
+	"invalid_execution_result":    "answer not understood",
+	"job_running":                 "a job is running",
+	"job_stopped":                 "the job was stopped",
+	"jobs_unreadable":             "jobs not readable",
+	"no_backup":                   "no backup",
+	"no_containers":               "no containers",
+	"no_job":                      "no such job",
+	"not_allowed":                 "may no longer run it",
+	"not_queued":                  "not queued",
+	"not_recorded":                "routine not saved",
+	"nothing_running":             "nothing running",
+	"plan_changed":                "the plan changed",
+	"plan_refused":                "plan refused",
+	"project_does_not_evaluate":   "stack file does not evaluate",
+	"pull_failed":                 "image not pulled",
+	"pull_login_required":         "registry login needed",
+	"pull_unknown":                "pull outcome unknown",
+	"queued_too_long":             "not started within an hour",
+	"registry_logins_unreadable":  "registry logins not readable",
+	"restart_before_execution":    "Brine restarted",
+	"restart_requires_inspection": "Brine restarted",
+	"review_replaced":             "planned again",
+	"rolled_back":                 "previous containers restored",
+	"schedule_busy":               "an earlier request has no answer",
+	"schedule_missed":             "Brine was not running",
+	"schedule_queue_full":         "too many requests queued",
+	"schedules_off":               "schedules not available",
+	"secret_file_unavailable":     "secret file not readable",
+	"secret_files_unsupported":    "secret files not supported",
+	"secrets_unavailable":         "secret not available",
+	"source_unavailable":          "files not readable",
+	"stack_gone":                  "the stack was deleted",
+	"stack_stopped":               "stopped",
+	"state_unavailable":           "state not readable",
+	"state_unknown":               "state not readable",
+	"stopped":                     "stopped",
+	"stopping":                    "stopping",
+	"take_over_needs_review":      "take over on the stack's page",
+	"trigger_changed":             "the routine changed",
+	"trigger_revoked":             "the routine changed",
+	"trigger_target_changed":      "target changed, save again",
+	"unresolved":                  "earlier outcome unknown",
+	"unresolved_request":          "an earlier request has no answer",
+	"variables_changed":           "variables changed",
+	"variables_unavailable":       "variables not readable",
+	"waiting_for_approval":        "waiting for approval",
 }
 
-// routineReason is words, and without them what the reason's fixed word means.
-func routineReason(reason, words string) string {
-	switch {
-	case words != "":
-		return words
-	case reason == "":
-		return ""
-	}
-	if why, ok := routineReasons[reason]; ok {
+// routineReason is the few words for reason, which may go on after a colon, and
+// without any what the host said of a job that did not succeed.
+func routineReason(reason string) string {
+	fixed, _, _ := strings.Cut(reason, ":")
+	if why, ok := routineReasons[fixed]; ok {
 		return why
 	}
-	if why, ok := findings.BackupReasons[reason]; ok {
-		return why
-	}
-	return "Reason: " + reason + "."
+	return findings.ReasonWords(host.Reason(fixed))
 }
 
 // routineSummary says what a routine does in a few words.
@@ -181,26 +196,21 @@ func tookWords(d time.Duration) string {
 
 // ---------------------------------------------------------------- stacks
 
-// routineStack is a stack of a routine as the request's person may see it: its
-// link, or only its name once it is gone. One that they may not see is not named.
-func (h *routinePages) routineStack(ctx context.Context, id store.StackID, name string) (link stackLink, seen bool) {
-	st, err := h.Stacks.Get(id)
-	_, bound := auth.Bounds(ctx)
-	switch {
-	case err == nil && auth.MayStack(ctx, st.ID, st.CreatedAt):
-		return h.link(st), true
-	case err != nil && !bound:
-		return stackLink{Name: name}, true
+// routineStack is a stack of a routine: its link, or only its name once it is
+// gone. Who may not see it sees nothing of the routine (routineFor).
+func (h *routinePages) routineStack(id store.StackID, name string) stackLink {
+	if st, err := h.Stacks.Get(id); err == nil {
+		return h.link(st)
 	}
-	return stackLink{Name: "a stack you cannot see"}, false
+	return stackLink{Name: name}
 }
 
 // ---------------------------------------------------------------- runs
 
 // routineMark is one run among others: in the list, and as a column of the grid.
 type routineMark struct {
-	Href, Mark, Label, Date string
-	Current                 bool
+	ID, Href, Mark, Label, Date string
+	Current                     bool
 }
 
 // ran is whether a run did, or on its schedule should have done, anything: a
@@ -236,6 +246,7 @@ func markOfRun(v routines.View, run routines.Run) routineMark {
 	at := run.At.In(zone)
 	mark, word := routineLook(run.State)
 	return routineMark{
+		ID:   run.ID,
 		Href: "/routines/" + url.PathEscape(v.ID) + "?run=" + url.QueryEscape(run.ID),
 		Mark: mark, Label: at.Format("2 Jan 15:04 MST") + ": " + word, Date: at.Format("2 Jan"),
 	}
@@ -257,13 +268,17 @@ type routineListData struct {
 }
 
 func (h *routinePages) list(w http.ResponseWriter, r *http.Request) {
-	if !h.routinesAccess(w, r, auth.RoleViewer) {
+	if !h.routineAccess(w, r, auth.RoleViewer) {
 		return
 	}
 	d := &routineListData{pageData: h.head(r, "routines")}
 	all, err := h.Routines.List()
 	d.Unreadable = err != nil
 	for _, v := range all {
+		v, ok := routineFor(r.Context(), v)
+		if !ok {
+			continue
+		}
 		row := routineRow{ID: v.ID, Name: v.Name, Summary: routineSummary(v.Steps), Schedule: scheduleWords(v.Schedule)}
 		for _, run := range ranRuns(v.Runs) {
 			row.Marks = append(row.Marks, markOfRun(v, run))
@@ -281,11 +296,15 @@ type railItem struct {
 	// ID is that of the part the row opens.
 	ID, Mark, Word, State string
 	Stack, Host           string
-	// What is the action, Why the reason words, Brief the changes of a plan on
-	// the row itself.
+	// What is the action, Why the reason in a few words, Brief the changes of a
+	// plan on the row itself.
 	What, Why, Brief, Took string
-	Changes                []string
-	Crashed                bool
+	// Words are what the stack's page would say, where Why is not all of it.
+	Words   string
+	Changes []string
+	Crashed bool
+	// Plan is where the saved review is read, for who may read the stack's plan.
+	Plan string
 	// Href leads to the stack's record, job log or page, said by Link.
 	Href, Link string
 }
@@ -321,6 +340,8 @@ type routinePanel struct {
 	// Newest is the run that Start, Continue and Stop act on.
 	Newest                                  string
 	Plan, Start, Continue, Stop, Owns, Busy bool
+	// FromFile says that the settings file names the routine.
+	FromFile bool
 }
 
 type routinePageData struct {
@@ -330,7 +351,7 @@ type routinePageData struct {
 }
 
 // rail is the items of run, or the steps of a routine that has none.
-func (h *routinePages) rail(ctx context.Context, v routines.View, run *routines.Run) []railItem {
+func (h *routinePages) rail(ctx context.Context, v routines.View, run *routines.Run, may may) []railItem {
 	var items []routines.Item
 	if run != nil {
 		items = run.Items
@@ -343,17 +364,28 @@ func (h *routinePages) rail(ctx context.Context, v routines.View, run *routines.
 	}
 	rail := make([]railItem, len(items))
 	for i, item := range items {
-		link, seen := h.routineStack(ctx, item.ID, item.Stack)
-		row := railItem{ID: "routine-item-" + strconv.Itoa(i), Stack: link.Name, Host: link.Host, What: actionOf(item, seen), State: string(item.State)}
+		link := h.routineStack(item.ID, item.Stack)
+		row := railItem{ID: "routine-item-" + strconv.Itoa(i), Stack: link.Name, Host: link.Host, What: actionOf(item.Action, item.Job), State: string(item.State),
+			Why: routineReason(item.Reason), Changes: item.Changes, Crashed: item.Crashed}
 		row.Mark = "off"
 		if run != nil {
 			row.ID = "item-" + run.ID + "-" + strconv.Itoa(i)
 			row.Mark, row.Word = routineLook(item.State)
 		}
-		if seen {
-			row.Why, row.Changes, row.Crashed = routineReason(item.Reason, item.Words), item.Changes, item.Crashed
-			if item.State == routines.Planned {
-				row.Brief = strings.Join(item.Changes, ", ")
+		if row.Why == "" {
+			row.Why = item.Words
+		} else if item.Words != "" {
+			row.Words = item.Words
+		}
+		if item.State == routines.Planned {
+			row.Brief = strings.Join(item.Changes, ", ")
+			if rec := h.reviewOf(ctx, item); rec != nil && link.At != "" {
+				if images := imageWords(rec); images != "" {
+					row.What, row.Brief = row.What+" "+images, ""
+				}
+				if may.CanRun() {
+					row.Plan = "/web/routines/" + url.PathEscape(v.ID) + "/runs/" + url.PathEscape(run.ID) + "/items/" + strconv.Itoa(i)
+				}
 			}
 		}
 		if !item.Started.IsZero() && !item.Ended.IsZero() {
@@ -383,19 +415,125 @@ func (h *routinePages) rail(ctx context.Context, v routines.View, run *routines.
 	return rail
 }
 
-// actionOf is an item's action as its row says it. A job is named only to who
-// may see its stack.
-func actionOf(item routines.Item, seen bool) string {
-	what := strings.ToLower(routineActions[item.Action].verb)
-	if item.Action == routines.Job && seen {
-		what += " " + item.Job
+// actionOf is an item's action as its row says it.
+func actionOf(action, job string) string {
+	what := strings.ToLower(routineActions[action].verb)
+	if action == routines.Job {
+		what += " " + job
 	}
 	return what
 }
 
+// ---------------------------------------------------------------- plans
+
+// reviewOf is the saved review of an item as ctx's request may see it, nil where
+// it has none or it is gone.
+func (h *routinePages) reviewOf(ctx context.Context, item routines.Item) *hostdeploy.Record {
+	if !hostdeploy.ValidRequestID(item.RequestID) || item.Action == routines.Backup || item.Action == routines.Job {
+		return nil
+	}
+	rec, err := h.Deploys.SeenRecord(ctx, item.ID, item.RequestID)
+	if err != nil {
+		return nil
+	}
+	return rec
+}
+
+// imageWords says what a review does to the images of containers, "" where it
+// changes none: the tags, or the short digests where the tag stays.
+func imageWords(rec *hostdeploy.Record) string {
+	plan, err := hostdeploy.PlanOf(rec)
+	if err != nil {
+		return ""
+	}
+	images := map[string]bool{}
+	for _, c := range plan.GetChanges() {
+		var ref, id [2]string
+		for _, f := range c.GetFields() {
+			switch f.GetName() {
+			case "image":
+				ref = [2]string{f.GetBefore(), f.GetAfter()}
+			case "image_id":
+				id = [2]string{f.GetBefore(), f.GetAfter()}
+			}
+		}
+		// One that is new or goes has nothing to compare.
+		changed := ref[0] != ref[1] && ref[0] != "" && ref[1] != ""
+		if !changed && (id[0] == id[1] || id[0] == "" || id[1] == "") {
+			continue
+		}
+		before, after := tagOf(ref[0]), tagOf(ref[1])
+		if !changed || before == after {
+			if id[0] == id[1] {
+				id = ref
+			}
+			before, after = hostdeploy.ShortImageID(digestOf(id[0])), hostdeploy.ShortImageID(digestOf(id[1]))
+		}
+		images[before+" → "+after] = true
+	}
+	if len(images) > 1 {
+		return strconv.Itoa(len(images)) + " images"
+	}
+	for words := range images {
+		return words
+	}
+	return ""
+}
+
+func tagOf(ref string) string {
+	ref, _, _ = strings.Cut(ref, "@")
+	if deploys.BareImage(ref) {
+		return hostdeploy.ShortImageID(ref)
+	}
+	if _, tag, ok := strings.Cut(ref[strings.LastIndexByte(ref, '/')+1:], ":"); ok {
+		return tag
+	}
+	return "latest"
+}
+
+// digestOf is the digest of a reference that has one.
+func digestOf(ref string) string {
+	if _, digest, ok := strings.Cut(ref, "@"); ok {
+		return digest
+	}
+	return ref
+}
+
+type routinePlanData struct {
+	Plan    *planDiff
+	Changes []string
+}
+
+// planPart is the plan of one item as its stack's page shows a plan, read when
+// its row is opened. Once the review is gone, only the words are left.
+func (h *routinePages) planPart(w http.ResponseWriter, r *http.Request) {
+	if !h.routineAccess(w, r, auth.RoleDeployer) {
+		return
+	}
+	v, ok := h.view(w, r)
+	if !ok {
+		return
+	}
+	n, err := strconv.Atoi(chi.URLParam(r, "n"))
+	i := slices.IndexFunc(v.Runs, func(run routines.Run) bool { return run.ID == chi.URLParam(r, "run") })
+	if err != nil || i < 0 || n < 0 || n >= len(v.Runs[i].Items) {
+		http.Error(w, "There is no such plan.", http.StatusNotFound)
+		return
+	}
+	item := v.Runs[i].Items[n]
+	d := routinePlanData{Changes: item.Changes}
+	if rec := h.reviewOf(r.Context(), item); rec != nil {
+		records, _ := h.Deploys.SeenRecords(r.Context(), item.ID)
+		if plan, err := hostdeploy.PlanOf(rec); err == nil {
+			d.Plan = h.deploys.planDiff(rec, plan, deploys.ImageRefs(records))
+		}
+	}
+	h.render(w, "routine-plan", d)
+}
+
 // grid is the runs of v as columns and what they did to each stack as rows,
 // once there is more than one to compare.
-func (h *routinePages) grid(ctx context.Context, v routines.View, shown string) *routineGrid {
+func (h *routinePages) grid(v routines.View, shown string) *routineGrid {
 	runs := ranRuns(v.Runs)
 	if len(runs) < 2 {
 		return nil
@@ -432,8 +570,7 @@ func (h *routinePages) grid(ctx context.Context, v routines.View, shown string) 
 	for _, step := range v.Steps {
 		for _, on := range step.On {
 			k := key(seen, step.Action, on.Stack, on.Job)
-			link, visible := h.routineStack(ctx, on.Stack, on.Name)
-			row := routineGridRow{Stack: link.Name, What: actionOf(routines.Item{Action: step.Action, Job: on.Job}, visible)}
+			row := routineGridRow{Stack: h.routineStack(on.Stack, on.Name).Name, What: actionOf(step.Action, on.Job)}
 			for i := range runs {
 				cell := routineMark{Current: grid.Runs[i].Current}
 				if state, ok := cells[i][k]; ok {
@@ -451,7 +588,7 @@ func (h *routinePages) grid(ctx context.Context, v routines.View, shown string) 
 // panel is v as the request's person sees it, showing the run they chose.
 func (h *routinePages) panel(r *http.Request, v routines.View) routinePanel {
 	may := mayOf(r)
-	p := routinePanel{ID: v.ID, Name: v.Name, Version: v.Version, CSRF: h.csrf(r), Owns: may.CanOwn()}
+	p := routinePanel{ID: v.ID, Name: v.Name, Version: v.Version, CSRF: h.csrf(r), Owns: may.CanOwn(), FromFile: v.FromFile}
 	var shown, newest *routines.Run
 	if len(v.Runs) > 0 {
 		newest = &v.Runs[0]
@@ -466,7 +603,7 @@ func (h *routinePages) panel(r *http.Request, v routines.View) routinePanel {
 	shownID := ""
 	if shown != nil {
 		shownID = shown.ID
-		status := &runStatus{By: shown.Person.Name, At: shown.At, Why: routineReason(shown.Reason, ""), Started: shown.State == routines.Running}
+		status := &runStatus{By: shown.Person.Name, At: shown.At, Why: routineReason(shown.Reason), Started: shown.State == routines.Running}
 		status.Mark, status.Word = routineLook(shown.State)
 		status.Word = capitalize(status.Word)
 		if shown.Cause == routines.BySchedule {
@@ -474,7 +611,7 @@ func (h *routinePages) panel(r *http.Request, v routines.View) routinePanel {
 		}
 		p.Status = status
 	}
-	p.Rail, p.Grid = h.rail(r.Context(), v, shown), h.grid(r.Context(), v, shownID)
+	p.Rail, p.Grid = h.rail(r.Context(), v, shown, may), h.grid(v, shownID)
 	if p.Busy {
 		p.Poll = "/web/routines/" + url.PathEscape(v.ID)
 		if !latest {
@@ -486,11 +623,13 @@ func (h *routinePages) panel(r *http.Request, v routines.View) routinePanel {
 	}
 	switch {
 	case p.Busy:
-		p.Stop = true
+		// A plan cannot be stopped, and a run only once.
+		p.Stop = newest.State == routines.Running && newest.Reason != "stopping"
 	default:
 		// Only whoever planned it runs a plan, and only of the routine as it is.
-		p.Start = latest && newest != nil && newest.State == routines.Planned && newest.Version == v.Version && newest.Person.By == auth.By(r.Context())
-		p.Continue = latest && newest != nil && newest.CanContinue()
+		current := latest && newest != nil && newest.Version == v.Version
+		p.Start = current && newest.State == routines.Planned && newest.Person.By == auth.By(r.Context())
+		p.Continue = current && newest.CanContinue()
 		p.Plan = !p.Start
 	}
 	return p
@@ -498,12 +637,25 @@ func (h *routinePages) panel(r *http.Request, v routines.View) routinePanel {
 
 // view is the routine of the address, or an answer that says why not.
 func (h *routinePages) view(w http.ResponseWriter, r *http.Request) (routines.View, bool) {
-	v, err := h.Routines.Get(r.Context(), chi.URLParam(r, "id"))
+	v, err := h.routineOf(r, chi.URLParam(r, "id"))
 	if err != nil {
-		http.Error(w, sentence(err.Error())+".", routineStatus(err))
+		http.Error(w, sentence(err.Error())+".", routinesStatus(err))
 		return v, false
 	}
 	return v, true
+}
+
+// routineOf is the routine of the ID as r may see it.
+func (h *routinePages) routineOf(r *http.Request, id string) (routines.View, error) {
+	v, err := h.Routines.Get(r.Context(), id)
+	if err != nil {
+		return v, err
+	}
+	v, ok := routineFor(r.Context(), v)
+	if !ok {
+		return v, routines.ErrNotFound
+	}
+	return v, nil
 }
 
 func (h *routinePages) renderShow(w http.ResponseWriter, r *http.Request, v routines.View, code int, problem string) {
@@ -517,7 +669,7 @@ func (h *routinePages) renderShow(w http.ResponseWriter, r *http.Request, v rout
 }
 
 func (h *routinePages) show(w http.ResponseWriter, r *http.Request) {
-	if !h.routinesAccess(w, r, auth.RoleViewer) {
+	if !h.routineAccess(w, r, auth.RoleViewer) {
 		return
 	}
 	if v, ok := h.view(w, r); ok {
@@ -527,7 +679,7 @@ func (h *routinePages) show(w http.ResponseWriter, r *http.Request) {
 
 // panelPart reads what Brine holds and asks no host.
 func (h *routinePages) panelPart(w http.ResponseWriter, r *http.Request) {
-	if !h.routinesAccess(w, r, auth.RoleViewer) {
+	if !h.routineAccess(w, r, auth.RoleViewer) {
 		return
 	}
 	if v, ok := h.view(w, r); ok {
@@ -538,7 +690,7 @@ func (h *routinePages) panelPart(w http.ResponseWriter, r *http.Request) {
 // act does what a button of a routine's page asks and goes back to it, or shows
 // the page saying why not.
 func (h *routinePages) act(w http.ResponseWriter, r *http.Request, role auth.Role, do func(v routines.View) (to string, err error)) {
-	if !h.routinesAccess(w, r, role) {
+	if !h.routineAccess(w, r, role) {
 		return
 	}
 	v, ok := h.view(w, r)
@@ -548,10 +700,10 @@ func (h *routinePages) act(w http.ResponseWriter, r *http.Request, role auth.Rol
 	to, err := do(v)
 	if err != nil {
 		// What was refused may have changed the routine's runs.
-		if now, e := h.Routines.Get(r.Context(), v.ID); e == nil {
+		if now, e := h.routineOf(r, v.ID); e == nil {
 			v = now
 		}
-		h.renderShow(w, r, v, routineStatus(err), sentence(err.Error())+".")
+		h.renderShow(w, r, v, routinesStatus(err), sentence(err.Error())+".")
 		return
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
@@ -559,34 +711,29 @@ func (h *routinePages) act(w http.ResponseWriter, r *http.Request, role auth.Rol
 
 func routineHref(v routines.View) string { return "/routines/" + url.PathEscape(v.ID) }
 
-var errScheduleSession = errors.New("only an owner signed in with a browser session can save or change a schedule")
-
 func (h *routinePages) delete(w http.ResponseWriter, r *http.Request) {
 	h.act(w, r, auth.RoleOwner, func(v routines.View) (string, error) {
-		if v.Schedule != nil && !auth.CookieAuthenticated(r) {
-			return "", errScheduleSession
-		}
 		version, _ := strconv.Atoi(r.PostFormValue("version"))
-		return "/routines", h.Routines.Delete(v.ID, version)
+		return "/routines", h.deleteRoutine(r, v.ID, version)
 	})
 }
 
 func (h *routinePages) plan(w http.ResponseWriter, r *http.Request) {
 	h.act(w, r, auth.RoleDeployer, func(v routines.View) (string, error) {
-		_, err := h.Routines.Plan(r.Context(), v.ID, routinePerson(r))
+		_, err := h.Routines.Plan(r.Context(), v.ID, person(r))
 		return routineHref(v), err
 	})
 }
 
 func (h *routinePages) start(w http.ResponseWriter, r *http.Request) {
 	h.act(w, r, auth.RoleDeployer, func(v routines.View) (string, error) {
-		return routineHref(v), h.Routines.Start(r.Context(), v.ID, r.PostFormValue("run"), routinePerson(r), h.Auth.Standing(r, auth.RoleDeployer))
+		return routineHref(v), h.startRoutine(r, v.ID, r.PostFormValue("run"))
 	})
 }
 
 func (h *routinePages) goOn(w http.ResponseWriter, r *http.Request) {
 	h.act(w, r, auth.RoleDeployer, func(v routines.View) (string, error) {
-		_, err := h.Routines.Continue(r.Context(), v.ID, r.PostFormValue("run"), routinePerson(r))
+		_, err := h.Routines.Continue(r.Context(), v.ID, r.PostFormValue("run"), person(r))
 		return routineHref(v), err
 	})
 }
@@ -596,6 +743,3 @@ func (h *routinePages) stop(w http.ResponseWriter, r *http.Request) {
 		return routineHref(v), h.Routines.Halt(v.ID, r.PostFormValue("run"))
 	})
 }
-
-// routineMissing is whether err says that there is no such routine.
-func routineMissing(err error) bool { return errors.Is(err, fs.ErrNotExist) }

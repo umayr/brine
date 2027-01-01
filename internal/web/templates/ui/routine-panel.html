@@ -8,7 +8,7 @@
     {{if .Continue}}{{template "routine-button" (dict "Panel" . "Do" "continue" "ID" "routine-continue" "Label" "Continue" "Primary" true)}}{{end}}
     {{if .Plan}}{{template "routine-button" (dict "Panel" . "Do" "plan" "ID" "routine-plan" "Label" "Plan" "Primary" (not .Continue))}}{{end}}
     {{if .Stop}}{{template "routine-button" (dict "Panel" . "Do" "stop" "ID" "routine-stop" "Label" "Stop")}}{{end}}
-    {{if and .Owns (not .Busy)}}<div class="ui-menu">
+    {{if and .Owns .FromFile}}{{template "ui/by-file"}}{{else if and .Owns (not .Busy)}}<div class="ui-menu">
       <button type="button" id="routine-more" class="ui-button ui-button-outline" data-opens aria-expanded="false" aria-controls="routine-menu" aria-label="Edit or delete">{{icon "ellipsis"}}</button>
       <div class="ui-menu-pop" id="routine-menu" hidden>
         <a class="ui-menu-item" id="routine-edit" href="/routines/{{.ID}}/edit">Edit</a>

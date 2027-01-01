@@ -13,7 +13,7 @@
     <tr>
       <td></td>
       <td class="ui-rungrid-what"></td>
-      {{range .Runs}}<td class="ui-rungrid-run"{{if .Current}} data-current{{end}}><a href="{{.Href}}" aria-label="{{.Label}}" data-tip="{{.Label}}"{{if .Current}} aria-current="true"{{end}}>{{.Date}}</a></td>{{end}}
+      {{range .Runs}}<td class="ui-rungrid-run"{{if .Current}} data-current{{end}}><a id="run-{{.ID}}" href="{{.Href}}" aria-label="{{.Label}}" data-tip="{{.Label}}"{{if .Current}} aria-current="true"{{end}}>{{.Date}}</a></td>{{end}}
     </tr>
   </tfoot>
 </table>{{end}}

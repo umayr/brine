@@ -1,15 +1,18 @@
 {{/* ui/rail: a line down the left with a mark for each item, and a row beside it that opens to what was done. Data: items
-     with ID, Mark, Word, State, Stack, Host, What, Why, Brief, Took, Changes, Crashed, Href and Link (web.railItem). An
-     item without Changes or Href has nothing to open. */ -}}
+     with ID, Mark, Word, State, Stack, Host, What, Why, Brief, Took, Words, Changes, Crashed, Plan, Href and Link
+     (web.railItem). An item with none of the last six has nothing to open. A Plan is read when the item is first opened,
+     and kept while the items are drawn again. */ -}}
 {{define "ui/rail"}}<ol class="ui-rail" aria-label="Steps">
   {{range .}}<li class="ui-rail-item" data-row data-item data-state="{{.State}}">
     <span class="ui-rail-node">{{template "ui/mark" (dict "Kind" .Mark)}}</span>
     <div class="ui-rail-card">
-      {{if or .Href .Changes .Crashed}}<button type="button" class="ui-opens ui-opens-row" aria-expanded="false" aria-controls="{{.ID}}">{{template "rail-line" .}}</button>
+      {{if or .Href .Changes .Crashed .Words}}<button type="button" id="{{.ID}}-open" class="ui-opens ui-opens-row" aria-expanded="false" aria-controls="{{.ID}}">{{template "rail-line" .}}</button>
       <div class="ui-rail-more" id="{{.ID}}" hidden>
         {{if .Crashed}}<p>It had crashed, so it is not passed over as stopped.</p>{{end}}
-        {{with .Changes}}<ul data-changes>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
-        {{if .Href}}<a href="{{.Href}}">{{.Link}}</a>{{end}}
+        {{with .Words}}<p data-words>{{.}}</p>{{end}}
+        {{if .Plan}}<div class="ui-rail-plan" id="{{.ID}}-plan" data-rail-plan hx-get="{{.Plan}}" hx-trigger="intersect once" hx-swap="innerHTML" hx-preserve="true">{{template "rail-changes" .Changes}}</div>
+        {{else}}{{template "rail-changes" .Changes}}{{end}}
+        {{if .Href}}<a id="{{.ID}}-link" href="{{.Href}}">{{.Link}}</a>{{end}}
       </div>
       {{else}}<div class="ui-rail-row">{{template "rail-line" .}}</div>{{end}}
     </div>
@@ -20,3 +23,5 @@
 <span class="ui-rail-what"><span>{{.What}}</span>{{with .Brief}} <span class="ui-rail-brief">{{.}}</span>{{end}}{{with .Why}} <span class="ui-rail-why">{{.}}</span>{{end}}</span>
 <span class="ui-rail-took">{{.Took}}</span>
 <span class="ui-rail-state">{{.Word}}</span>{{end}}
+
+{{define "rail-changes"}}{{with .}}<ul data-changes>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}{{end}}
