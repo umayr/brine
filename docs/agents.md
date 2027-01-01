@@ -301,7 +301,9 @@ deploy every stack; one that was planning is `interrupted`.
 
 A webhook takes the signed request of a stack's incoming webhook (`POST` to the
 path, body `{"id": "<your id>"}`) and answers `{"run": "<run>"}`, the same for
-the same `id`. It is refused (409) while a run is under way or asking.
+the same `id`. It is refused (409) while a run is under way or asking, and (403)
+while webhooks are switched off in Settings; a refused request starts nothing
+later.
 
 ### Jobs
 
