@@ -80,6 +80,11 @@ func (j *judging) stackFindings() []Finding {
 			out = append(out, f)
 		}
 	}
+	for _, a := range j.Asking {
+		out = append(out, Finding{Kind: RoutineWaiting, Severity: Warn, Word: "Routine waits for you",
+			Reason: a.Name + " stopped here. Try again, skip or stop.", Subject: of(a.Stack), Routine: a.Routine,
+			Since: a.Since, SinceIs: since(a.Since, Happened), Occurrence: once(a.Question)})
+	}
 	for _, w := range j.Waiting {
 		// A person's expired plan is left to its stack's page; an automatic one
 		// stays, as nothing else would say that its commit was never deployed.
@@ -102,6 +107,16 @@ func since(at time.Time, when When) When {
 		return ""
 	}
 	return when
+}
+
+// Asking is a run of a routine that waits for a person.
+type Asking struct {
+	// Stack is the "host/name" of the stack whose item did not succeed.
+	Stack         string
+	Routine, Name string
+	// Question tells this question of the routine's runs from every other.
+	Question string
+	Since    time.Time
 }
 
 // moveFinding is the finding of a stack that is being moved.

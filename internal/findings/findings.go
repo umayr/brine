@@ -97,6 +97,8 @@ const (
 	MoveRunning              Kind = "move_running"
 	MoveWaiting              Kind = "move_waiting"
 	MoveUnknown              Kind = "move_unknown"
+	// RoutineWaiting is a run of a routine that asks a person what follows.
+	RoutineWaiting Kind = "routine_waiting"
 
 	StackNoBackup Kind = "stack_no_backup"
 
@@ -192,6 +194,8 @@ type Finding struct {
 	// Run is the run of a job that a finding is of, or that the record of a job's
 	// start would have made.
 	Run string
+	// Routine is the routine of a finding that its run made.
+	Routine string
 	// Other is set for a container that belongs to none of Brine's stacks. It is
 	// listed apart and not counted.
 	Other bool
@@ -224,6 +228,7 @@ const (
 	SourceAutoDeploys Source = "auto_deploys"
 	SourceWaiting     Source = "waiting_plans"
 	SourceMoves       Source = "moves"
+	SourceRoutines    Source = "routines"
 	SourceTriggers    Source = "triggers"
 	SourceDeliveries  Source = "webhook_deliveries"
 	SourceAlerts      Source = "alerts"
@@ -316,6 +321,10 @@ type Facts struct {
 	// be read is among them, with why.
 	MovesRead Read
 	Moves     []Move
+
+	// Asking are the runs of routines that wait for an answer.
+	RoutinesRead Read
+	Asking       []Asking
 
 	TriggersRead Read
 	Triggers     []webhooks.Trigger
@@ -488,6 +497,7 @@ func (j *judging) notJudged() (out []NotJudged) {
 	source(SourceAutoDeploys, j.AutoDeploysRead)
 	source(SourceWaiting, j.WaitingRead)
 	source(SourceMoves, j.MovesRead)
+	source(SourceRoutines, j.RoutinesRead)
 	source(SourceTriggers, j.TriggersRead)
 	source(SourceDeliveries, j.DeliveriesRead)
 	source(SourceAlerts, j.AlertsRead)
