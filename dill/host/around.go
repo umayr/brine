@@ -110,6 +110,11 @@ func (a *applyRun) beginHook(h core.HookRun) (func(core.HookEnd), error) {
 		a.with(func() {
 			a.hooking = false
 			switch {
+			case errors.Is(end.Err, core.ErrUnknownEnd):
+				// The engine's own recording may have said so of an image job.
+				if it.res.State != ResourceUnknown {
+					a.unsure(it, ReasonJobFailed, end.Err)
+				}
 			case end.Err == nil:
 				a.done(it)
 				a.did.leave(it.res.Resource, StepDone, "")

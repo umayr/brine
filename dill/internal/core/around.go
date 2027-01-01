@@ -188,7 +188,7 @@ func (a *Around) run(ctx context.Context, phase string, services []string) error
 		}
 		ended(end)
 		// One that may still be running is never passed over.
-		if end.Err != nil && (!h.Anyway || errors.Is(end.Err, errUnknownEnd) || ctx.Err() != nil) {
+		if end.Err != nil && (!h.Anyway || errors.Is(end.Err, ErrUnknownEnd) || ctx.Err() != nil) {
 			return end.Err
 		}
 	}
@@ -214,6 +214,16 @@ func (a *Around) exec(ctx context.Context, name string, j *config.Job) HookEnd {
 	}
 	end := HookEnd{Output: result.Output, Cut: result.Cut}
 	var said string
+	// A command that may still run, or whose end the engine lost, is neither
+	// failed nor done.
+	if errors.As(err, new(*orchestrator.UnendedError)) || err == nil && result.ExitCode < 0 {
+		why := "the engine lost how it ended"
+		if err != nil {
+			why = a.Hidden.reason(a.Stack, a.Config, cmp.Or(ctx.Err(), err).Error())
+		}
+		end.Err = fmt.Errorf("job %q %w: %s", name, ErrUnknownEnd, why)
+		return end
+	}
 	switch {
 	case ctx.Err() != nil:
 		end.Err = fmt.Errorf("job %q did not end: %w", name, ctx.Err())

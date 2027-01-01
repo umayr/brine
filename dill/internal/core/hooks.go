@@ -159,9 +159,11 @@ const (
 	CheckUnknown             // whether it has ended cannot be told
 )
 
-// errUnknownEnd is matched by the error of a job whose end the engine does not
+// ErrUnknownEnd is matched by the error of a job whose end the engine does not
 // tell.
-var errUnknownEnd = errors.New("outcome unknown")
+//
+// A [HookError] of one that runs in a service matches it too.
+var ErrUnknownEnd = errors.New("outcome unknown")
 
 func (r *jobRun) run(ctx context.Context, names []string) error {
 	r.mu.Lock()
@@ -212,7 +214,7 @@ func (r *jobRun) report(ctx context.Context, n string, err error) error {
 	result := CheckPassed
 	switch {
 	case err == nil:
-	case errors.Is(err, errUnknownEnd):
+	case errors.Is(err, ErrUnknownEnd):
 		result, err = CheckUnknown, fmt.Errorf("check %q: %w", n, err)
 	case ctx.Err() != nil:
 		result, err = CheckStopped, fmt.Errorf("check %q stopped: %w", n, err)
@@ -501,7 +503,7 @@ func (r *jobRun) attempt(ctx context.Context, n string, j *config.Job, id, revis
 const jobStopTimeout = time.Minute
 
 func (r *jobRun) unknownEnd(n, id string) error {
-	return fmt.Errorf("job %q %w; inspect container %s (%s)", n, errUnknownEnd, jobContainerName(r.stack, n), id)
+	return fmt.Errorf("job %q %w; inspect container %s (%s)", n, ErrUnknownEnd, jobContainerName(r.stack, n), id)
 }
 
 // unfinished stops a check whose end was not seen, so that nothing is put back

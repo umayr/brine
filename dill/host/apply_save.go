@@ -262,6 +262,8 @@ func (a *applyRun) saveOne(ctx context.Context, saver *core.DataSaver, name stri
 	var hooks error
 	if saver.Resumed(name) {
 		hooks = a.around().AfterStart(ctx, []string{name})
+		// Nothing more is changed after a job whose end is not known.
+		a.with(func() { goOn = goOn && !a.unknown })
 	}
 	return goOn, errors.Join(failed, down, hooks)
 }

@@ -225,7 +225,11 @@ func execJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	}
 	result, err := engine.Exec(bounded, live.ID, j.Command, j.User)
 	if err != nil && bounded.Err() != nil {
-		return none, fmt.Errorf("no answer within %s", limit)
+		late := fmt.Errorf("no answer within %s", limit)
+		if errors.As(err, new(*orchestrator.UnendedError)) {
+			late = &orchestrator.UnendedError{Err: late}
+		}
+		return none, late
 	}
 	return result, err
 }

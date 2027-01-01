@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/umayr/brine/dill/host"
@@ -246,7 +247,6 @@ func TestABeforeStopThatCannotRun(t *testing.T) {
 		said string
 	}{
 		"not there": {execEnds{code: 127}, "exit 127 with no output"},
-		"too long":  {execEnds{hang: true}, "no answer within 1s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -270,6 +270,57 @@ func TestABeforeStopThatCannotRun(t *testing.T) {
 			t.Fatal("changed: ", w)
 		}
 	})
+}
+
+// A command whose end is not known leaves the outcome unknown, neither failed
+// nor done, and going ahead anyway does not pass what may still run.
+func TestAHookWithNoKnownEnd(t *testing.T) {
+	t.Parallel()
+	for name, row := range map[string]struct {
+		job    string
+		ends   execEnds
+		lost   bool
+		action host.Action
+		anyway []string
+	}{
+		"beforeStop, answer lost":                {job: "save", lost: true, action: host.Stop, anyway: []string{"game"}},
+		"beforeStop, too long":                   {job: "save", ends: execEnds{hang: true}, action: host.Stop},
+		"beforeStop, too long, anyway":           {job: "save", ends: execEnds{hang: true}, action: host.Stop, anyway: []string{"game"}},
+		"beforeStop, the engine lost its end":    {job: "save", ends: execEnds{code: -1}, action: host.Stop, anyway: []string{"game"}},
+		"afterStart, answer lost":                {job: "open", lost: true, action: host.Restart},
+		"afterStart, the engine lost how it did": {job: "open", ends: execEnds{code: -1}, action: host.Restart},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := canStopRig(t, aroundRecipe)
+			var lose atomic.Bool
+			r.set(func(e *upEngine) {
+				e.execs = func(_ *upContainer, command []string) execEnds {
+					if command[0] != row.job {
+						return execEnds{}
+					}
+					lose.Store(row.lost)
+					return row.ends
+				}
+				e.breaks = func(_, path string) fault {
+					if lose.Load() && strings.Contains(path, "/exec/") && strings.HasSuffix(path, "/json") {
+						return faultLost
+					}
+					return ""
+				}
+			})
+			res, err := r.send(r.action(row.action), row.anyway...)
+			if res.Outcome != host.OutcomeUnknown || !strings.Contains(detailOf(err), `job "`+row.job+`" outcome unknown`) {
+				t.Fatal(err, detailOf(err), res.Outcome)
+			}
+			if got := jobResources(res); !slices.Contains(got, row.job+":unknown") {
+				t.Fatal(got)
+			}
+			if w := r.writes(); row.job == "save" && len(w) != 0 {
+				t.Fatal("changed: ", w)
+			}
+		})
+	}
 }
 
 // A service that does not run is passed over, and nothing is planned for it.

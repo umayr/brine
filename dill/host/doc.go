@@ -958,13 +958,18 @@
 // beforeStop runs for the requests and services that canStop is asked of, once
 // every service has said yes: after the request is recorded as running, and
 // before anything is stopped, saved or replaced. All of the jobs run first, so
-// the first that fails, takes too long or cannot be run ends the request as
-// failed with [ReasonJobFailed], and every service still runs. What the jobs
-// before it did stays done. The Detail names the job, its service and the last
+// the first that fails or cannot be run ends the request as failed with
+// [ReasonJobFailed], and every service still runs. What the jobs before it did
+// stays done. The Detail names the job, its service and the last
 // line it printed; the rest is in [Host.FailedOutput]. For a service in
 // [ApplyRequest.StopAnyway] the job runs too, and its failure is recorded and
-// stops nothing. A job whose end is unknown leaves the outcome unknown all the
-// same.
+// stops nothing.
+//
+// A job of either hook whose end is not known leaves the outcome unknown,
+// StopAnyway or not, since it may still run: the engine's answer was lost, the
+// request was canceled, or a job with runIn took longer than its timeout, which
+// ends no command in a container. For canStop such a job is a check that
+// failed, as nothing has been changed then.
 //
 // afterStart runs after every start of the service's container that Dill makes:
 // created, replaced, started, restarted, started again after a save or a
@@ -978,7 +983,7 @@
 // A save or restore starts all that it stopped before it waits for any of them.
 // One that does not become healthy has no afterStart jobs run. A [Save] is what
 // it was all the same, and the Detail of the service's [Snapshot] says so; an
-// update ends as one whose afterStart failed, with [ReasonUnhealthy].
+// update ends as one whose afterStart failed.
 //
 // [Plan.Hooks] lists both, with the phases "beforeStop" and "afterStart", of
 // what runs when the plan is made and of what the plan starts. They recreate

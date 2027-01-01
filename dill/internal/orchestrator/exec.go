@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/containers/podman/v5/pkg/api/handlers"
 	"github.com/containers/podman/v5/pkg/bindings"
 	"github.com/containers/podman/v5/pkg/bindings/containers"
+	"github.com/containers/podman/v5/pkg/errorhandling"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/pkg/stdcopy"
 )
@@ -53,6 +55,23 @@ type ExecResult struct {
 	Cut    bool
 }
 
+// UnendedError is of an [Engine.Exec] whose command was started, or may have
+// been, and whose end the engine did not tell: it may still be running. It says
+// what its cause says.
+type UnendedError struct{ Err error }
+
+func (e *UnendedError) Error() string { return e.Err.Error() }
+func (e *UnendedError) Unwrap() error { return e.Err }
+
+// unended is why a call for a command that was started did not tell its end,
+// and nil if it did.
+func unended(ctx context.Context, err error) error {
+	if err = ended(ctx, err); err != nil {
+		return &UnendedError{err}
+	}
+	return nil
+}
+
 // execPoll is how often a command whose output has ended is looked at.
 const execPoll = 100 * time.Millisecond
 
@@ -91,22 +110,23 @@ func (d *DockerEngine) Exec(ctx context.Context, id string, command []string, us
 	if err != nil {
 		return ExecResult{}, ended(ctx, err)
 	}
+	// Attaching starts the command.
 	stream, err := d.cli.ContainerExecAttach(ctx, made.ID, container.ExecAttachOptions{})
 	if err != nil {
-		return ExecResult{}, ended(ctx, err)
+		return ExecResult{}, unended(ctx, err)
 	}
 	defer stream.Close()
 	// Reading does not watch ctx.
 	defer context.AfterFunc(ctx, stream.Close)()
 	out := &Tail{}
 	if _, err := stdcopy.StdCopy(out, out, stream.Reader); err != nil || ctx.Err() != nil {
-		return ExecResult{}, ended(ctx, err)
+		return ExecResult{}, unended(ctx, err)
 	}
 	result, err := execEnd(ctx, out, func() (bool, int, error) {
 		now, err := d.cli.ContainerExecInspect(ctx, made.ID)
 		return now.Running, now.ExitCode, err
 	})
-	return result, ended(ctx, err)
+	return result, unended(ctx, err)
 }
 
 // Exec is [Engine.Exec].
@@ -131,7 +151,12 @@ func (p *PodmanEngine) Exec(ctx context.Context, id string, command []string, us
 	var w io.Writer = out
 	options := new(containers.ExecStartAndAttachOptions).WithOutputStream(w).WithErrorStream(w).WithAttachOutput(true).WithAttachError(true)
 	if err := containers.ExecStartAndAttach(conn, session, options); err != nil || ctx.Err() != nil {
-		return ExecResult{}, ended(ctx, err)
+		// An error the engine answers the start with started nothing.
+		var refused *errorhandling.ErrorModel
+		if errors.As(err, &refused) && ctx.Err() == nil {
+			return ExecResult{}, err
+		}
+		return ExecResult{}, unended(ctx, err)
 	}
 	result, err := execEnd(ctx, out, func() (bool, int, error) {
 		now, err := containers.ExecInspect(conn, session, nil)
@@ -140,7 +165,7 @@ func (p *PodmanEngine) Exec(ctx context.Context, id string, command []string, us
 		}
 		return now.Running, now.ExitCode, nil
 	})
-	return result, ended(ctx, err)
+	return result, unended(ctx, err)
 }
 
 // closingDials has every connection that the bindings connection makes from now
