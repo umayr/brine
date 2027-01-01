@@ -163,6 +163,12 @@ type NetworkAction struct {
 	Action string `json:"action"` // "create managed", "create managed internal", "reuse managed" or "reuse external"
 }
 
+// Ask is a service and the canStop jobs that are asked for it, in order.
+type Ask struct {
+	Service string   `json:"service"`
+	Jobs    []string `json:"jobs"`
+}
+
 type Plan struct {
 	jobVolumes  map[string][]VolumeAction  // by job
 	jobNetworks map[string][]NetworkAction // by job
@@ -174,7 +180,11 @@ type Plan struct {
 	Hooks    []HookStep      `json:"hooks,omitempty"`
 	// Snapshots are the services whose data is saved before they are replaced.
 	Snapshots []string `json:"snapshots,omitempty"`
-	Changes   []Change `json:"changes"`
+	// Asks are the services that are asked before their containers are
+	// stopped. Compute leaves it empty: it takes what runs, not only what
+	// differs.
+	Asks    []Ask    `json:"asks,omitempty"`
+	Changes []Change `json:"changes"`
 }
 
 // Source is the read-only engine capability required for planning.

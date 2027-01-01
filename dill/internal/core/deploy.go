@@ -47,6 +47,12 @@ type DeployOptions struct {
 	Replacement
 	SavedData
 	Observer
+
+	// Ask has the canStop jobs asked before a running container is replaced or
+	// restarted, before the pulls and again before the first change. A no ends
+	// the deployment unchanged, as a [*NotNowError]. A caller that asks for
+	// itself leaves it false.
+	Ask bool
 }
 
 // Selection is which services a deployment is about.
@@ -195,6 +201,7 @@ type deployment struct {
 	changes  map[string]string // service to its hooks' change: create or replace
 	jobs     *jobRun
 	saves    *snapshotRun
+	asker    *Asker // nil asks nothing
 	orphans  *orchestrator.RemovalIntent
 	// consumers are removed before the owner of their network is replaced or
 	// pruned; detachEarly says that one of those owners is an orphan.
@@ -324,6 +331,9 @@ func (d *deployment) open(ctx context.Context) error {
 		return errors.New("initialising engine: nil engine")
 	}
 	d.opened, d.engine = engine, engine
+	if d.Ask && !d.DryRun && len(d.cfg.Asked()) > 0 {
+		d.asker = &Asker{Engine: engine, Stack: d.Stack, Config: d.cfg}
+	}
 	return nil
 }
 
@@ -403,14 +413,34 @@ func (d *deployment) review(ctx context.Context) error {
 			return err
 		}
 	}
-	if d.Gate == nil || d.DryRun {
+	if d.Gate == nil && d.asker == nil || d.DryRun {
 		return nil
 	}
 	preview, err := d.requested()
 	if err != nil {
 		return err
 	}
-	return d.Gate(ctx, preview)
+	if d.Gate != nil {
+		if err := d.Gate(ctx, preview); err != nil {
+			return err
+		}
+	}
+	return d.ask(ctx, preview)
+}
+
+// ask asks about the containers that the plan replaces or restarts. What it
+// removes has no service in the recipe, and so nothing to ask.
+func (d *deployment) ask(ctx context.Context, p *plan.Plan) error {
+	if d.asker == nil {
+		return nil
+	}
+	var containers []string
+	for _, ch := range p.Changes {
+		if ch.Kind == plan.KindRecreate || ch.Kind == plan.KindRestart {
+			containers = append(containers, d.cfg.Services[ch.Service].EffectiveContainerName(d.Stack, ch.Service))
+		}
+	}
+	return d.asker.Ask(ctx, containers)
 }
 
 func (d *deployment) prunes() bool { return len(d.Services) == 0 && !d.NoPrune }
@@ -580,12 +610,16 @@ func (d *deployment) preflight(ctx context.Context) error {
 		}
 		return d.saves.probe(ctx, d.selected, snapshots)
 	}
-	if d.BeforeChange != nil {
+	if d.BeforeChange != nil || d.asker != nil {
 		d.run.BeforeChange = func(ctx context.Context) error {
-			if err := d.checkStorage(ctx, jobs, snapshots); err != nil {
-				return err
+			if d.BeforeChange != nil {
+				if err := d.checkStorage(ctx, jobs, snapshots); err != nil {
+					return err
+				}
+				// It asks for itself, if at all.
+				return d.BeforeChange(ctx)
 			}
-			return d.BeforeChange(ctx)
+			return d.ask(ctx, d.plan)
 		}
 	}
 	return d.graph.Preflight(ctx, d.run)
