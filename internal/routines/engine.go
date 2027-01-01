@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -13,8 +14,12 @@ import (
 // flight. The run ends once that has.
 const stopping = "stopping"
 
-// unresolved is an item of a continued run whose outcome is still not known.
-const unresolved = "unresolved"
+// unresolved is why an item is refused whose stack has an outcome that is not
+// known, or waits for a second person.
+const (
+	unresolved = "unresolved"
+	findOut    = "Find out what became of it first."
+)
 
 func (r Run) clone() Run {
 	r.Items = slices.Clone(r.Items)
@@ -294,9 +299,11 @@ func (s *Service) Halt(id, run string) error {
 }
 
 // send does the items one after the other. Nothing is sent that could not first
-// be written down.
+// be written down, and nothing more to a stack once an item of it that the run
+// went on from is not known to have ended.
 func (w worker) send(do func(it Item, b Before, sent func(string) bool) Item) {
 	items, failed := slices.Clone(w.was.Items), false
+	open := map[store.StackID]bool{}
 	for i, it := range items {
 		switch {
 		case w.life.Err() != nil:
@@ -305,6 +312,15 @@ func (w worker) send(do func(it Item, b Before, sent func(string) bool) Item) {
 		case w.halted():
 			w.end(Stopped, "")
 			return
+		}
+		if open[it.ID] && !it.Settled() {
+			it.State, it.Reason, it.Words = Refused, unresolved, findOut
+			items[i] = it
+			if !w.put(i, it) {
+				w.end(Failed, "not_recorded")
+				return
+			}
+			continue
 		}
 		sending := it
 		if !it.Settled() {
@@ -340,8 +356,9 @@ func (w worker) send(do func(it Item, b Before, sent func(string) bool) Item) {
 				w.end(Stopped, "")
 			}
 			return
-		case (got.State == Failed || got.State == Refused) && got.OnFailure == GoOn:
+		case got.OnFailure == GoOn && slices.Contains([]State{Failed, Refused, Unknown, Waiting}, got.State):
 			failed = true
+			open[got.ID] = open[got.ID] || got.State == Unknown || got.State == Waiting
 		default:
 			w.end(Failed, "")
 			return

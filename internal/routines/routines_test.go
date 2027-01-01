@@ -173,14 +173,40 @@ func TestWhatFollowsAnItemThatDidNotSucceed(t *testing.T) {
 		{Refused, StopHere, []State{Succeeded, Refused, NotRun, NotRun}},
 		{Failed, GoOn, []State{Succeeded, Failed, Succeeded, Succeeded}},
 		{Refused, GoOn, []State{Succeeded, Refused, Succeeded, Succeeded}},
-		{Waiting, GoOn, []State{Succeeded, Waiting, NotRun, NotRun}},
-		{Unknown, GoOn, []State{Succeeded, Unknown, NotRun, NotRun}},
+		{Waiting, StopHere, []State{Succeeded, Waiting, NotRun, NotRun}},
+		{Unknown, StopHere, []State{Succeeded, Unknown, NotRun, NotRun}},
+		{Waiting, GoOn, []State{Succeeded, Waiting, Succeeded, Succeeded}},
+		{Unknown, GoOn, []State{Succeeded, Unknown, Succeeded, Succeeded}},
 	} {
 		f := &fake{apply: map[string]State{"restart b": c.end}}
 		s, _ := open(t, f)
 		r := save(t, s, step(Restart, c.then, "a", "b", "c"), step(Stop, "", "a"))
 		if run := started(t, s, r.ID); run.State != Failed || !slices.Equal(states(run), c.states) {
 			t.Errorf("%s, %s: %s %v, want %v", c.end, c.then, run.State, states(run), c.states)
+		}
+	}
+}
+
+// Other stacks go on after an outcome that is not known, or a wait; the stack
+// itself gets nothing more. After a failure it still does, so that it is
+// started again.
+func TestWhatFollowsForTheSameStack(t *testing.T) {
+	for end, want := range map[State][]State{
+		Unknown: {Succeeded, Unknown, Succeeded, Refused, Succeeded},
+		Waiting: {Succeeded, Waiting, Succeeded, Refused, Succeeded},
+		Failed:  {Succeeded, Failed, Succeeded, Succeeded, Succeeded},
+		Refused: {Succeeded, Refused, Succeeded, Succeeded, Succeeded},
+	} {
+		f := &fake{apply: map[string]State{"backup a": end}}
+		s, _ := open(t, f)
+		r := save(t, s, step(Stop, "", "a"), step(Backup, GoOn, "a", "b"), step(Start, "", "a", "b"))
+		run := started(t, s, r.ID)
+		if run.State != Failed || !slices.Equal(states(run), want) {
+			t.Errorf("%s: %s %v, want %v", end, run.State, states(run), want)
+		}
+		held := end == Unknown || end == Waiting
+		if slices.Contains(f.sent, "start a") == held || held && run.Items[3].Reason != unresolved {
+			t.Errorf("%s: sent %v, %+v", end, f.sent, run.Items[3])
 		}
 	}
 }
@@ -348,7 +374,7 @@ func TestBrineStopsWithAnItemInFlight(t *testing.T) {
 	f := &fake{apply: map[string]State{"restart a": Running}}
 	s, _ := open(t, f)
 	r := save(t, s, step(Restart, GoOn, "a", "b"))
-	if run := started(t, s, r.ID); run.State != Failed || !slices.Equal(states(run), []State{Unknown, NotRun}) {
+	if run := started(t, s, r.ID); run.State != Failed || !slices.Equal(states(run), []State{Unknown, Succeeded}) {
 		t.Errorf("no final answer: %s %v", run.State, states(run))
 	}
 	run := planned(t, s, r.ID)

@@ -163,9 +163,10 @@ func TestRoutineItemOutcomes(t *testing.T) {
 		applies int
 		then    string
 	}{
-		"failed, going on":  {"failed", []string{"failed", "failed"}, 2, routines.GoOn},
-		"failed, stopping":  {"failed", []string{"failed", "not_run"}, 1, routines.StopHere},
-		"unknown, going on": {"unknown", []string{"unknown", "not_run"}, 1, routines.GoOn},
+		"failed, going on": {"failed", []string{"failed", "failed"}, 2, routines.GoOn},
+		"failed, stopping": {"failed", []string{"failed", "not_run"}, 1, routines.StopHere},
+		// Nothing more is sent to the stack whose outcome is not known.
+		"unknown, going on": {"unknown", []string{"unknown", "refused"}, 1, routines.GoOn},
 	} {
 		s, _, host, tr := hostAutomationRig(t)
 		host.outcome = c.outcome
@@ -209,8 +210,8 @@ func TestRoutineItemThatMayNotBeSent(t *testing.T) {
 		if got.Items[0].State != c.state || got.Items[0].Reason != c.reason || host.applies != 0 {
 			t.Errorf("%s: %v applies=%d", name, itemStates(got), host.applies)
 		}
-		// Waiting for a second person ends the run; a refusal is the step's choice.
-		if c.state == routines.Waiting && got.Items[1].State != routines.NotRun {
+		// Nothing more is sent to a stack that waits for a second person.
+		if c.state == routines.Waiting && got.Items[1].Reason != "unresolved" {
 			t.Errorf("%s went on: %v", name, itemStates(got))
 		}
 	}

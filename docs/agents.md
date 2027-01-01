@@ -277,7 +277,9 @@ ordinary request. Everything is planned first, and only who planned may start.
 ```
 
 `action` is `deploy`, `update`, `restart`, `stop`, `start`, `backup` or `job`.
-`on_failure` is `stop` (the default) or `continue`. A weekly schedule adds a
+`on_failure` is `stop` (the default) or `continue`, which goes on also after an
+unknown outcome or a wait for a second person, but sends that stack nothing
+more (`unresolved`). A weekly schedule adds a
 `day` such as `"sun"`. Only a browser session saves or deletes a routine with a
 schedule. Starting one is starting everything in it: ask the person first.
 
