@@ -59,6 +59,9 @@ type Trigger struct {
 	Group string `json:"group,omitempty"`
 	// Step marks what one step of a run was queued under; see QueueStep.
 	Step bool `json:"step,omitempty"`
+	// Stopped lets the update of such a step go on with a stack that is
+	// stopped, as its own routine stopped it.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // stackOwn is whether the trigger is set on its stack's page, one for each
@@ -206,6 +209,7 @@ func validID(v string) bool {
 }
 
 func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, error) {
+	t.Step, t.Stopped = false, false // only QueueStep makes a step
 	if !validID(t.StackID) || !validID(t.TargetID) || !(slices.Contains(Actions, t.Action) || (t.Schedule != nil && t.stackOwn())) || len(t.Name) == 0 || len(t.Name) > 100 {
 		return Trigger{}, "", ErrInvalid
 	}
