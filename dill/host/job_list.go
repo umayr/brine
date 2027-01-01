@@ -69,6 +69,10 @@ func (a *applyRun) noteDeployedJobs(ctx context.Context) {
 func (h *Host) jobsOf(cfg *config.DillConfig) map[string]deployedJob {
 	out := map[string]deployedJob{}
 	for name, job := range cfg.Jobs {
+		// One that runs in a service is no job to list or to start.
+		if job.RunIn != "" {
+			continue
+		}
 		noted := deployedJob{Manual: job.Manual(), OnDeploy: cmp.Or(JobOnDeploy(job.OnDeploy), JobAsk), Recipe: h.state.Sign(marshal(job))}
 		if job.Timeout != nil {
 			noted.Timeout = time.Duration(*job.Timeout) * time.Second

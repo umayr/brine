@@ -65,6 +65,9 @@ func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Even
 	if err := checkStopRuns(request.StopRuns); err != nil {
 		return Result{}, err
 	}
+	if err := checkStopAnyway(request.StopAnyway); err != nil {
+		return Result{}, err
+	}
 	if err := checkAsked(request); err != nil {
 		return Result{}, err
 	}
@@ -163,6 +166,7 @@ type applyRun struct {
 	out     *emitter
 
 	ev       *evaluated
+	asker    *core.Asker         // of the canStop jobs, once one is to be asked
 	engine   orchestrator.Engine // as Deploy opened it, not recorded
 	engineID string
 	removal  *removing // a stop or down
@@ -399,6 +403,10 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	if _, err := a.holdRuns(ctx, reviewed, a.ev.bindRoot); err != nil {
 		return err
 	}
+	// And a service that says no: nothing is pulled for it either.
+	if err := a.ask(ctx, reviewed, a.ev.bindRoot); err != nil {
+		return err
+	}
 	// Before anything is changed, and after every reason not to go on.
 	clear := clearing{saving: map[string]bool{}, restoring: map[string]bool{}, accepting: accepting(a.req.Request)}
 	for _, step := range a.steps {
@@ -478,9 +486,13 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	// After the pulls, which can change what is replaced.
 	found := a.found
 	found.live, found.ship = live, a.ev.ship.changes()
-	runs, err := a.holdRuns(ctx, Plan{Action: Up, Changes: changes(a.ev.cfg, a.stack, a.final, found),
-		Hooks: hooksOf(a.final), Snapshots: a.steps}, a.ev.bindRoot)
+	carried := Plan{Action: Up, Changes: changes(a.ev.cfg, a.stack, a.final, found), Hooks: hooksOf(a.final), Snapshots: a.steps}
+	runs, err := a.holdRuns(ctx, carried, a.ev.bindRoot)
 	if err != nil {
+		return err
+	}
+	// Again, unless they have just said yes: the pulls can take long.
+	if err := a.ask(ctx, carried, a.ev.bindRoot); err != nil {
 		return err
 	}
 	a.live = live

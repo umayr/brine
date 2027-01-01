@@ -274,7 +274,7 @@ func shippedWorkloads(cfg *config.DillConfig, r Request) []config.StorageWorkloa
 			for _, hook := range slices.Concat(h.BeforeUp, h.AfterUp, h.BeforeDown, h.AfterDown) {
 				reach(hook.Job)
 			}
-			for _, job := range h.Check {
+			for _, job := range slices.Concat(h.Check, h.CanStop) {
 				reach(job)
 			}
 		}

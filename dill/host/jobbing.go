@@ -46,6 +46,9 @@ func (h *Host) evaluateJob(ctx context.Context, request Request) (*evaluated, er
 	if err != nil {
 		return nil, err
 	}
+	if j := ev.cfg.Jobs[request.JobName]; j != nil && j.RunIn != "" {
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "job " + request.JobName + " has runIn, so only canStop runs it"}
+	}
 	if ev.cfg.Jobs[request.JobName] == nil {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "unknown job"}
 	}

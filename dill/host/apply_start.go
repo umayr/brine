@@ -89,6 +89,9 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 	if err := a.checkStartStorage(ctx); err != nil {
 		return a.finish(ctx, err)
 	}
+	if err := a.ask(ctx, found.plan, ""); err != nil {
+		return a.finish(ctx, err)
+	}
 	if err := a.clearLeftovers(ctx, engine, found.left, clearing{accepting: accepting(r)}); err != nil {
 		return a.finish(ctx, err)
 	}

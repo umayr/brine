@@ -240,6 +240,9 @@ func needs(cfg *config.DillConfig) []Need {
 			add(NeedImage, image)
 		}
 		if h := s.Hooks; h != nil {
+			for _, job := range h.CanStop {
+				add(NeedHook, "can stop: job "+job)
+			}
 			for _, job := range h.Check {
 				add(NeedHook, "check: job "+job)
 			}

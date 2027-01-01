@@ -162,6 +162,10 @@ type Plan struct {
 	// of their jobs' names, see "Runs in the way of a request". They are not part
 	// of Digest, as runs come and go.
 	Runs []PlanRun `json:",omitempty"`
+	// Asks are the services that will be asked whether they may be stopped, in
+	// name order, see "Asking before a stop". Planning asks nothing. They are
+	// not part of Digest, as they follow what runs.
+	Asks []PlanAsk `json:",omitempty"`
 	// Jobs are the jobs of the recipe of an [Up] that are not as the last up on
 	// this host left them, in name order. No container changes with them, but
 	// only an Up has this host know of them. They are not part of Digest, which
@@ -172,6 +176,13 @@ type Plan struct {
 	// Nothing is saved or replaced for it, and only an Up has this host know of
 	// it. As Jobs, they are not part of Digest.
 	SaveSchedules []PlanSaveSchedule `json:",omitempty"`
+}
+
+// PlanAsk is a service that will be asked before its container is stopped, and
+// the canStop jobs that are asked, in order.
+type PlanAsk struct {
+	Service string
+	Jobs    []string
 }
 
 // PlanSaveSchedule is a service whose data is saved on another schedule than

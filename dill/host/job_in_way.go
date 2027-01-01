@@ -127,10 +127,12 @@ func (h *Host) runsInWay(ctx context.Context, engine orchestrator.Engine, engine
 	return out, nil
 }
 
-// planRuns puts the runs in the way into a plan.
+// planRuns puts the runs in the way into a plan, and who will be asked.
 func (h *Host) planRuns(ctx context.Context, engine orchestrator.Engine, engineID, stack string, plan *Plan, cfg *config.DillConfig, bindRoot string) (err error) {
-	plan.Runs, err = h.runsInWay(ctx, engine, engineID, stack, *plan, cfg, bindRoot)
-	return err
+	if plan.Runs, err = h.runsInWay(ctx, engine, engineID, stack, *plan, cfg, bindRoot); err != nil {
+		return err
+	}
+	return planAsks(ctx, engine, stack, plan, cfg, bindRoot)
 }
 
 // lookAtRun reads what the run's container uses, and whether the run has
@@ -194,7 +196,7 @@ func touches(ctx context.Context, engine orchestrator.Engine, stack string, plan
 				return err
 			case status == nil || status.State == "":
 				return errors.New("the engine gave no state of " + res.Name)
-			case stopped(liveState{State: status.State, Live: live}):
+			case status.State != "paused" && stopped(liveState{State: status.State, Live: live}):
 				return nil
 			}
 		}

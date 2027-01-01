@@ -108,6 +108,9 @@ func (a *applyRun) readySave(ctx context.Context, saver *core.DataSaver) (*savin
 	if found.stop, err = a.holdRuns(ctx, found.plan, ""); err != nil {
 		return nil, err
 	}
+	if err := a.ask(ctx, found.plan, ""); err != nil {
+		return nil, err
+	}
 	if applyHook != nil {
 		applyHook("gated")
 	}
@@ -147,6 +150,10 @@ func (a *applyRun) readySave(ctx context.Context, saver *core.DataSaver) (*savin
 	}
 	if !slices.Equal(now.containers, found.containers) {
 		return nil, &Error{Reason: ReasonReviewChanged}
+	}
+	// Again, unless they have just said yes.
+	if err := a.ask(ctx, found.plan, ""); err != nil {
+		return nil, err
 	}
 	return found, nil
 }

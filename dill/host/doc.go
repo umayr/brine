@@ -913,6 +913,35 @@
 // [Host.MarkMove] is refused while a run has a container. [Host.WriteSecret] and
 // [Host.RemoveSecret] are not held back.
 //
+// # Asking before a stop
+//
+// A service's canStop hook names jobs that may say "not now". Before a request
+// stops, replaces, restarts or removes the running container of such a service,
+// the jobs of the request's recipe are run in order, and the first that does not
+// exit 0 is that service's no. A job with runIn is run in the container that is
+// there now; another runs in a container of its own, which is removed. A job
+// that answers no service twice is run once.
+//
+// A service that does not run is not asked, and one that is paused cannot be, so
+// its check fails. Going back after a failed update, [Host.Recover], a take-over
+// and a service that the recipe no longer has are not asked, and a request
+// without a recipe has nothing to ask.
+//
+// [Plan.Asks] names who would be asked; planning asks nothing, and it is no part
+// of the Digest. [ApplyRequest.StopAnyway] names services that are not asked.
+// Every other service is asked, also after one said no, before anything is
+// stopped: under the stack's lock, where the runs in the way are judged, before
+// anything is pulled and again before the first change unless the yes is less
+// than 10 s old.
+//
+// Any no declines the request with [ReasonNotNow] and changes nothing.
+// [Error.NotNow] holds, for each service, the job and the last line it printed,
+// which is a container's own text. CheckFailed marks a check that could not
+// answer: it did not start, exited 126 or 127, printed nothing on a failure, or
+// took longer than its timeout. An engine cannot end a command it runs in a
+// container, so such a command may go on; the service is never stopped for it.
+// A canceled request stops waiting in the same way.
+//
 // # Panics
 //
 // A panic in a goroutine Dill starts is recovered and returned as an error with
