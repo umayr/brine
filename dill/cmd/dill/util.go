@@ -25,6 +25,7 @@ type commandOptions struct {
 	rollback        bool         // up: put replaced containers back if it fails
 	skipSnapshots   []string     // up: services replaced without their save
 	takeOver        takeOverFlag // up: replace containers Dill did not make
+	stopAnyway      bool         // stop services without asking their canStop jobs
 	// defaults are the limits for what sets none, and minFreeDisk what a
 	// command that pulls images leaves free.
 	defaults          config.HostDefaults

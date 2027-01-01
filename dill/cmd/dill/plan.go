@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
@@ -92,6 +93,9 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 		return fmt.Errorf("computing plan: %w", err)
 	}
 	result.Engine = taken
+	if err := planAsks(ctx, engine, sn, cfg, result); err != nil {
+		return fmt.Errorf("computing plan: %w", err)
+	}
 
 	// Without --prune, up keeps the containers of omitted services: name them,
 	// without counting them as changes.
@@ -128,6 +132,21 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 		}
 	}
 	return nil
+}
+
+// planAsks lists in a plan the services that an up of it would ask.
+func planAsks(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, result *plan.Plan) error {
+	var containers []string
+	for _, ch := range result.Changes {
+		if ch.Kind == plan.KindRecreate || ch.Kind == plan.KindRestart {
+			containers = append(containers, cfg.Services[ch.Service].EffectiveContainerName(stack, ch.Service))
+		}
+	}
+	asked, err := (&core.Asker{Engine: engine, Stack: stack, Config: cfg}).Asked(ctx, containers)
+	for _, a := range asked {
+		result.Asks = append(result.Asks, plan.Ask(a))
+	}
+	return err
 }
 
 // failureObject is the JSON failure document: error and kind always, valid when

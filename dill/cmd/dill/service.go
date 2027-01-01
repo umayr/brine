@@ -19,6 +19,7 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 	fs := flag.NewFlagSet("stop", flag.ContinueOnError)
 	addConfigFlags(fs, &opts)
 	addActionFlags(fs, &opts)
+	addStopFlag(fs, &opts)
 	if err := fs.Parse(services); err != nil {
 		return usageError{err.Error()}
 	}
@@ -43,11 +44,12 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 	}
 	defer engine.Close()
 
-	release, err := lockHostStack(ctx, opts, engine, st.Engine, sn)
+	held, err := lockHostState(ctx, opts, engine, st.Engine, sn)
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer held.release()
+	ctx = held.recordedJobs(ctx, sn)
 
 	var names []string
 	if len(services) > 0 {
@@ -71,6 +73,10 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 		}
 	}
 
+	// All are asked before any is stopped.
+	if err := askBeforeStop(ctx, opts, engine, sn, st.Config, names); err != nil {
+		return err
+	}
 	order, err := dag.NewRemovalOrder(st.Config, sn)
 	if err != nil {
 		return err
@@ -148,6 +154,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	addTimeoutFlag(fs, &opts)
 	noDeps := fs.Bool("no-deps", false, "do not include service dependencies")
 	addSecretsDirFlag(fs, &opts)
+	addStopFlag(fs, &opts)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -174,11 +181,12 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		return err
 	}
 	defer engine.Close()
-	release, err := lockHostStack(ctx, opts, engine, cfg.Engine, stack)
+	held, err := lockHostState(ctx, opts, engine, cfg.Engine, stack)
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer held.release()
+	ctx = held.recordedJobs(ctx, stack)
 	if err := orchestrator.CheckNotMoving(ctx, engine, stack); err != nil {
 		return err
 	}
@@ -248,6 +256,13 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		}
 		names := slices.Sorted(maps.Keys(ids))
 		order.SortNames(names)
+		var containers []string
+		for _, name := range names {
+			containers = append(containers, ids[name])
+		}
+		if err := askBeforeStop(ctx, opts, engine, stack, cfg, containers); err != nil {
+			return err
+		}
 		// Use immutable IDs from the pre-mutation ownership/classification pass.
 		// Whatever fails or cancels the restart, what was stopped is started again.
 		services := map[string]string{}
