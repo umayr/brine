@@ -1,6 +1,10 @@
 package server
 
 import (
+	"cmp"
+	"context"
+	"net"
+	"net/http"
 	"testing"
 
 	"github.com/umayr/brine/internal/routines"
@@ -52,5 +56,46 @@ func TestRoutinesOfTheSettingsFile(t *testing.T) {
 	s = remake(t, s, func(d *Deps) { d.Settings = &settingsfile.File{} })
 	if all, err = s.routines.List(); err != nil || len(all) != 1 || all[0].ID != own.ID {
 		t.Fatalf("without the file: %+v %v", all, err)
+	}
+}
+
+// The address of a routine of the settings file goes when the file no longer has
+// the routine, so that a later one of its name does not take the old secret.
+func TestTheWebhookOfAFileRoutineGoesWithIt(t *testing.T) {
+	t.Parallel()
+	s, _, _, _ := dispatcherServer(t)
+	one := settingsfile.Routine{Steps: []settingsfile.Step{{Restart: []string{"local/example"}}}}
+	both := &settingsfile.File{Path: "/config/brine.pkl", Routines: map[string]settingsfile.Routine{"stays": one, "goes": one}}
+	s = remake(t, s, func(d *Deps) { d.Settings = both })
+	own, err := s.routines.Save(routines.Routine{Name: "own", Steps: []routines.Step{{Action: routines.Stop,
+		On: []routines.Target{{Stack: "example", Identity: "example", TargetID: "local"}}}}})
+	testutil.OK(t, err)
+	all, err := s.routines.List()
+	testutil.OK(t, err)
+	ids := map[string]string{}
+	for _, r := range all {
+		ids[r.Name] = r.ID
+		_, _, err := s.webhooks.AddRoutineHook(t.Context(), r.ID, r.Name)
+		testutil.OK(t, err)
+	}
+	s = remake(t, s, func(d *Deps) {
+		d.Settings = &settingsfile.File{Path: both.Path, Routines: map[string]settingsfile.Routine{"stays": one}}
+	})
+	ctx, stop := context.WithCancel(t.Context())
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	testutil.OK(t, err)
+	ran := make(chan error, 1)
+	go func() { ran <- s.Run(ctx, listener) }()
+	defer func() { stop(); <-ran }()
+	// Answered once everything that a start does has been done.
+	answered, err := http.Get("http://" + listener.Addr().String() + "/login")
+	testutil.OK(t, err)
+	answered.Body.Close()
+	for name, want := range map[string]bool{"stays": true, "own": true, "goes": false} {
+		hook, err := s.webhooks.RoutineHook(t.Context(), cmp.Or(ids[name], own.ID))
+		testutil.OK(t, err)
+		if (hook != nil) != want {
+			t.Errorf("%s: %+v", name, hook)
+		}
 	}
 }

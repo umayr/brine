@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/umayr/brine/internal/hosts"
@@ -48,6 +50,26 @@ func (s *Server) applyRoutines() error {
 	}
 	s.routines.Fix(s.fileRoutines)
 	return nil
+}
+
+// dropRoutineHooks removes the addresses of routines that are no more. A
+// routine of the settings file has its ID of its name, so a later one of that
+// name would otherwise be started with the old secret.
+func (s *Server) dropRoutineHooks(ctx context.Context) {
+	// Routines that cannot be read take no address from any.
+	there, err := s.routines.IDs()
+	if err != nil {
+		return
+	}
+	hooks, err := s.webhooks.RoutineHooks(ctx)
+	for _, hook := range hooks {
+		if !there[hook.StackID] {
+			err = errors.Join(err, s.webhooks.DeleteRoutineHook(ctx, hook.StackID))
+		}
+	}
+	if err != nil {
+		log.Print("The webhook of a routine that is gone could not be removed; it is tried again at the next start")
+	}
 }
 
 // writtenTarget is a stack that is only what the file writes, which no stack's

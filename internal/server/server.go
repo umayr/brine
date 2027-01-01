@@ -355,11 +355,15 @@ const checkSavedInterval = 15 * time.Second
 
 // work starts everything that Brine does by itself.
 func (s *Server) work() {
+	// Before the queue starts, so that what a routine is no longer to send leaves
+	// it first.
+	s.routines.Resume(s.workers.ctx)
 	if s.webhooks != nil {
+		s.dropRoutineHooks(s.workers.ctx)
 		s.workWebhooks()
 	}
 	s.workers.start("the alerts of what needs attention", func(ctx context.Context) { s.alertFindings(ctx, findingAlertsInterval) })
-	s.workers.start("a routine", func(ctx context.Context) { s.routines.Resume(ctx); s.routines.Schedule(ctx); s.routines.Wait() })
+	s.workers.start("a routine", func(ctx context.Context) { s.routines.Schedule(ctx); s.routines.Wait() })
 	s.workers.start("a move", s.moves.Run)
 	s.workers.start("the waiting for jobs", s.deploys.RunWaits)
 	s.workers.start("the scheduled jobs", s.deploys.RunSchedules)

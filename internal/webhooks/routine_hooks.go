@@ -27,6 +27,11 @@ func (s *triggers) RoutineHook(ctx context.Context, routine string) (*Trigger, e
 	return s.stackTrigger(ctx, routine, ActionRoutine)
 }
 
+// RoutineHooks are the addresses of all routines. Each StackID is a routine's.
+func (s *triggers) RoutineHooks(ctx context.Context) ([]Trigger, error) {
+	return records[Trigger](ctx, s.db, "SELECT config FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action')=? ORDER BY id", ActionRoutine)
+}
+
 // AddRoutineHook makes the routine's address and returns its secret, which is
 // shown only now. A routine has one: ErrConflict where it has.
 func (s *triggers) AddRoutineHook(ctx context.Context, routine, name string) (Trigger, string, error) {

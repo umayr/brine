@@ -309,6 +309,27 @@ func (s *Service) List() ([]View, error) {
 	return out, nil
 }
 
+// IDs are those of the routines there are: the saved ones, also a hidden one,
+// and the settings file's.
+func (s *Service) IDs() (map[string]bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.sync(); err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, r := range s.all {
+		// One of the file that it has no longer is only still at work.
+		if !r.Routine.FromFile {
+			out[r.Routine.ID] = true
+		}
+	}
+	for _, f := range s.filed {
+		out[f.ID] = true
+	}
+	return out, nil
+}
+
 // Get is one routine. An item that was in flight when its run ended, or waited
 // for a second person, is asked about again.
 func (s *Service) Get(ctx context.Context, id string) (View, error) {
