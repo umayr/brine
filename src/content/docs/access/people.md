@@ -79,7 +79,7 @@ Neither makes, deletes, renames or moves a stack, removes data or binds secrets 
 
 An editor sees only the shared variables that the stack reads. A proposer cannot change variables, delete files or choose another entrypoint. Their tokens do what a deployer's do.
 
-**Take back** removes a proposal. Each person has one a stack, for 14 days. If the files change first, it says **Outdated**: propose again. After **Accept**, Brine refuses the stack's schedules, triggers, runs, backups and API calls until you apply.
+**Take back** removes a proposal. Each person has one a stack, for 14 days. If the files change first, **Propose** keeps both changes, or asks before removing lines. After **Accept**, Brine refuses the stack's schedules, triggers, runs, backups and API calls until you apply.
 
 </details>
 
