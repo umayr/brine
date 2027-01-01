@@ -106,6 +106,9 @@ func (p *readOnlyProbe) CreateJob(_ context.Context, spec orchestrator.JobSpec) 
 func (p *readOnlyProbe) StartJob(_ context.Context, id string) error {
 	return p.mutated("StartJob " + id)
 }
+func (p *readOnlyProbe) Exec(_ context.Context, id string, _ []string, _ string) (orchestrator.ExecResult, error) {
+	return orchestrator.ExecResult{}, p.mutated("Exec " + id)
+}
 func (p *readOnlyProbe) RemoveJob(_ context.Context, id string) error {
 	return p.mutated("RemoveJob " + id)
 }

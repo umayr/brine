@@ -230,6 +230,11 @@ type Engine interface {
 	// StopService stops the running container identified by name or ID.
 	StopService(ctx context.Context, name string) error
 
+	// Exec runs command in the running container with this ID, as user or else
+	// as the container's own, and waits until it ends or ctx is over. No engine
+	// can stop a command, so one that is not waited for may go on.
+	Exec(ctx context.Context, id string, command []string, user string) (ExecResult, error)
+
 	// StartExisting starts a previously stopped container by name or ID.
 	StartExisting(ctx context.Context, name string) error
 
