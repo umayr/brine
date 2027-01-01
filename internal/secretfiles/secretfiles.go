@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync/atomic"
 
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
@@ -110,12 +109,10 @@ type Providers interface {
 // Manager applies managed bindings before operations.
 type Manager struct {
 	Store *Store
-	// providers are the configured connections, swapped atomically so a change
-	// takes effect at once and an acquisition never mixes two sets.
-	providers atomic.Pointer[providerSet]
+	// providers is set at startup, before requests are served. What it serves
+	// can change: a batch reads through one View of it.
+	providers Providers
 }
-
-type providerSet struct{ set Providers }
 
 func NewManager(store *Store) *Manager { return &Manager{Store: store} }
 
@@ -124,36 +121,17 @@ func (m *Manager) Providers() Providers {
 	if m == nil {
 		return nil
 	}
-	p := m.providers.Load()
-	if p == nil {
-		return nil
-	}
-	return p.set
+	return m.providers
 }
 
-// Service returns the provider service, for the Settings page to add, change and
-// remove saved connections, or nil when Brine has no providers.
+// Service is the connections where the Settings page can change them, or nil.
 func (m *Manager) Service() *secretproviders.Providers {
-	if m == nil {
-		return nil
-	}
-	p := m.providers.Load()
-	if p == nil {
-		return nil
-	}
-	sp, _ := p.set.(*secretproviders.Providers)
-	return sp
+	p, _ := m.Providers().(*secretproviders.Providers)
+	return p
 }
 
-// SetProviders swaps the connections. It is safe to call while acquisitions
-// run: each finishes with the old set or the new, never a mix.
-func (m *Manager) SetProviders(p Providers) {
-	if p == nil {
-		m.providers.Store(nil)
-		return
-	}
-	m.providers.Store(&providerSet{p})
-}
+// SetProviders is called once, at startup.
+func (m *Manager) SetProviders(p Providers) { m.providers = p }
 
 // HasWork reports whether an operation on target has files to write or remove.
 func (m *Manager) HasWork(stack store.StackID, target string) (bool, error) {

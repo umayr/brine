@@ -52,20 +52,19 @@ func caClient(shared *http.Client, file *CAFile, pem, prefix string) (*http.Clie
 		if len(pem) > maxCABytes {
 			return nil, &ConfigError{prefix + "caPem must be at most 1 MiB"}
 		}
+		if !onlyCertificates([]byte(pem)) {
+			return nil, &ConfigError{prefix + "caPem must hold only certificates in PEM form"}
+		}
 		return clientFromPEM(shared, []byte(pem), prefix, "caPem")
 	}
 	return file.client(shared, prefix)
 }
 
 // clientFromPEM trusts the certificates in pem, or the shared client when pem
-// is empty. Only CERTIFICATE blocks are accepted: a private key pasted with the
-// certificate must never be saved, backed up or shown.
+// is empty.
 func clientFromPEM(shared *http.Client, pem []byte, prefix, field string) (*http.Client, error) {
 	if len(pem) == 0 {
 		return shared, nil
-	}
-	if !onlyCertificates(pem) {
-		return nil, &ConfigError{prefix + field + " must hold only certificates in PEM form"}
 	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(pem) {
@@ -74,26 +73,19 @@ func clientFromPEM(shared *http.Client, pem []byte, prefix, field string) (*http
 	return newHTTPClient(nil, roots), nil
 }
 
-// onlyCertificates reports whether data holds one or more CERTIFICATE blocks
-// and nothing else, ignoring whitespace.
+// onlyCertificates reports whether data is certificates in PEM form and nothing
+// else. Text around them, which Decode skips, can be a private key: it must
+// never be saved, backed up or shown.
 func onlyCertificates(data []byte) bool {
-	rest := data
-	blocks := 0
-	for {
-		rest = bytes.TrimSpace(rest)
-		if len(rest) == 0 {
-			return blocks > 0
-		}
-		var block *pem.Block
-		block, rest = pem.Decode(rest)
-		if block == nil {
-			return false
-		}
+	var certs []byte
+	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
 		if block.Type != "CERTIFICATE" {
 			return false
 		}
-		blocks++
+		certs = append(certs, pem.EncodeToMemory(block)...)
 	}
+	unspaced := func(b []byte) []byte { return bytes.Join(bytes.Fields(b), nil) }
+	return len(certs) > 0 && bytes.Equal(unspaced(certs), unspaced(data))
 }
 
 // newHTTPClient trusts the system's certificates when roots is nil.

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -197,63 +198,11 @@ func randomRevision() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-// write replaces both files. The caller serializes writes.
-func (s *savedStore) write(conns []Saved, creds []savedCredential) error {
-	if err := ownerfile.Write(s.conns, conns); err != nil {
-		return ErrUnreadable
-	}
-	if err := ownerfile.Write(s.creds, creds); err != nil {
+// write replaces both files. The caller serializes writes. A crash between the
+// two leaves a credential that matches no connection, so it is not used.
+func (s *savedStore) write(conns []Saved, creds map[string]savedCredential) error {
+	if ownerfile.Write(s.conns, conns) != nil || ownerfile.Write(s.creds, slices.Collect(maps.Values(creds))) != nil {
 		return ErrUnreadable
 	}
 	return nil
-}
-
-// put replaces one connection and its credential, renewing the connection's
-// revision and stamping the credential with its identity.
-func (s *savedStore) put(conn Saved, cred savedCredential) error {
-	conns, creds, err := s.list()
-	if err != nil {
-		return err
-	}
-	revision, err := randomRevision()
-	if err != nil {
-		return err
-	}
-	conn.Revision = revision
-	cred.For = conn.identity()
-	cred.ID = conn.ID
-	kept := make([]Saved, 0, len(conns)+1)
-	for _, c := range conns {
-		if c.ID != conn.ID {
-			kept = append(kept, c)
-		}
-	}
-	keptCreds := make([]savedCredential, 0, len(creds)+1)
-	for _, c := range creds {
-		if c.ID != conn.ID {
-			keptCreds = append(keptCreds, c)
-		}
-	}
-	return s.write(append(kept, conn), append(keptCreds, cred))
-}
-
-// delete removes one connection and its credential.
-func (s *savedStore) delete(id string) error {
-	conns, creds, err := s.list()
-	if err != nil {
-		return err
-	}
-	kept := make([]Saved, 0, len(conns))
-	for _, c := range conns {
-		if c.ID != id {
-			kept = append(kept, c)
-		}
-	}
-	keptCreds := make([]savedCredential, 0, len(creds))
-	for _, c := range creds {
-		if c.ID != id {
-			keptCreds = append(keptCreds, c)
-		}
-	}
-	return s.write(kept, keptCreds)
 }

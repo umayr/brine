@@ -353,7 +353,7 @@ func TestCAFileThatCannotBeTrustedIsRefused(t *testing.T) {
 		"":                             "must be a clean absolute path",
 		filepath.Join(dir, "missing"):  "that Brine can read",
 		dir:                            "that Brine can read",
-		file("key", synthetic, 0o644):  "must hold only certificates in PEM form",
+		file("key", synthetic, 0o644):  "must hold certificates in PEM form",
 		file("open", synthetic, 0o664): "must not be writable",
 	} {
 		cfg := vaultFixture(t, "https://vault.example", FileRef{"/token"})

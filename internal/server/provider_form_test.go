@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -434,5 +435,31 @@ func TestProviderFormErrorsNameNoPlaceholder(t *testing.T) {
 		if !strings.Contains(body, ".") {
 			t.Errorf("%s: the answer has no full stop: %s", name, body)
 		}
+	}
+}
+
+// A settings file may name a connection that lost its credential in a restore:
+// Brine has to start, so that the owner can give it again.
+func TestSettingsFileDestinationOverAConnectionWithoutCredential(t *testing.T) {
+	p := newProviderFormFixture(t)
+	form := p.vaultForm()
+	form.Set("revision", p.revision(t))
+	if w := p.save(t, form); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body.String())
+	}
+	dir := p.f.s.Config.DataDir
+	if err := os.Remove(filepath.Join(dir, "provider-credentials.json")); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := secretproviders.OpenService("", dir)
+	if err != nil || !restored.List()[0].NeedsCredential {
+		t.Fatalf("restored: %v", err)
+	}
+	p.f.s.secrets.SetProviders(restored)
+	if kind, ok := p.f.s.connectionKind("vault"); !ok || kind != secrets.KindVault {
+		t.Fatalf("kind: %q %v", kind, ok)
+	}
+	if _, ok := p.f.s.connectionKind("another"); ok {
+		t.Fatal("a connection that is not there has a kind")
 	}
 }

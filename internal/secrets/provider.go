@@ -300,10 +300,10 @@ func newRegistry(cfg Config, creds Credentials, testTransport http.RoundTripper)
 				{validRelativePath(c.Mount), "mount", pathRule},
 				{validRelativePath(c.PathPrefix), "pathPrefix", pathRule},
 			}
-			if c.TokenFile.Path != "" {
-				rules = append(rules, rule{validFileRef(c.TokenFile), "tokenFile.path", fileRule})
+			if hasCred {
+				rules = append(rules, rule{validCredential(cred.Token), "token", credentialRule})
 			} else {
-				rules = append(rules, rule{hasCred && validCredential(cred.Token), "token", credentialRule})
+				rules = append(rules, rule{validFileRef(c.TokenFile), "tokenFile.path", fileRule})
 			}
 			if err := firstBroken("connections.<name>.vault.", rules); err != nil {
 				return nil, err
@@ -312,7 +312,7 @@ func newRegistry(cfg Config, creds Credentials, testTransport http.RoundTripper)
 			if err != nil {
 				return nil, err
 			}
-			r.providers[name] = vaultProvider{cfg: c, origin: origin, client: own, token: cred.Token, hasToken: hasCred && cred.Token != ""}
+			r.providers[name] = vaultProvider{cfg: c, origin: origin, client: own, token: cred.Token, hasToken: hasCred}
 		case connection.Infisical != nil:
 			c := *connection.Infisical
 			origin, ok := parseOrigin(c.Endpoint, testTransport != nil)
@@ -322,14 +322,10 @@ func newRegistry(cfg Config, creds Credentials, testTransport http.RoundTripper)
 				{validName(c.Environment), "environment", nameRule},
 				{validFolder(c.Folder), "folder", "must be / or a folder like /app/web"},
 			}
-			hasDirect := hasCred && (cred.ClientID != "" || cred.ClientSecret != "")
-			if c.ClientIDFile.Path != "" || c.ClientSecretFile.Path != "" {
-				rules = append(rules, rule{validFileRef(c.ClientIDFile), "clientIdFile.path", fileRule}, rule{validFileRef(c.ClientSecretFile), "clientSecretFile.path", fileRule})
+			if hasCred {
+				rules = append(rules, rule{validCredential(cred.ClientID), "clientId", credentialRule}, rule{validCredential(cred.ClientSecret), "clientSecret", credentialRule})
 			} else {
-				rules = append(rules,
-					rule{hasCred && validCredential(cred.ClientID), "clientId", credentialRule},
-					rule{hasCred && validCredential(cred.ClientSecret), "clientSecret", credentialRule},
-				)
+				rules = append(rules, rule{validFileRef(c.ClientIDFile), "clientIdFile.path", fileRule}, rule{validFileRef(c.ClientSecretFile), "clientSecretFile.path", fileRule})
 			}
 			if err := firstBroken("connections.<name>.infisical.", rules); err != nil {
 				return nil, err
@@ -338,7 +334,7 @@ func newRegistry(cfg Config, creds Credentials, testTransport http.RoundTripper)
 			if err != nil {
 				return nil, err
 			}
-			r.providers[name] = infisicalProvider{cfg: c, origin: origin, client: own, name: name, clientID: cred.ClientID, clientSecret: cred.ClientSecret, hasDirect: hasDirect}
+			r.providers[name] = infisicalProvider{cfg: c, origin: origin, client: own, name: name, clientID: cred.ClientID, clientSecret: cred.ClientSecret, hasDirect: hasCred}
 		case connection.Files != nil:
 			sources := connection.Files.Sources
 			if len(sources) == 0 || len(sources) > maxEntries {

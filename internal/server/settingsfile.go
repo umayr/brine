@@ -72,9 +72,10 @@ func (s *Server) applySettingsFile() error {
 }
 
 func (s *Server) connectionKind(connection string) (secrets.Kind, bool) {
-	if p := s.secrets.Providers(); p != nil {
-		for _, c := range p.ManagedConnections() {
-			if c.ID == connection {
+	// One that needs its credential again counts: after a restore Brine must start.
+	if p := s.secrets.Service(); p != nil {
+		for _, c := range p.List() {
+			if c.ID == connection && !c.LocalFiles() {
 				return c.SecretKind(), true
 			}
 		}

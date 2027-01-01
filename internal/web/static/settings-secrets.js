@@ -68,6 +68,7 @@ if (page) {
     setField(fieldsets.infisical, 'folder', '');
     clearCredential();
     credentialPlaceholder('vault', '');
+    credentialPlaceholder('infisical', '');
     document.getElementById('provider-ca').value = '';
     submit.textContent = 'Add';
     choose('vault', false);
@@ -105,7 +106,7 @@ if (page) {
       page.hidden = false;
       opener?.setAttribute('aria-expanded', 'true');
       page.scrollIntoView({ block: 'nearest' });
-      nameInput.focus();
+      fieldset.querySelector('[name="endpoint"]').focus(); // the name cannot change
     });
   }
 

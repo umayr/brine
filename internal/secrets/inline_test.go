@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -206,11 +208,40 @@ func TestTypedCredentialIsValidated(t *testing.T) {
 // A pasted authority takes only certificates: a private key with it is refused,
 // never saved or shown.
 func TestPastedCARejectsAPrivateKey(t *testing.T) {
-	key := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: []byte("synthetic")})
-	cfg := Config{Version: SchemaVersion, Connections: map[string]ConnectionConfig{
-		"vault": {Vault: &VaultConfig{Endpoint: "https://vault.example", Mount: "kv", PathPrefix: "app", CAPem: string(key)}},
-	}}
-	if _, err := NewWithCredentials(cfg, Credentials{"vault": {Token: "t"}}); !errors.Is(err, ErrInvalidConfig) {
-		t.Fatalf("a private key as the authority was accepted: %v", err)
+	srv := httptest.NewTLSServer(nil)
+	t.Cleanup(srv.Close)
+	cert := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	key := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: []byte("synthetic")}))
+	try := func(authority string) error {
+		_, err := NewWithCredentials(Config{Version: SchemaVersion, Connections: map[string]ConnectionConfig{
+			"vault": {Vault: &VaultConfig{Endpoint: "https://vault.example", Mount: "kv", PathPrefix: "app", CAPem: authority}},
+		}}, Credentials{"vault": {Token: "t"}})
+		return err
+	}
+	for name, authority := range map[string]string{
+		"a key": key, "a key after": cert + key, "a key before": key + cert,
+		"a damaged key before": strings.Replace(key, "-----END", "!\n-----END", 1) + cert,
+		"text before":          "synthetic\n" + cert, "text after": cert + "synthetic\n",
+	} {
+		if err := try(authority); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, authority := range map[string]string{
+		"two, apart": "\n" + cert + "\n\n" + cert, "Windows lines": strings.ReplaceAll(cert, "\n", "\r\n"),
+	} {
+		if err := try(authority); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The operator's own file may hold more, as before.
+	file := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(file, []byte("synthetic\n"+cert+key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := vaultFixture(t, "https://vault.example", FileRef{"/token"})
+	cfg.Connections["vault"].Vault.CAFile = &CAFile{file}
+	if _, err := New(cfg); err != nil {
+		t.Errorf("the operator's file: %v", err)
 	}
 }
