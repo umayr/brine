@@ -92,8 +92,8 @@ for (const [theme, width, make] of [['dark', 1440, false], ['light', 390, true]]
 
     test('several apps are chosen, reviewed and made by keyboard', async ({ page }) => {
       await open(page, '/stacks/new');
-      await page.getByRole('button', { name: /^Bring in .*running$/ }).press('Enter');
-      const what = page.getByRole('region', { name: 'Bring in what runs' });
+      await page.locator('[data-way="running"]').press('Enter');
+      const what = page.locator('#new-running');
       for (const app of ['blog', 'lab', 'media', 'shop']) await expect(what.getByRole('checkbox', { name: app })).toBeChecked();
       expect(await fits(page)).toBe(true);
       await shot(page, 'list');

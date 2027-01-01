@@ -10,19 +10,17 @@
 {{if .NoApps}}<h1 class="sr-only">Dashboard</h1>{{else}}
 <div id="new-stack" class="new-stack" data-engine="{{.RuntimeEngine}}" data-schema="{{dillSchema}}" data-editor="{{static "vendor/editor.js"}}">
   <h1 class="ui-head-title">{{if .First}}What do you want to run?{{else}}New stack{{end}}</h1>
-  <div class="new-ways" role="group" aria-label="Other ways">
-    {{if .Bring}}<div>{{template "ui/opens-start" (dict "ID" "new-bring" "Attr" (attr "data-opens-one" "new"))}}{{icon "layers"}}<span>Bring in {{with .BringCount}}{{.}} {{end}}running</span></button></div>{{end}}
-    <div>{{template "ui/opens-start" (dict "ID" "new-compose" "Attr" (attr "data-opens-one" "new"))}}{{icon "file-text"}}<span>Paste Compose</span></button></div>
-    <div>{{template "ui/opens-start" (dict "ID" "new-git" "Open" (eq .Way "git") "Attr" (attr "data-opens-one" "new"))}}{{icon "git-branch"}}<span>Clone Git</span></button></div>
-    <div>{{template "ui/opens-start" (dict "ID" "new-pkl" "Attr" (attr "data-opens-one" "new"))}}{{icon "file-code"}}<span>Write Pkl</span></button></div>
+  <div class="ui-tabs" role="tablist" aria-label="Ways to make a stack">
+    {{range .Ways}}<button type="button" id="new-tab-{{.Name}}" role="tab" aria-controls="new-{{.Name}}" aria-selected="{{.Open}}" tabindex="{{if .Open}}0{{else}}-1{{end}}" data-way="{{.Name}}">{{.Label}}{{with .Count}} <span class="new-count">{{.}}</span>{{end}}</button>
+    {{end}}
   </div>
-  <div class="new-panels">
-    {{if .Bring}}<section id="new-bring" class="new-panel" aria-label="Bring in what runs" hidden>{{template "ui/new-bring" .Bring}}</section>{{end}}
-    <section id="new-compose" class="new-panel" aria-label="Paste Compose" hidden>{{template "ui/new-compose" .}}</section>
-    <section id="new-git" class="new-panel" aria-label="Clone Git"{{if ne .Way "git"}} hidden{{end}}>{{template "ui/new-git" .}}</section>
-    <section id="new-pkl" class="new-panel" aria-label="Write Pkl" hidden>{{template "ui/new-pkl" .}}</section>
-  </div>
-  {{template "ui/new-apps" .}}
+  {{range .Ways}}<section id="new-{{.Name}}" class="new-panel" role="tabpanel" aria-labelledby="new-tab-{{.Name}}"{{if not .Open}} hidden{{end}}>
+    {{- if eq .Name "catalog"}}{{template "ui/new-apps" $}}
+    {{- else if eq .Name "compose"}}{{template "ui/new-compose" $}}
+    {{- else if eq .Name "git"}}{{template "ui/new-git" $}}
+    {{- else if eq .Name "pkl"}}{{template "ui/new-pkl" $}}
+    {{- else}}{{template "ui/new-bring" $.Bring}}{{end}}</section>
+  {{end}}
 </div>
 <script src="{{static "new-stack.js"}}" type="module"></script>
 {{end}}

@@ -131,7 +131,7 @@ func TestBringingAnAppInShowsNamesAndSavesValues(t *testing.T) {
 	}
 	// The stack may have another name than the project it is brought in from.
 	offered := func() string { return f.send(f.as(owner, false, http.MethodGet, "/stacks/new")).Body.String() }
-	contains(t, offered(), `id="new-bring"`)
+	contains(t, offered(), `data-way="running"`)
 	form := bringForm("store")
 	form.Set("version", versionIn(t, f.send(f.submit(owner, "/web/compose/running", form)).Body.String()))
 	created := f.send(f.submit(owner, "/web/compose/running/stacks", form))
@@ -143,7 +143,7 @@ func TestBringingAnAppInShowsNamesAndSavesValues(t *testing.T) {
 		t.Fatal(values, err)
 	}
 	// Its containers run under Compose until the stack is deployed.
-	if body := offered(); strings.Contains(body, `id="new-bring"`) {
+	if body := offered(); strings.Contains(body, `data-way="running"`) {
 		t.Error("New stack offers what was brought in")
 	}
 	if strings.Contains(f.send(f.as(owner, false, http.MethodGet, "/web/containers")).Body.String(), "Bring shop into Brine") {

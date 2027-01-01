@@ -28,7 +28,7 @@ const pressEarly = page => page.evaluate(() => document.addEventListener('htmx:a
 test('the recipe of a Compose file', async ({ page }) => {
   const seen = watch(page);
   await page.goto(new URL('/stacks/new', recipes).href);
-  await page.getByRole('button', { name: 'Paste Compose' }).click();
+  await page.locator('[data-way="compose"]').click();
   const form = page.locator('#compose-source');
   await form.getByLabel('Name', { exact: true }).fill('early-compose');
   await form.getByRole('textbox', { name: 'Compose file' }).fill('services:\n  web:\n    image: example/web:1\n');
