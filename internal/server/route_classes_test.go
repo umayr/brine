@@ -88,6 +88,16 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{host}/{name}/update-rule/group": "owner",
 	"PUT /api/stacks/{host}/{name}/update-rule/group":  "owner",
 
+	"GET /api/routines":                           "viewer",
+	"GET /api/routines/{id}":                      "viewer",
+	"POST /api/routines":                          "owner",
+	"PUT /api/routines/{id}":                      "owner",
+	"DELETE /api/routines/{id}":                   "owner",
+	"POST /api/routines/{id}/plan":                "deployer",
+	"POST /api/routines/{id}/start":               "deployer",
+	"POST /api/routines/{id}/runs/{run}/continue": "deployer",
+	"POST /api/routines/{id}/runs/{run}/stop":     "deployer",
+
 	"GET /api/runs":              "viewer",
 	"GET /api/runs/{id}":         "viewer",
 	"POST /api/runs":             "owner",

@@ -27,6 +27,7 @@ import (
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
+	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/settingsfile"
@@ -56,6 +57,7 @@ type Deps struct {
 	Agents         *agents.Server
 	Groups         *groups.Service
 	Runs           *runs.Service
+	Routines       *routines.Service
 	Moves          *moves.Service
 	// RepositoryMoved is told of each stack a sync moved, so that its auto-deploy
 	// need not wait for its next pass.
@@ -161,7 +163,7 @@ func New(d Deps) (*Handler, error) {
 		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Auth", d.Auth == nil},
 		{"Audit", d.Audit == nil}, {"Deploys", d.Deploys == nil}, {"Secrets", d.Secrets == nil}, {"RegistryLogins", d.RegistryLogins == nil},
 		{"Destinations", d.Destinations == nil}, {"Repos", d.Repos == nil}, {"Catalogs", d.Catalogs == nil}, {"Agents", d.Agents == nil},
-		{"Groups", d.Groups == nil}, {"Versions", d.Versions == nil}, {"Runs", d.Runs == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""}, {"Fleet", d.Fleet == nil},
+		{"Groups", d.Groups == nil}, {"Versions", d.Versions == nil}, {"Runs", d.Runs == nil}, {"Routines", d.Routines == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""}, {"Fleet", d.Fleet == nil},
 	} {
 		if need.missing {
 			return nil, errors.New("the pages need " + need.what)

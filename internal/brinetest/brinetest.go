@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
+	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
@@ -36,6 +37,7 @@ type Parts struct {
 	Agents         *agents.Server
 	Groups         *groups.Service
 	Runs           *runs.Service
+	Routines       *routines.Service
 	Moves          *moves.Service
 	Versions       *history.History
 	// Names is to be given the handler once it is made: the parts name stacks by
@@ -79,6 +81,7 @@ func Open(dir string, stacks *store.FSStore, gr *git.Runner, on *deploys.Service
 		},
 		Groups:   groups.Open(filepath.Join(dir, "groups.json"), groups.Stacks(stacks, names)),
 		Runs:     runs.Open(filepath.Join(dir, "runs.json"), nil),
+		Routines: routines.Open(filepath.Join(dir, "routines.json"), nil),
 		Moves:    moves.Open(filepath.Join(dir, "moves"), nil),
 		Versions: versions,
 	}

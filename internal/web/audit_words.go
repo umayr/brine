@@ -176,6 +176,13 @@ var auditActions = map[string]string{
 	"request.unmatched": "Request to no page",
 	"static.request":    "Request to a static file",
 
+	"routine.continue": "Continue routine",
+	"routine.delete":   "Delete routine",
+	"routine.plan":     "Plan routine",
+	"routine.save":     "Save routine",
+	"routine.start":    "Start routine",
+	"routine.stop":     "Stop routine",
+
 	"run.delete": "Delete run",
 	"run.plan":   "Plan run",
 	"run.save":   "Save run",

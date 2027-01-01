@@ -42,8 +42,10 @@ var limitedTokenRoutes = map[string]auth.Right{
 	"DELETE /api/stacks/{host}/{name}/waiting":                  auth.RightDeploy,
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs":             auth.RightRead,
 	"GET /api/stacks/{host}/{name}/jobs/{job}/runs/{run}/log":   auth.RightRead,
-	"GET /api/runs":      auth.RightRead,
-	"GET /api/runs/{id}": auth.RightRead,
+	"GET /api/routines":                                         auth.RightRead,
+	"GET /api/routines/{id}":                                    auth.RightRead,
+	"GET /api/runs":                                             auth.RightRead,
+	"GET /api/runs/{id}":                                        auth.RightRead,
 
 	"GET /api/stacks/{host}/{name}/plan":     auth.RightPlan,
 	"POST /api/stacks/{host}/{name}/plan":    auth.RightPlan,
