@@ -43,6 +43,9 @@ func TestStarterBlocksAreValid(t *testing.T) {
 		if strings.Contains(block.Body, `volume = "`) {
 			body += "volumes {\n  [\"pgdata\"] {}\n  [\"redisdata\"] {}\n}\n"
 		}
+		if strings.Contains(block.Body, `/run/secrets/`) {
+			body += "secrets {\n  \"postgres-password\"\n}\n"
+		}
 		file := filepath.Join(t.TempDir(), "compose.pkl")
 		if err := os.WriteFile(file, []byte("amends \""+schema+"\"\n\nname = \"app\"\n\n"+body), 0o600); err != nil {
 			t.Fatal(err)
