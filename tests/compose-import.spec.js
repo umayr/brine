@@ -38,7 +38,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/web/stacks') creations++; });
 
     await page.goto(new URL('/stacks/new', base).href);
-    await page.getByRole('button', { name: 'Paste Compose' }).click();
+    await page.locator('[data-way="compose"]').click();
     const form = page.locator('#compose-source');
     const result = page.locator('#compose-result');
     await form.getByLabel('Name', { exact: true }).fill(name);
@@ -153,7 +153,7 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     const name = `compose-env-${width}`;
     await page.goto(new URL('/stacks/new', base).href);
-    await page.getByRole('button', { name: 'Paste Compose' }).click();
+    await page.locator('[data-way="compose"]').click();
     const form = page.locator('#compose-source');
     const result = page.locator('#compose-result');
     await form.getByLabel('Name', { exact: true }).fill(name);
@@ -214,7 +214,7 @@ for (const [label, width, theme, how] of [['chosen, wide', 1280, 'light', 'chose
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     const name = `quadlet-${how}`;
     await page.goto(new URL('/stacks/new', base).href);
-    await page.getByRole('button', { name: 'Paste Compose' }).click();
+    await page.locator('[data-way="compose"]').click();
     const form = page.locator('#compose-source');
     const result = page.locator('#compose-result');
     await form.getByLabel('Name', { exact: true }).fill(name);

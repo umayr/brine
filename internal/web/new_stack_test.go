@@ -73,7 +73,7 @@ func TestFirstStart(t *testing.T) {
 	}
 	testutil.OK(t, r.store.Delete("web"))
 	page := r.page("/")
-	for _, want := range []string{question, "Jellyfin", "Paste Compose", "Clone Git", "Write Pkl", `aria-current="page"`} {
+	for _, want := range []string{question, "Jellyfin", `data-way="compose"`, `data-way="git"`, `data-way="pkl"`, `aria-current="page"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("first start lacks %q", want)
 		}

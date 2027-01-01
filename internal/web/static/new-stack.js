@@ -2,6 +2,40 @@
 const page = document.getElementById('new-stack');
 const byId = id => document.getElementById(id);
 
+// ---------------------------------------------------------------- tabs
+
+const list = page.querySelector('[role="tablist"]');
+const tabs = [...list.querySelectorAll('[role="tab"]')];
+
+function choose(next) {
+  for (const tab of tabs) {
+    const chosen = tab === next;
+    tab.setAttribute('aria-selected', String(chosen));
+    tab.tabIndex = chosen ? 0 : -1;
+    byId(tab.getAttribute('aria-controls')).hidden = !chosen;
+  }
+  next.focus({ preventScroll: true });
+  if (next.dataset.way === 'pkl') attachPkl();
+  if (location.pathname !== '/stacks/new') return;
+  const url = new URL(location.href);
+  if (next === tabs[0]) url.searchParams.delete('source');
+  else url.searchParams.set('source', next.dataset.way);
+  history.replaceState(history.state, '', url);
+}
+
+list.addEventListener('click', event => {
+  const tab = event.target.closest('[role="tab"]');
+  if (tab) choose(tab);
+});
+list.addEventListener('keydown', event => {
+  const at = tabs.indexOf(event.target.closest('[role="tab"]'));
+  if (at < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (to === undefined) return;
+  event.preventDefault();
+  choose(tabs.at(to % tabs.length));
+});
+
 // ---------------------------------------------------------------- apps
 
 const formless = panel => !panel.querySelector('form');
@@ -22,7 +56,6 @@ document.addEventListener('click', event => {
   const opener = event.target.closest?.('#new-stack [data-opens-one]');
   if (opener?.getAttribute('aria-expanded') !== 'true') return;
   if (opener.dataset.form) readForm(opener, byId(opener.getAttribute('aria-controls')));
-  if (opener.getAttribute('aria-controls') === 'new-pkl') attachPkl();
 });
 
 // ---------------------------------------------------------------- bring in
@@ -331,3 +364,5 @@ byId('local-stack-name').addEventListener('input', event => {
   else mainText.value = text.slice(0, from) + safe + text.slice(from + named.length);
   named = safe;
 });
+
+if (!byId('new-pkl').hidden) attachPkl();
