@@ -214,6 +214,7 @@ func main() {
 	for _, item := range []struct{ stack, name, value string }{
 		{"", "APP_DOMAIN", "example.test"}, {"", "TIMEZONE", "UTC"},
 		{"homepage", "APP_DOMAIN", "homepage.example.test"},
+		{"homepage", "DATABASE_CONNECTION_POOL_MAX_SIZE", "50"},
 	} {
 		var id store.StackID // empty for a global variable
 		if item.stack != "" {
