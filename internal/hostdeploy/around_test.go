@@ -2,7 +2,9 @@ package hostdeploy
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -62,5 +64,29 @@ func TestTheKeeperPassesOverBeforeStop(t *testing.T) {
 	wait(t, run)
 	if got := f.lastReq.GetStopAnyway(); !slices.Equal(got, []string{"game", "web"}) {
 		t.Fatal(got)
+	}
+}
+
+// A job that runs in a service's container has no image of its own: a deploy
+// with one can be gone back to, and clean-up keeps what it ran.
+func TestAJobRunInAServiceNeedsNoImage(t *testing.T) {
+	t.Parallel()
+	s, agent, _ := diskRig(t)
+	agent.images = append(agent.images, "8")
+	rec := &Record{RequestID: strings.Repeat("8", 32), Stack: "hooked", StackID: "hooked", Host: "h", EngineID: "e1",
+		CreatedAt: time.Now(), State: StateRecorded, Outcome: OutcomeSucceeded,
+		Plan: encode(&agentapi.DeployPlan{
+			Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Id: diskImage("8"), Services: []string{"web"}}}},
+			Hooks:  []*agentapi.PlannedHook{{Phase: "beforeStop", Job: "save", Exec: true}, {Phase: "afterStart", Job: "open", Exec: true}},
+		}),
+		Result: encode(&agentapi.DeployResult{Resources: []*agentapi.ResourceResult{
+			{Resource: &agentapi.DeployResource{Kind: "container", Service: "web"}, State: "done", ImageId: diskImage("8")},
+		}})}
+	testutil.OK(t, s.Store.Save(rec))
+	if _, _, err := recordedImages(rec); err != nil {
+		t.Error("go back: ", err)
+	}
+	if got := ids(look(t, s).Kept()); !slices.Contains(got, "8") {
+		t.Error("clean-up does not keep it: ", got)
 	}
 }

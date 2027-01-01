@@ -225,7 +225,7 @@ func recordedImages(r *Record) (services, jobs map[string]string, err error) {
 	// pulls each time.
 	required := map[string]bool{}
 	for _, hook := range plan.GetHooks() {
-		if !hook.GetManual() {
+		if !hook.GetManual() && !hook.GetExec() {
 			required[hook.GetJob()] = true
 		}
 	}
