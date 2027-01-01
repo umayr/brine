@@ -134,6 +134,8 @@ type Config struct {
 	Watch func() bool
 	// GroupStacks are the stacks of a group, by identity.
 	GroupStacks func(group string) ([]string, error)
+	// Foundations are the identities of the stacks that start first, in order.
+	Foundations func() ([]string, error)
 	// Reliability is what the settings file names of it.
 	Reliability settingsfile.Reliability
 }

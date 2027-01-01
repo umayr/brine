@@ -122,6 +122,7 @@ var auditActions = map[string]string{
 	"draft.review":   "Review draft",
 
 	"files.settings":        "Change file access",
+	"foundations.set":       "Change foundations",
 	"git.credential.check":  "Check Git fingerprint",
 	"git.credential.delete": "Delete Git credential",
 	"git.credential.save":   "Save Git credential",

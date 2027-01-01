@@ -60,6 +60,7 @@ func TestFormat(t *testing.T) {
 		Groups:      map[string][]string{"home": {"files", "photos"}, "empty": {}},
 		Routines: map[string]settingsfile.Routine{"weekly": {Schedule: &settingsfile.Schedule{At: "04:00", Day: "sun", Zone: "Europe/Berlin"},
 			Steps: []settingsfile.Step{{Stop: []string{"local/files", "nas/photos"}, OnFailure: "continue"}, {Job: []string{"local/offsite/copy"}}}}},
+		Foundations: []string{"nas/dns", "nas/auth"},
 		Alerts: map[string]settingsfile.Alert{"chat": {Kind: "slack", WebhookURLFile: settingsfile.NotWritten},
 			"mail": {Kind: "email", Server: "smtp.example.com", From: "a@example.com", To: []string{"b@example.com"}}},
 		Destinations: map[string]settingsfile.Destination{"nas": {Kind: "restic", Address: "rest:https://nas.example.com/app",
@@ -83,7 +84,7 @@ func TestFormat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, text)
 	}
-	if !reflect.DeepEqual(out.Groups["home"], in.Groups["home"]) || !reflect.DeepEqual(*out.Git.SubmoduleHosts, hosts) ||
+	if !reflect.DeepEqual(out.Groups["home"], in.Groups["home"]) || !reflect.DeepEqual(out.Foundations, in.Foundations) || !reflect.DeepEqual(*out.Git.SubmoduleHosts, hosts) ||
 		*out.Updates.Check || *out.Updates.WaitDays != 0 || *out.Reliability.AlertAfter != wait || len(*out.Agents.Tools) != 0 ||
 		out.Destinations["nas"].Keep != 7 || out.Destinations["nas"].ReadBackEvery.Days() != 30 || out.Alerts["chat"].WebhookURLFile != "" ||
 		!reflect.DeepEqual(out.Warnings, in.Warnings) || !reflect.DeepEqual(out.Routines["weekly"].Schedule, in.Routines["weekly"].Schedule) ||
@@ -102,6 +103,16 @@ func writeTemp(t *testing.T, text string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestFoundationsAreReadInOrder(t *testing.T) {
+	f, err := load(t, "amends \"brine:settings\"\nfoundations {\n  \"nas/dns\"\n  \"nas/auth\"\n}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.Foundations, []string{"nas/dns", "nas/auth"}) {
+		t.Fatalf("foundations %q", f.Foundations)
+	}
 }
 
 func TestMistakes(t *testing.T) {

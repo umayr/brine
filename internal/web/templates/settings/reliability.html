@@ -28,6 +28,7 @@
   </fieldset></form>
   {{range .Without}}{{template "ui/alert" (dict "Level" "info" "Text" (printf "Not done on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reliability-without" ""))}}{{end}}
   {{end}}
+  {{template "foundations-row" .Foundations}}
   {{with .Zone}}
   <section aria-labelledby="zone-title">
     <h2 class="ui-section-title" id="zone-title">Job schedules</h2>

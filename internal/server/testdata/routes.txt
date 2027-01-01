@@ -33,6 +33,7 @@ GET /api/containers/	viewer	-	POST:/api/containers PUT:/api/containers PATCH:/ap
 GET /api/containers/{id}/	viewer	-	POST:/api/containers/{id} PUT:/api/containers/{id} PATCH:/api/containers/{id} DELETE:/api/containers/{id}
 GET /api/containers/{id}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/disk-usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/foundations	viewer	-	POST:405 PATCH:405 DELETE:405
 GET /api/groups	viewer	-	PUT:405 PATCH:405 DELETE:405
 GET /api/health	public	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/images/	viewer	-	POST:/api/images PUT:/api/images PATCH:/api/images DELETE:/api/images
@@ -279,6 +280,8 @@ POST /settings/catalogs	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/catalogs/{id}/refresh	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/catalogs/{id}/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/files	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/foundations	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/foundations/move	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/general	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /settings/general/brought-in	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /settings/general/network-range	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
@@ -416,6 +419,7 @@ POST /web/stacks/{host}/{name}/validate/saved	deployer	csrf	GET:405 PUT:405 PATC
 POST /web/stacks/{host}/{name}/version	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{host}/{name}/versions/clear	owner	csrf	GET:/web/stacks/{host}/{name}/versions/{number} PUT:405 PATCH:405 DELETE:405
 PUT /api/agent/drafts/{id}	nobody	-	POST:405 PATCH:405
+PUT /api/foundations	owner	csrf	POST:405 PATCH:405 DELETE:405
 PUT /api/groups/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 PUT /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}
 PUT /api/repositories/{id}/changes	owner	csrf	GET:405 POST:405 PATCH:405 DELETE:405

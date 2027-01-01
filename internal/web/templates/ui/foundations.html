@@ -1,0 +1,36 @@
+{{/* ui/foundations-row: the foundations row of Settings, Reliability. foundationsView. */ -}}
+{{define "foundations-row"}}
+<div class="ui-field-row" id="foundations-row" aria-labelledby="foundations-label">
+  <div class="ui-field-row-label"><label id="foundations-label" tabindex="0" data-tip="Start first, stop and update last">Foundations</label></div>
+  <div class="ui-field-row-control foundations">
+    {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Foundations not readable" "Role" "alert")}}
+    {{else}}
+    {{if .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" .Error "Role" "alert")}}{{end}}
+    <div role="status">{{with .Saved}}{{template "ui/alert" (dict "Level" "done" "Text" .)}}{{end}}</div>
+    {{if .Stacks}}<ol class="foundation-chips" aria-label="Foundations, in order">
+      {{range .Stacks}}<li>
+        <span class="ui-chip foundation-chip"><a href="/stacks/{{.At}}">{{.Name}}</a></span>
+        {{if not $.FromFile}}<form hx-post="/settings/foundations/move" hx-target="#foundations-row" hx-swap="outerHTML">
+          <input type="hidden" name="stack" value="{{.Value}}">
+          <button type="submit" id="foundation-up-{{.Name}}" name="to" value="up" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Name}} up"{{if .First}} aria-disabled="true"{{end}}>{{icon "arrow-up"}}</button>
+          <button type="submit" id="foundation-down-{{.Name}}" name="to" value="down" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Name}} down"{{if .Last}} aria-disabled="true"{{end}}>{{icon "arrow-down"}}</button>
+        </form>{{end}}
+      </li>{{end}}
+    </ol>{{end}}
+    {{if .FromFile}}{{template "ui/by-file"}}
+    {{else}}
+    <div>
+      {{template "ui/opens" (dict "ID" "foundations-choose" "Text" "Choose stacks" "Open" (not .Stacks))}}
+      <form id="foundations-choose"{{if .Stacks}} hidden{{end}} hx-post="/settings/foundations" hx-target="#foundations-row" hx-swap="outerHTML">
+        <div class="set-checks" role="group" aria-label="Stacks in foundations">
+          {{range .Stacks}}<label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.Value}}" checked> {{.Name}}</label>{{end}}
+          {{range .Others}}<label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.At}}"> {{.Name}}{{with .Host}} on {{.}}{{end}}</label>{{end}}
+        </div>
+        {{template "ui/save" (dict "Label" "Save stacks")}}
+      </form>
+    </div>
+    {{end}}
+    {{end}}
+  </div>
+</div>
+{{end}}
