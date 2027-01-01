@@ -323,7 +323,11 @@ func (s *FSRecipeStore) seed() error {
   environment {
     ["POSTGRES_DB"] = "mydb"
     ["POSTGRES_USER"] = "user"
-    ["POSTGRES_PASSWORD"] = "changeme"
+    ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/postgres-password"
+  }
+  // Declare the secret beside services: secrets { "postgres-password" }
+  secrets {
+    ["postgres-password"] { uid = 70; gid = 70; mode = 0o440 }
   }
   // Declare the volume beside services: volumes { ["pgdata"] {} }
   mounts {
