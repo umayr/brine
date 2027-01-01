@@ -6,7 +6,7 @@ const base = process.env.BRINE_FIXTURE_BASE_URL;
 test('new stack files can be added, selected and removed with the keyboard', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto(new URL('/stacks/new', base).href);
-  await page.getByRole('button', { name: 'Write Pkl' }).press('Enter');
+  await page.locator('[data-way="pkl"]').press('Enter');
   const files = page.getByRole('group', { name: 'Stack files' });
   const compose = files.getByRole('button', { name: 'compose.pkl', exact: true });
   const add = page.getByRole('button', { name: 'Add file', exact: true });

@@ -33,8 +33,8 @@ for (const [theme, width] of variants) {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to run?');
     await expect(page.getByRole('group', { name: 'Apps' }).getByRole('button', { name: /^Jellyfin/ })).toBeVisible();
     expect(await fits(page)).toBe(true);
-    await page.getByRole('button', { name: 'Bring in 3 running' }).press('Enter');
-    const what = page.getByRole('region', { name: 'Bring in what runs' });
+    await page.getByRole('tab', { name: 'Running 3' }).press('Enter');
+    const what = page.locator('#new-running');
     await expect(what.getByRole('checkbox', { checked: true })).toHaveCount(3);
     for (const app of ['blog', 'lab', 'shop']) await what.getByRole('checkbox', { name: app }).press('Space');
     await expect(what.getByRole('button', { name: 'Review 0' })).toBeDisabled();

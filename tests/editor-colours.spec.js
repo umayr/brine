@@ -71,7 +71,7 @@ test('plain files are coloured by their names, and saved as they are', async ({ 
 
   // New stack shows the button for its Pkl files only.
   await page.goto(new URL('/stacks/new', process.env.BRINE_FILES_BASE_URL).href);
-  await page.locator('[aria-controls="new-pkl"]').click();
+  await page.locator('[data-way="pkl"]').click();
   const blocks = page.locator('#pkl-source [data-blocks-button]');
   await expect(blocks).toBeVisible();
   await page.locator('#nf-add-file').click();
