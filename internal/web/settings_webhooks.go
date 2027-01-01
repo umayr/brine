@@ -109,11 +109,14 @@ func (h *settingsPages) webhooksPage(w http.ResponseWriter, r *http.Request) {
 		off = h.noWebhooks()
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	// Of strings, so it cannot fail.
+	holds, _ := json.Marshal(heldNotes)
 	h.render(w, "settings/webhooks.html", struct {
 		pageData
 		Off    string // why there is nothing to show
 		Switch featureSwitch
-	}{h.head(r, "settings"), off, h.switchOf(r, switches.Webhooks, h.Webhooks != nil)})
+		Holds  string // heldNotes, for the list of requests
+	}{h.head(r, "settings"), off, h.switchOf(r, switches.Webhooks, h.Webhooks != nil), string(holds)})
 }
 
 func (h *settingsPages) webhookRoutes(r router) {

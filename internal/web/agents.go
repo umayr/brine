@@ -302,6 +302,7 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 	default:
 		data.Review = review
 		_, data.ByPerson = review.Person()
+		data.Error = asProposal(data.ByPerson, data.Error)
 		data.Ref = h.refOf(review.StackID, review.Host, review.Stack)
 		data.ParentHref = stackHref(data.Ref)
 		if review.New {
@@ -309,7 +310,7 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 		}
 		data.Files = draftFiles(review.Before, review.After)
 		if data.Blocked = draftUnshown(data.Files); review.Blocked != nil {
-			data.Blocked = draftBlocked(review.Blocked, data.ByPerson)
+			data.Blocked = asProposal(data.ByPerson, draftBlocked(review.Blocked, data.ByPerson))
 			data.BlockedUnknown = errors.Is(review.Blocked, agents.ErrAccessUnread)
 		}
 		data.warn(data.Files, review.Marks)
@@ -323,6 +324,25 @@ func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status 
 	h.render(w, "drafts/review.html", data)
 }
 
+// asProposal is what is said of a draft, said of a person's proposal.
+func asProposal(byPerson bool, said string) string {
+	if !byPerson {
+		return said
+	}
+	return strings.NewReplacer(
+		"the draft was saved; read the stack again and save the draft anew", "this was proposed",
+		"the draft", "the proposal", "The draft", "The proposal", "this draft", "this proposal").Replace(said)
+}
+
+// draftWord is what an owner's page calls what waits for them: proposals where
+// every one of them is a person's.
+func draftWord(refs []drafts.Ref) string {
+	if len(refs) > 0 && !slices.ContainsFunc(refs, func(d drafts.Ref) bool { return !d.Person }) {
+		return "proposal"
+	}
+	return "draft"
+}
+
 // draftBlocked is why a draft cannot be accepted, for a person.
 func draftBlocked(err error, byPerson bool) string {
 	switch {
@@ -331,11 +351,11 @@ func draftBlocked(err error, byPerson bool) string {
 	case errors.Is(err, agents.ErrNoLevel):
 		return "They no longer have Propose for this stack. Discard it."
 	case errors.Is(err, agents.ErrSourceChanged):
-		again := "Have the agent save it again, or discard it."
+		since, again := "this draft was saved", "Have the agent save it again, or discard it."
 		if byPerson {
-			again = "Have them propose it again, or discard it."
+			since, again = "this was proposed", "Have them propose it again, or discard it."
 		}
-		return "The stack's files changed since this draft was saved. Below is the difference to them as they are now. " + again
+		return "The stack's files changed since " + since + ". Below is the difference to them as they are now. " + again
 	case errors.Is(err, agents.ErrNoStack):
 		return "The stack this draft is for is gone."
 	case errors.Is(err, agents.ErrGit):
@@ -355,6 +375,8 @@ type draftFindingsData struct {
 	// Accept with it; it is empty when the draft is another one by now.
 	Digest string
 	*agents.Findings
+	// ByPerson is as in draftPageData.
+	ByPerson                bool
 	Asks                    []draftAsk
 	Changes                 []hostChange
 	Quiet                   int
@@ -373,10 +395,13 @@ func (h *accountPages) draftFindings(w http.ResponseWriter, r *http.Request) {
 	audit.Quiet(r.Context())
 	r.Body = http.MaxBytesReader(w, r.Body, maxAgentForm)
 	data := draftFindingsData{ID: chi.URLParam(r, "id"), Digest: r.PostFormValue("digest")}
+	if d, err := h.Agents.Drafts.Get(data.ID); err == nil {
+		_, data.ByPerson = d.Person()
+	}
 	found, err := h.Agents.Findings(r.Context(), data.ID, data.Digest)
 	if err != nil {
 		audit.Failed(w)
-		data.Unchecked = draftError(err)
+		data.Unchecked = asProposal(data.ByPerson, draftError(err))
 		data.Error = sentence(data.Unchecked) + "."
 		if errors.Is(err, drafts.ErrChanged) || errors.Is(err, drafts.ErrNotFound) {
 			data.Digest = ""
@@ -418,7 +443,9 @@ func draftChanges(plan *agentapi.DeployPlan) (out []hostChange, quiet int) {
 		}
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
 		for _, f := range c.GetFields() {
-			ch.Fields = append(ch.Fields, hostField{Name: fieldLabel(f.GetName()), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
+			field := hostField{Name: fieldLabel(f.GetName()), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()}
+			field.sizes(f.GetName())
+			ch.Fields = append(ch.Fields, field)
 		}
 		out = append(out, ch)
 	}
@@ -587,7 +614,7 @@ func (h *accountPages) draftAttention(now time.Time) (items []attentionItem) {
 		id         store.StackID
 		name, host string // of a new stack, which has no ID yet
 	}
-	at := map[key]int{}
+	at, waiting := map[key]int{}, map[key][]drafts.Ref{}
 	for _, d := range all {
 		of := key{d.StackID, d.Stack, d.Host}
 		// A person who proposes again replaces their draft under its ID, and it
@@ -596,8 +623,9 @@ func (h *accountPages) draftAttention(now time.Time) (items []attentionItem) {
 		if d.Person {
 			occurrence += " " + d.Saved.Format(time.RFC3339Nano)
 		}
+		waiting[of] = append(waiting[of], d)
 		if i, ok := at[of]; ok {
-			items[i].Kind = "Drafts to review"
+			items[i].Kind = sentence(draftWord(waiting[of])) + "s to review"
 			items[i].occurrence = append(items[i].occurrence, occurrence)
 			continue
 		}
@@ -606,7 +634,7 @@ func (h *accountPages) draftAttention(now time.Time) (items []attentionItem) {
 		if d.StackID != "" {
 			about.Stack = h.atOf(d.Host, d.Stack)
 		}
-		items = append(items, attentionItem{Sev: attentionWarn, Title: h.label(&store.Stack{Name: d.Stack, Host: d.Host}), Kind: "Draft to review", Reason: "Saved by " + personName(d.Author) + ". It changes nothing until you accept it.",
+		items = append(items, attentionItem{Sev: attentionWarn, Title: h.label(&store.Stack{Name: d.Stack, Host: d.Host}), Kind: sentence(draftWord(waiting[of])) + " to review", Reason: "Saved by " + personName(d.Author) + ". It changes nothing until you accept it.",
 			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved", code: findings.DraftWaiting, about: about, sinceIs: findings.Happened, occurrence: []string{occurrence}})
 	}
 	for _, id := range damaged {

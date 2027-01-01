@@ -6,6 +6,8 @@
     status = $("#hooks-status"),
     health = $("#hooks-health");
   if (!view) return;
+  // Why a hold refused a request, by its reason code.
+  const holds = JSON.parse(view.dataset.holds || "{}");
   const esc = (v) =>
     String(v ?? "").replace(
       /[&<>"']/g,
@@ -552,7 +554,7 @@
                   r.outcome && r.outcome !== state
                     ? `outcome ${r.outcome}`
                     : "",
-                  r.reason,
+                  holds[r.reason] || r.reason,
                 ]
                   .filter(Boolean)
                   .join(" · ");

@@ -265,7 +265,7 @@ func TestEachPersonHasOneDraftOfTheirOwn(t *testing.T) {
 	if _, page := rig.read(pia, "/stacks/local/app?tab=compose"); !strings.Contains(page, `data-propose-word>Outdated<`) {
 		t.Error("it is not said to be outdated")
 	}
-	if _, page := rig.read(rig.owner, "/drafts/"+other.ID); !strings.Contains(page, "changed since this draft was saved") || !strings.Contains(page, "Have them propose it again") || strings.Contains(page, "/accept") {
+	if _, page := rig.read(rig.owner, "/drafts/"+other.ID); !strings.Contains(page, "changed since this was proposed") || !strings.Contains(page, "Have them propose it again") || strings.Contains(page, "/accept") {
 		t.Error("the review offers it, or speaks of an agent")
 	}
 	if w := rig.accept(other.ID); w.Code != 409 {
@@ -318,15 +318,15 @@ func TestAnOutdatedProposalIsShownAgainstTheFilesNow(t *testing.T) {
 	}
 }
 
-// A hidden "Draft to review" comes back when the person proposes something else,
+// A hidden "Proposal to review" comes back when the person proposes something else,
 // which keeps the draft's ID.
 func TestAHiddenDraftComesBackWhenProposedAgain(t *testing.T) {
 	t.Parallel()
 	rig := newLevelRig(t)
 	ola := rig.with("ola", "app", auth.LevelPropose)
 	d := rig.proposed(ola, "first", `"example.test/web:2"`)
-	const menu = `aria-label="Hide: app Draft to review"`
-	keys := rig.hideKeys(t, rig.owner, "app Draft to review")
+	const menu = `aria-label="Hide: app Proposal to review"`
+	keys := rig.hideKeys(t, rig.owner, "app Proposal to review")
 	if w := rig.hide(rig.owner, url.Values{"for": {"keep"}, "key": keys}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}

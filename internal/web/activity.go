@@ -286,6 +286,20 @@ type ActivityNameResolver interface {
 	ActivityNames() (stacks map[string]string, localTarget string, err error)
 }
 
+// heldNotes say why a hold on a stack's source refused a request, by
+// [hostdeploy.SourceHolds], in Activity and in the list of requests.
+var heldNotes = map[string]string{
+	"agent_source_not_planned": heldSince("an agent wrote the stack's source"),
+	"agent_source_unknown":     "Refused, because whether an agent wrote the stack's source cannot be read.",
+	"source_restored":          heldSince("an earlier version of the stack's files was restored"),
+	"source_proposed":          heldSince("a proposed change to the stack's files was accepted"),
+	"repository_moved":         heldSince("the stack's repository has another address, branch or folder"),
+}
+
+func heldSince(why string) string {
+	return "Refused, because " + why + " and no person has deployed it since."
+}
+
 // webhookRecords adapts incoming webhook requests (what a trigger asked for and
 // what it reported). A rejected request never started anything.
 func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []activityRecord {
@@ -341,19 +355,8 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			}
 		case "rejected":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Rejected before anything was started."
-			held := ""
-			switch {
-			case strings.HasPrefix(r.Reason, "agent_source_"):
-				held = "an agent wrote the stack's source"
-			case r.Reason == "source_restored":
-				held = "an earlier version of the stack's files was restored"
-			case r.Reason == "source_proposed":
-				held = "a proposed change to the stack's files was accepted"
-			case r.Reason == "repository_moved":
-				held = "the stack's repository has another address, branch or folder"
-			}
-			if held != "" {
-				rec.Note = "Refused, because " + held + " and no person has deployed it since."
+			if held := heldNotes[r.Reason]; held != "" {
+				rec.Note = held
 				if b.Action == "stop" {
 					rec.Note += " The app was not stopped and keeps running."
 				}

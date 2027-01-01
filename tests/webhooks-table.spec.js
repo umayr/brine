@@ -47,3 +47,15 @@ test('a read-only operator sees the list without management actions', async ({ b
   await expect(page.getByRole('button', { name: 'Add endpoint' })).toHaveCount(0);
   await context.close();
 });
+
+test('a request that a hold refused says why, not its code', async ({ browser }) => {
+  const { context, page } = await open(browser, 1440, inventory => ({
+    ...inventory, damaged_requests: 0,
+    requests: [{ id: 'held', idempotency_key: 'held-1', trigger_id: 'none', status: 'rejected', reason: 'source_proposed', binding: { action: 'deploy' }, updated_at: '2026-01-01T00:00:00Z' }],
+  }));
+  await page.getByRole('link', { name: 'Incoming', exact: true }).click();
+  const requests = page.getByRole('table', { name: 'Incoming requests' });
+  await expect(requests).toContainText('Refused, because a proposed change to the stack\'s files was accepted and no person has deployed it since.');
+  await expect(requests).not.toContainText('source_proposed');
+  await context.close();
+});

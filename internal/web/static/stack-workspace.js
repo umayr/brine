@@ -145,6 +145,9 @@
       if (!old || !next) return;
       const file = old.querySelector('.pk-tab[aria-pressed="true"]')?.dataset.file;
       const focused = old.contains(document.activeElement) ? document.activeElement.id : '';
+      // What a check said stays where it was.
+      const said = old.querySelector('#compose-diagnostic');
+      if (said) next.querySelector('#compose-diagnostic')?.replaceWith(said);
       old.replaceWith(next);
       window.htmx?.process(next);
       window.brineFormatTimes?.(next);

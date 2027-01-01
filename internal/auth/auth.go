@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -79,8 +80,10 @@ type Authenticator struct {
 	delay time.Duration // failed-login delay (tests set this to 0)
 	now   func() time.Time
 
-	mu        sync.Mutex
-	sessions  map[string]*session
+	mu       sync.Mutex
+	sessions map[string]*session
+	// ended are sessions that an access change ended: see noteEnded.
+	ended     map[string]endedSession
 	attemptMu sync.Mutex // independent of session operations
 	attemptTable
 	starts      attemptTable
@@ -116,6 +119,33 @@ type session struct {
 	// last asked to sign here. Authenticator.mu guards both.
 	adding    *addingFactor
 	challenge challenge
+}
+
+// endedSession is one that a change of a person's access ended, kept until it
+// would have expired so that what it sends next is recorded under their name. It
+// lets nobody in.
+type endedSession struct {
+	user    string
+	role    Role
+	expires time.Time
+}
+
+// noteEnded names whose session r was, where an access change ended it and r
+// asks for a change. r is refused all the same.
+func (a *Authenticator) noteEnded(r *http.Request) {
+	c, err := r.Cookie(SessionCookie)
+	if err != nil || !requiresCSRF(r.Method) {
+		return
+	}
+	a.mu.Lock()
+	ended, ok := a.ended[c.Value]
+	ok = ok && a.now().Before(ended.expires)
+	a.mu.Unlock()
+	if ok {
+		noteIdentity(r.Context(), "cookie", ended.user)
+		noteRole(r.Context(), ended.role)
+		noteRefusal(r.Context())
+	}
 }
 
 type ctxKey struct{}
@@ -182,6 +212,7 @@ func newAuthenticator(cfg Config) *Authenticator {
 		delay:        250 * time.Millisecond,
 		now:          time.Now,
 		sessions:     make(map[string]*session),
+		ended:        make(map[string]endedSession),
 		pending:      make(map[[sha256.Size]byte]*pendingSignIn),
 		attemptTable: attemptTable{attempts: make(map[string]*attempt)},
 		derivations:  make(chan struct{}, maxConcurrentDerivations),
@@ -273,6 +304,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
+		a.noteEnded(r)
 		signedOut(w, r)
 	})
 }
@@ -933,6 +965,7 @@ func (a *Authenticator) sessionFromRequest(r *http.Request) *session {
 // pruneLocked drops expired sessions. Callers must hold a.mu.
 func (a *Authenticator) pruneLocked() {
 	now := a.now()
+	maps.DeleteFunc(a.ended, func(_ string, s endedSession) bool { return !now.Before(s.expires) })
 	for id, sess := range a.sessions {
 		if !now.Before(sess.expires) {
 			a.endLocked(id, sess)

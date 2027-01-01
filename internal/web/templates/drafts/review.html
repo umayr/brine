@@ -1,17 +1,18 @@
 {{template "layout.html" .}}
 
-{{define "title"}}{{if .Review}}Draft for {{.Stack}}{{else}}Draft{{end}} — Brine{{end}}
+{{define "title"}}{{if .Review}}{{if .ByPerson}}Proposal{{else}}Draft{{end}} for {{.Stack}}{{else}}Draft{{end}} — Brine{{end}}
 {{define "back"}}{{if and .Review (not .New)}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Ref) "Label" .Stack)}}{{else}}{{template "ui/back" (dict "Href" "/attention" "Label" "Attention")}}{{end}}{{end}}
 
 {{define "frame"}} ui-app-read{{end}}
 {{define "content"}}
+{{- $it := "draft"}}{{$It := "Draft"}}{{if and .Review .ByPerson}}{{$it = "proposal"}}{{$It = "Proposal"}}{{end}}
 <div class="draft-page ui-flow">
   {{if .Damaged}}
   <div class="ui-head"><h1 class="ui-head-title">Draft</h1></div>
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>This draft cannot be read. It changed nothing, and can only be discarded.</span>{{template "ui/alert-end"}}
   {{else}}
-  <nav class="ui-crumbs" aria-label="Breadcrumb">{{if .New}}<a href="/attention">Attention</a>{{else}}<a href="/stacks">Stacks</a><span aria-hidden="true">/</span><a href="/stacks/{{.Ref}}">{{.Stack}}</a>{{end}}<span aria-hidden="true">/</span><span aria-current="page">Draft</span></nav>
-  <div class="ui-head"><h1 class="ui-head-title">{{if .New}}Draft of a new stack: {{.Stack}}{{else}}Draft for {{.Stack}}{{end}}</h1></div>
+  <nav class="ui-crumbs" aria-label="Breadcrumb">{{if .New}}<a href="/attention">Attention</a>{{else}}<a href="/stacks">Stacks</a><span aria-hidden="true">/</span><a href="/stacks/{{.Ref}}">{{.Stack}}</a>{{end}}<span aria-hidden="true">/</span><span aria-current="page">{{$It}}</span></nav>
+  <div class="ui-head"><h1 class="ui-head-title">{{if .New}}Draft of a new stack: {{.Stack}}{{else}}{{$It}} for {{.Stack}}{{end}}</h1></div>
   <div class="ui-statusline"><span>Saved by {{personName .Author}} {{template "stack-time" .Saved}}</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span>ends {{template "stack-time" .Expires}}</span></div>
   {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
   {{$blocked := "wrong"}}{{if .BlockedUnknown}}{{$blocked = "unknown"}}{{end}}
@@ -21,9 +22,9 @@
 
   {{if and .Review (not .Blocked)}}<form id="draft-accept" method="post" action="/drafts/{{.ID}}/accept" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="digest" value="{{.Digest}}"></form>{{end}}
   <form id="draft-discard" method="post" action="/drafts/{{.ID}}/discard" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>
-  <div class="ui-actions ui-bar ui-bar-actions" role="group" aria-label="Draft actions">
+  <div class="ui-actions ui-bar ui-bar-actions" role="group" aria-label="{{$It}} actions">
     {{if and .Review (not .Blocked)}}<button data-bar type="submit" form="draft-accept" class="ui-button ui-button-primary" disabled autocomplete="off" aria-describedby="draft-accept-check draft-accept-note">Accept</button>{{end}}
-    <button data-bar type="submit" form="draft-discard" class="ui-button ui-button-danger" data-confirm-title="Discard draft" data-confirm="Discard this draft? It cannot be brought back.">Discard</button>
+    <button data-bar type="submit" form="draft-discard" class="ui-button ui-button-danger" data-confirm-title="Discard {{$it}}" data-confirm="Discard this {{$it}}? It cannot be brought back.">Discard</button>
     {{if and .Review (not .Blocked)}}<span class="ui-cell-sub" id="draft-accept-check" role="status">Accept waits for the check below.</span>{{end}}
   </div>
   {{if .Review}}
@@ -31,20 +32,20 @@
   {{if or .Warnings .NotGiven .OwnFiles}}<section id="draft-warnings" aria-labelledby="draft-first">
     <h2 id="draft-first" class="ui-section-title">Look at this first</h2>
     {{with .Warnings}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "note" "Attr" (attr "id" "draft-marks"))}}<b>Lines that can do something else later than they do now</b>{{template "ui/alert-more"}}<ul>{{range .}}<li>{{.What}}: <code class="stack-break">{{.File}}{{if .Line}}:{{.Line}}{{end}}</code>{{with .Text}} <code class="stack-break">{{.}}</code>{{end}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}
-    {{with .NotGiven}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "note" "Attr" (attr "id" "draft-not-given"))}}<b>Variables not given</b>{{template "ui/alert-more"}}<span>The stack's saved files do not read {{range $i, $n := .}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}, so the draft is checked without. Once accepted, it gets {{if eq (len .) 1}}its value{{else}}their values{{end}}.</span>{{template "ui/alert-end"}}{{end}}
+    {{with .NotGiven}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "note" "Attr" (attr "id" "draft-not-given"))}}<b>Variables not given</b>{{template "ui/alert-more"}}<span>The stack's saved files do not read {{range $i, $n := .}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}, so the {{$it}} is checked without. Once accepted, it gets {{if eq (len .) 1}}its value{{else}}their values{{end}}.</span>{{template "ui/alert-end"}}{{end}}
     {{with .OwnFiles}}<div class="set-note" id="draft-own-files">It reads the stack's own files:<ul>{{range .}}<li><code class="stack-break">{{.File}}:{{.Line}}</code> reads <code class="stack-break">{{.Text}}</code></li>{{end}}</ul></div>{{end}}
   </section>{{end}}
   {{if not .Blocked}}<section aria-labelledby="draft-check">
     <h2 id="draft-check" class="ui-section-title">Check</h2>
-    <div id="draft-findings" data-digest="{{.Digest}}" hx-post="/drafts/{{.ID}}/review" hx-vals='{"digest":"{{.Digest}}"}' hx-trigger="load" hx-request='{"timeout":240000}' aria-live="polite"><p class="ui-note" role="status">Checking the draft and planning it on its host. Nothing is changed…</p></div>
+    <div id="draft-findings" data-digest="{{.Digest}}" data-word="{{$it}}" hx-post="/drafts/{{.ID}}/review" hx-vals='{"digest":"{{.Digest}}"}' hx-trigger="load" hx-request='{"timeout":240000}' aria-live="polite"><p class="ui-note" role="status">Checking the {{$it}} and planning it on its host. Nothing is changed…</p></div>
     <noscript><p class="ui-note">The check, the plan and Accept need JavaScript.</p></noscript>
   </section>{{end}}
   <section aria-labelledby="draft-files">
     <h2 id="draft-files" class="ui-section-title">Files</h2>
     {{template "ui/file-diffs" .Files}}
-    {{if not .Files}}<p class="ui-note">The stack's files are the same as the draft's.</p>{{end}}
+    {{if not .Files}}<p class="ui-note">The stack's files are the same as the {{$it}}'s.</p>{{end}}
   </section>
-  {{if .Others}}<section aria-labelledby="draft-others"><h2 id="draft-others" class="ui-section-title">Other drafts for this stack</h2><ul class="draft-others">{{range .Others}}<li><a href="/drafts/{{.ID}}">Saved by {{personName .Author}}</a> {{template "stack-time" .Saved}}</li>{{end}}</ul></section>{{end}}
+  {{if .Others}}<section aria-labelledby="draft-others"><h2 id="draft-others" class="ui-section-title">Other {{draftWord .Others}}s for this stack</h2><ul class="draft-others">{{range .Others}}<li><a href="/drafts/{{.ID}}">Saved by {{personName .Author}}</a> {{template "stack-time" .Saved}}</li>{{end}}</ul></section>{{end}}
   <script src="{{static "draft-review.js"}}" defer></script>
   {{end}}
 </div>

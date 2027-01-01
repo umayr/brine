@@ -142,10 +142,7 @@ func (h *deployPages) planDiff(rec *hostdeploy.Record, plan *agentapi.DeployPlan
 			if f.GetName() == "image_id" || f.GetName() == "image" {
 				field.nameImages(rec, func(id string) string { return refOf(ch.Service, id) })
 			}
-			if f.GetName() == "memLimit" || f.GetName() == "memReservation" {
-				field.Before, field.BeforeExact = sizeWords(field.Before)
-				field.After, field.AfterExact = sizeWords(field.After)
-			}
+			field.sizes(f.GetName())
 			ch.Fields = append(ch.Fields, field)
 		}
 		ch.addDefaults(c)
@@ -229,6 +226,14 @@ func (c *hostChange) oneImage() {
 	if image >= 0 && id >= 0 && len(c.Fields[id].IDs) > 0 && c.Fields[id].Before != c.Fields[id].After && c.Fields[image].Before != c.Fields[image].After {
 		c.Fields[image].IDs = c.Fields[id].IDs
 		c.Fields = slices.Delete(c.Fields, id, id+1)
+	}
+}
+
+// sizes says the bytes of a memory setting, named as Dill does, in words.
+func (f *hostField) sizes(name string) {
+	if name == "memLimit" || name == "memReservation" {
+		f.Before, f.BeforeExact = sizeWords(f.Before)
+		f.After, f.AfterExact = sizeWords(f.After)
 	}
 }
 
