@@ -45,7 +45,7 @@ func (s autoStatus) Label() string {
 	case "waiting":
 		return "Waiting for approval"
 	case "waits":
-		return webhooks.WaitWords(s.Job)
+		return webhooks.WaitWords(s.Job, s.Reason)
 	case "superseded":
 		return "Waiting for a person"
 	}

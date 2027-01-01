@@ -1,0 +1,11 @@
+{{/* What a "not now" asks, which ui.js fills: the title, a line for each app, and the button that goes ahead. */ -}}
+{{define "not-now-dialog"}}<template id="not-now-template"><dialog id="not-now-dialog" class="ui-dialog" aria-labelledby="not-now-title" aria-describedby="not-now-apps">
+  <div class="ui-dialog-panel">
+    <h2 id="not-now-title" class="ui-dialog-title"></h2>
+    <div id="not-now-apps"><p class="ui-dialog-text" data-not-now-app><bdi></bdi></p></div>
+    <div class="ui-dialog-actions">
+      <button type="button" id="not-now-cancel" class="ui-button ui-button-ghost" data-dialog-close autofocus>Cancel</button>
+      <button type="button" id="not-now-anyway" class="ui-button ui-button-primary" data-anyway></button>
+    </div>
+  </div>
+</dialog></template>{{end}}

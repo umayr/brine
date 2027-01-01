@@ -99,6 +99,16 @@ type IncomingRequest struct {
 // Waited reports whether the request has been held by a run of a job.
 func (r IncomingRequest) Waited() bool { return r.Status == StatusWaiting || !r.Resumed.IsZero() }
 
+// tooLate says why the request can no longer start at now. One that was asking
+// again after a "not now" ends for that.
+func (r IncomingRequest) tooLate(now time.Time) (reason string, late bool) {
+	reason, late = r.Binding.late(r.since(), now)
+	if r.Reason == ReasonNotNow {
+		reason = ReasonNotNow
+	}
+	return reason, late
+}
+
 // since is when the request's time to start counts from.
 func (r IncomingRequest) since() time.Time {
 	if r.Resumed.After(r.CreatedAt) {

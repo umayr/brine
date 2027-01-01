@@ -3,6 +3,7 @@ package deploys
 import (
 	"slices"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
@@ -33,7 +34,8 @@ func OperationOutcome(out hostdeploy.AutomateResult) (kind string, outcome webho
 	case hostdeploy.OutcomeDeclined:
 		// A failed preflight check is one Dill word worth keeping: it says what
 		// to fix. It is not retried.
-		if rec.Reason == "check_failed" {
+		// So is "not now", which no alert is made of.
+		if rec.Reason == "check_failed" || rec.Reason == host.ReasonNotNow {
 			return "operation.rejected", "unavailable", "none", string(rec.Reason)
 		}
 		return "operation.rejected", "unavailable", "none", "target_declined"

@@ -8,9 +8,13 @@ import (
 	"time"
 )
 
-// WaitWords is what is said of work that waits for job.
-func WaitWords(job string) string {
-	if job == "" {
+// WaitWords is what is said of work that waits for job, or to ask again for the
+// reason not_now.
+func WaitWords(job, reason string) string {
+	switch {
+	case reason == ReasonNotNow:
+		return "Waits: not now"
+	case job == "":
 		return "Waits for a job"
 	}
 	return "Waits for job " + job
@@ -27,10 +31,16 @@ func (s *requests) RequestWaits(ctx context.Context, id string) (bool, error) {
 }
 
 // ResumeWaiting queues a waiting request again, to be claimed, admitted and run
-// as it was the first time. It is ErrConflict for one that is not waiting.
-func (s *requests) ResumeWaiting(ctx context.Context, id string) error {
+// as it was the first time, reason being what it waited for. It is ErrConflict
+// for one that is not waiting.
+func (s *requests) ResumeWaiting(ctx context.Context, id, reason string) error {
 	e := s.changeWaiting(ctx, id, func(tx *sql.Tx, r *IncomingRequest) error {
-		r.Status, r.Reason, r.Job, r.Resumed = StatusAccepted, ReasonJobWaiting, "", r.UpdatedAt
+		// Asking again every few minutes gives a "not now" no new time to be
+		// late in.
+		if reason != ReasonNotNow || r.Resumed.IsZero() {
+			r.Resumed = r.UpdatedAt
+		}
+		r.Status, r.Reason, r.Job = StatusAccepted, reason, ""
 		return nil
 	})
 	return e

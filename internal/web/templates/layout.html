@@ -153,6 +153,7 @@
 </dialog>
 
 <div id="chord-hint" class="ui-chord" role="status" aria-live="polite" hidden></div>
+{{template "not-now-dialog"}}
 
 <script>
   // Relative timestamps: exact time on hover (title), focus and tap (sibling .exact-time).
@@ -368,6 +369,7 @@
   document.addEventListener('htmx:responseError', event => {
     const { elt, xhr, requestConfig } = event.detail;
     if (elt.closest('[data-tell], [data-failed-template]')) return;
+    if (xhr.getResponseHeader('X-Brine-Not-Now')) return; // a dialog says it (ui.js)
     const pressed = requestConfig.triggeringEvent?.submitter || (requestConfig.triggeringEvent?.isTrusted ? elt : null);
     const name = pressed && (elt.dataset.ask || pressed.getAttribute('aria-label') || pressed.innerText || '').trim();
     const said = /^text\/plain/.test(xhr.getResponseHeader('Content-Type')) ? xhr.responseText.trim() : '';

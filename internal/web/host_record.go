@@ -73,6 +73,11 @@ type hostRecordView struct {
 	// PlanAgain are the values of a new plan of a request that a job kept from
 	// being carried out, whose review cannot be sent again.
 	PlanAgain map[string]string
+	// Asked are the lines of the apps that said not now, and NotNow is the
+	// dialog that goes ahead anyway, for the page that sent the request. The
+	// lines are containers' own text.
+	Asked  []string
+	NotNow *notNowAsked
 	// HasLogs is whether a failed request left containers whose logs tell more:
 	// one that changed nothing left none of its own.
 	HasLogs              bool
@@ -205,6 +210,9 @@ func (h *deployPages) recordViewNamed(rec *hostdeploy.Record, records []*hostdep
 	if held := rec.JobsDeclined(); held != nil && !hostdeploy.IsJob(rec.ActionName()) {
 		v.Why = jobsRunning(held.JobNames()) + " Nothing was changed."
 		v.PlanAgain = planAgain(rec)
+	}
+	if held := rec.NotNowDeclined(); held != nil && !hostdeploy.IsJob(rec.ActionName()) {
+		v.askedFirst(rec, held.Asked)
 	}
 	if v.Level == levelWrong && rec.Outcome != hostdeploy.OutcomeSucceeded {
 		v.Brief = v.mainReason(rec)
@@ -374,7 +382,7 @@ func (v *hostRecordView) limit(m may) {
 	v.CanCancel = v.CanCancel && m.CanRun()
 	v.RunJob = v.RunJob && m.CanRun()
 	if !m.CanRun() {
-		v.PlanAgain = nil
+		v.PlanAgain, v.NotNow = nil, nil
 	}
 	v.CanGoBack = v.CanGoBack && m.CanRun()
 	v.CanFence = v.CanFence && m.CanOwn()
@@ -570,4 +578,16 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 		v.limit(mayOf(r))
 	}
 	h.render(w, "host-history", data)
+}
+
+// askedFirst says which apps said not now to rec, and has the dialog for a
+// person's own request.
+func (v *hostRecordView) askedFirst(rec *hostdeploy.Record, asked []hostdeploy.NotNow) {
+	v.PlanAgain = planAgain(rec)
+	for _, n := range asked {
+		v.Asked = append(v.Asked, n.Service+": "+n.Words())
+	}
+	if rec.PlannedBy != hostdeploy.AutomaticPlanner {
+		v.NotNow = newNotNowAsked(asked, anywayVerb(rec))
+	}
 }

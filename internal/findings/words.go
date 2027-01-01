@@ -156,6 +156,9 @@ func OutcomeReason(rec *hostdeploy.Record) string {
 	if held := rec.JobsDeclined(); held != nil && len(held.Runs) > 0 {
 		return held.Error() + " Nothing was changed."
 	}
+	if held := rec.NotNowDeclined(); held != nil {
+		return held.Error() + " Nothing was changed."
+	}
 	res := hostdeploy.ResultOf(rec)
 	said := res.GetDetail()
 	for _, c := range res.GetChecks() {

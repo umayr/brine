@@ -93,7 +93,9 @@ func (s *Service) Keep(ctx context.Context, id store.StackID, action hostdeploy.
 			return ErrStoppedByPerson // none named would be all of them
 		}
 	}
-	out, err := s.automate(ctx, id, hostdeploy.PlanInput{Actor: keeperActor, Action: action, Services: services, NoDeps: alone}, nil)
+	out, err := s.automate(ctx, id, hostdeploy.PlanInput{Actor: keeperActor, Action: action, Services: services, NoDeps: alone,
+		// A broken app would never say yes.
+		SendOptions: hostdeploy.SendOptions{Unasked: true}}, nil)
 	if held := hostdeploy.HeldBy(out, err); held != nil {
 		return held
 	}

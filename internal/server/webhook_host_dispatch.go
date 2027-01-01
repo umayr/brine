@@ -251,7 +251,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, re
 		if out.Sent {
 			d.settleRule(runCtx, t, request, out.Record)
 		}
-		waits, err := d.hold(runCtx, st, t, request, held.Runs, "")
+		waits, err := d.hold(runCtx, st, t, request, held, "")
 		if err != nil {
 			return run.refuse(d.s.deploys.Reason(err))
 		}
