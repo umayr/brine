@@ -14,8 +14,8 @@
 <dialog id="places-sheet" class="ui-sheet" aria-label="More pages">
   <div class="ui-sheet-in" tabindex="-1" autofocus>
     {{if .Opens "/resources"}}<a class="ui-sheet-row" href="{{.At "/resources"}}" {{if eq .Section "resources"}}aria-current="page"{{end}}>Resources</a>{{end}}
-    <a class="ui-sheet-row" href="/settings" {{if or (eq .Page "settings") (eq .Page "variables") (eq .Page "repositories")}}aria-current="page"{{end}}>Settings</a>
     {{template "ui/more-pages" (dict "Of" . "Class" "ui-sheet-row")}}
+    <a class="ui-sheet-row" href="/settings" {{if or (eq .Page "settings") (eq .Page "variables") (eq .Page "repositories")}}aria-current="page"{{end}}>Settings</a>
     <hr>
     {{template "ui/dark-mode" "ui-sheet-row"}}
     {{if .AuthEnabled}}
