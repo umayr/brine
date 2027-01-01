@@ -13,8 +13,8 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -76,8 +76,8 @@ func fakeInfisicalServer(t *testing.T) (endpoint, caPem string) {
 }
 
 type providerFormFixture struct {
-	f                       *classFixture
-	vaultURL, vaultCA       string
+	f                         *classFixture
+	vaultURL, vaultCA         string
 	infisicalURL, infisicalCA string
 }
 
