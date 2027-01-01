@@ -4,6 +4,7 @@ DELETE /api/images/{id}	owner	csrf	GET:405 POST:405 PUT:405 PATCH:405
 DELETE /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}
 DELETE /api/repositories/{id}	owner	csrf	POST:405 PUT:405 PATCH:405
 DELETE /api/routines/{id}	owner	csrf	POST:405 PATCH:405
+DELETE /api/routines/{id}/webhook	owner	csrf	GET:405 PUT:405 PATCH:405
 DELETE /api/runs/{id}	owner	csrf	POST:405 PATCH:405
 DELETE /api/stacks/{host}/{name}/	owner	csrf	POST:/api/stacks/{host}/{name} PATCH:/api/stacks/{host}/{name}
 DELETE /api/stacks/{host}/{name}/change	owner	csrf	POST:405 PUT:405 PATCH:405
@@ -211,9 +212,11 @@ POST /api/repositories/{id}/switch	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/repositories/{id}/sync	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/routines	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/routines/{id}/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/routines/{id}/runs/{run}/answer	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/routines/{id}/runs/{run}/continue	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/routines/{id}/runs/{run}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/routines/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/routines/{id}/webhook	owner	csrf	GET:405 PUT:405 PATCH:405
 POST /api/runs	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /api/runs/{id}/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /api/runs/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405

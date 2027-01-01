@@ -97,6 +97,9 @@ var routeClasses = map[string]string{
 	"POST /api/routines/{id}/start":               "deployer",
 	"POST /api/routines/{id}/runs/{run}/continue": "deployer",
 	"POST /api/routines/{id}/runs/{run}/stop":     "deployer",
+	"POST /api/routines/{id}/runs/{run}/answer":   "deployer",
+	"POST /api/routines/{id}/webhook":             "owner",
+	"DELETE /api/routines/{id}/webhook":           "owner",
 
 	"GET /api/runs":              "viewer",
 	"GET /api/runs/{id}":         "viewer",

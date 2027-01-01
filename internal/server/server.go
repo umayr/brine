@@ -363,7 +363,7 @@ func (s *Server) work() {
 	}
 	s.workers.start("the alerts of what needs attention", func(ctx context.Context) { s.alertFindings(ctx, findingAlertsInterval) })
 	s.workers.start("a run", func(ctx context.Context) { s.runs.Schedule(ctx); s.runs.Wait() })
-	s.workers.start("a routine", func(ctx context.Context) { s.routines.Schedule(ctx); s.routines.Wait() })
+	s.workers.start("a routine", func(ctx context.Context) { s.routines.Resume(ctx); s.routines.Schedule(ctx); s.routines.Wait() })
 	s.workers.start("a move", s.moves.Run)
 	s.workers.start("the waiting for jobs", s.deploys.RunWaits)
 	s.workers.start("the scheduled jobs", s.deploys.RunSchedules)

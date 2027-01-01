@@ -7,6 +7,7 @@ package routines
 import (
 	"time"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -31,6 +32,7 @@ var Actions = []string{Deploy, Update, Restart, Stop, Start, Backup, Job}
 const (
 	StopHere = "stop"     // nothing more is sent
 	GoOn     = "continue" // the next stack, and the next step
+	Ask      = "ask"      // the run waits until a person says what to do
 )
 
 // Bounds. The whole file is rewritten at every change, which these keep small.
@@ -94,6 +96,9 @@ const (
 	// Skipped is a scheduled time that passed without a run, and a stack that an
 	// update leaves stopped.
 	Skipped State = "skipped"
+	// Asking is a run that waits, without a time limit, for a person to say what
+	// follows an item that did not succeed.
+	Asking State = "asking"
 )
 
 // The states of an item, besides Planned, Running, Failed and Skipped.
@@ -113,6 +118,16 @@ type Cause string
 const (
 	ByPerson   Cause = "person"
 	BySchedule Cause = "schedule"
+	// ByWebhook is a request to the routine's address. It runs as a schedule
+	// does.
+	ByWebhook Cause = "webhook"
+)
+
+// The answers to an asking run.
+const (
+	Again = "again" // plan that item again, and send it if it does the same
+	Skip  = "skip"  // leave it as it ended, and go on
+	End   = "stop"  // stop the run
 )
 
 // Person is who plans and starts a run by hand.
@@ -121,6 +136,17 @@ type Person struct {
 	By, Name, Via string
 	// Below is the role of an account below owner.
 	Below string
+	// Grant is kept to ask, after a restart, what the person may do by then. It
+	// holds no secret.
+	Grant auth.Grant `json:",omitzero"`
+}
+
+// Question is what an asking run waits for an answer to. It stays after the
+// answer, so that the next question of the run has another number.
+type Question struct {
+	Number int `json:"number"`
+	// Item is the index of the item that did not succeed.
+	Item int `json:"item"`
 }
 
 // Run is one time that a routine was planned or run. Its items are those of all
@@ -136,6 +162,7 @@ type Run struct {
 	Ended     time.Time `json:"ended,omitzero"`
 	State     State     `json:"state"`
 	Reason    string    `json:"reason,omitempty"`
+	Question  Question  `json:"question,omitzero"`
 	Items     []Item    `json:"items"`
 }
 
@@ -166,6 +193,11 @@ type Item struct {
 	Changes []string `json:"changes,omitempty"`
 	// Crashed is set on an update of a stack that had crashed.
 	Crashed bool `json:"crashed,omitempty"`
+	// Passed is set once the run has gone on from the item.
+	Passed bool `json:"passed,omitempty"`
+	// Reviewed is what the reviewed plan would do, in Brine's own form, to hold
+	// a later plan against.
+	Reviewed string `json:"reviewed,omitempty"`
 }
 
 // View is a routine with its runs, newest first.
@@ -174,13 +206,19 @@ type View struct {
 	Runs []Run `json:"runs"`
 }
 
-// Active reports whether Brine is working on the run.
-func (r Run) Active() bool { return r.State == Planning || r.State == Running }
+// Active reports whether the run has not ended: Brine is working on it, or it
+// asks.
+func (r Run) Active() bool { return r.State == Planning || r.State == Running || r.State == Asking }
 
 // CanContinue reports whether what is left of the run can be planned again: it
 // did not get to its end, or something in it failed.
 func (r Run) CanContinue() bool {
 	return r.State == Failed || r.State == Stopped || r.State == Interrupted
+}
+
+// short is an item that ended without doing what it was for.
+func (i Item) short() bool {
+	return i.State == Failed || i.State == Refused || i.State == Unknown || i.State == Waiting
 }
 
 // Settled is an item that lets the routine go on whatever its step says.

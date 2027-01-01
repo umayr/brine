@@ -193,7 +193,7 @@ func (h *homePages) heldAttention(ctx context.Context, stacks []auth.BoundStack,
 	}
 	// The same whatever Brine has, so that it tells nothing of it.
 	for _, source := range []findings.Source{findings.SourceOtherStacks, findings.SourceHosts, findings.SourceDisk, findings.SourceTriggers,
-		findings.SourceDeliveries, findings.SourceAlerts, findings.SourceBackups, findings.SourceAudit, findings.SourceDrafts, findings.SourcePeople,
+		findings.SourceDeliveries, findings.SourceAlerts, findings.SourceBackups, findings.SourceAudit, findings.SourceDrafts, findings.SourcePeople, findings.SourceRoutines,
 		findings.SourceSwitches} {
 		unjudged = append(unjudged, findings.Unjudged{Source: source, Why: findings.WhyNotToToken})
 	}

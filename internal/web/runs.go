@@ -145,8 +145,14 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 	return h.Runs.Save(run)
 }
 
+// runPerson is person as a run over a group keeps it.
+func runPerson(r *http.Request) runs.Person {
+	p := person(r)
+	return runs.Person{By: p.By, Name: p.Name, Via: p.Via, Below: p.Below}
+}
+
 func (h *runPages) startRun(r *http.Request, id, execution string) error {
-	return h.Runs.Start(r.Context(), id, execution, runs.Person(person(r)), h.Auth.Standing(r, auth.RoleDeployer))
+	return h.Runs.Start(r.Context(), id, execution, runPerson(r), h.Auth.Standing(r, auth.RoleDeployer))
 }
 
 // ---------------------------------------------------------------- words
@@ -581,7 +587,7 @@ func (h *runPages) runPlanForm(w http.ResponseWriter, r *http.Request) {
 	}
 	id := chi.URLParam(r, "id")
 	h.runAction(w, r, "/runs/"+id, func() error {
-		_, err := h.Runs.Plan(r.Context(), id, runs.Person(person(r)))
+		_, err := h.Runs.Plan(r.Context(), id, runPerson(r))
 		return err
 	})
 }
@@ -685,7 +691,7 @@ func (h *runPages) runPlanAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleDeployer) {
 		return
 	}
-	e, err := h.Runs.Plan(r.Context(), chi.URLParam(r, "id"), runs.Person(person(r)))
+	e, err := h.Runs.Plan(r.Context(), chi.URLParam(r, "id"), runPerson(r))
 	if err != nil {
 		runsError(w, err)
 		return

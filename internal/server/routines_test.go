@@ -309,7 +309,7 @@ func TestRoutineStepsThroughTheQueue(t *testing.T) {
 	m := step(tr, routines.Stop).On[0]
 	send := func(action string, before routines.Before) routines.Item {
 		var sent string
-		got := does.Schedule(t.Context(), routine, m, routines.Item{Action: action, ID: m.Stack}, before, func(id string) bool { sent = id; return true })
+		got := does.Schedule(t.Context(), routine, m, routines.Item{Action: action, ID: m.Stack}, before, func(it routines.Item) bool { sent = it.RequestID; return true })
 		if got.State == routines.Succeeded && !strings.HasPrefix(sent, "req_") {
 			t.Errorf("%s was not queued: %q", action, sent)
 		}

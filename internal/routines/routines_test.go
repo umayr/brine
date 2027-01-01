@@ -1,8 +1,10 @@
 package routines
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -27,6 +29,15 @@ type fake struct {
 	befores     []Before
 	missed      []string
 	during      func()
+	// world is what the host has been sent, by request ID; nil where a test
+	// does not ask. at is called at each point of a send.
+	world map[string]bool
+	at    func(point string, it Item)
+	// ran is how each item was run: "apply" or "schedule".
+	ran    []string
+	asked  []Question
+	gone   bool
+	awaits int
 }
 
 func key(it Item) string { return it.Action + " " + string(it.ID) }
@@ -44,17 +55,34 @@ func (f *fake) Plan(_ context.Context, _ Person, _ Target, it Item, _ Before) It
 
 func (f *fake) Discard(it Item) { f.discarded = append(f.discarded, it.RequestID) }
 
-func (f *fake) Apply(_ context.Context, _ Person, _ Target, it Item, before Before, sent func(string) bool) Item {
+func (f *fake) Apply(ctx context.Context, who Person, m Target, it Item, before Before, sent func(Item) bool) Item {
+	f.ran = append(f.ran, "apply "+who.Name)
+	return f.run(it, before, sent)
+}
+
+func (f *fake) run(it Item, before Before, sent func(Item) bool) Item {
+	point := func(name string) {
+		if f.at != nil {
+			f.at(name, it)
+		}
+	}
 	id := "id-" + key(it)
-	if !sent(id) {
+	point("entry")
+	it.RequestID = id
+	if !sent(it) {
 		it.State = NotRun
 		return it
+	}
+	point("named")
+	if f.world != nil {
+		f.world[id] = true
 	}
 	f.sent, f.befores = append(f.sent, key(it)), append(f.befores, before)
 	if f.during != nil {
 		f.during()
 	}
-	it.State, it.RequestID = Succeeded, id
+	point("sent")
+	it.State = Succeeded
 	if state := f.apply[key(it)]; state != "" {
 		it.State = state
 	}
@@ -64,13 +92,29 @@ func (f *fake) Apply(_ context.Context, _ Person, _ Target, it Item, before Befo
 	return it
 }
 
-func (f *fake) Schedule(_ context.Context, _ Routine, m Target, it Item, before Before, sent func(string) bool) Item {
-	return f.Apply(context.Background(), Person{}, m, it, before, sent)
+func (f *fake) Schedule(_ context.Context, _ Routine, _ Target, it Item, before Before, sent func(Item) bool) Item {
+	f.ran = append(f.ran, "schedule")
+	return f.run(it, before, sent)
 }
 
+func (f *fake) Await(_ context.Context, it Item) Item {
+	f.awaits++
+	it.State = Succeeded
+	return it
+}
+
+func (f *fake) Resume(ctx context.Context, _ Person) (context.Context, bool) { return ctx, !f.gone }
+
+func (f *fake) Asked(_ context.Context, _ Routine, run Run) { f.asked = append(f.asked, run.Question) }
+
 func (f *fake) Outcome(_ context.Context, it Item) Item {
-	if f.outcome != "" {
+	switch {
+	case f.outcome != "":
 		it.State = f.outcome
+	case f.world != nil && f.world[it.RequestID]:
+		it.State = Running // as a record that is not final
+	case f.world != nil:
+		it.State = NotRun
 	}
 	return it
 }
@@ -434,28 +478,129 @@ func TestAnUnknownOutcomeIsContinuedOnlyWithAnAnswer(t *testing.T) {
 	}
 }
 
-func TestARestartInterruptsAndNeverGoesOn(t *testing.T) {
-	f := &fake{}
-	s, path := open(t, f)
-	r := save(t, s, step(Restart, GoOn, "a", "b"))
-	run := planned(t, s, r.ID)
-	var later []byte
-	f.during = func() {
-		if later == nil {
-			later, _ = os.ReadFile(path)
+// At each point of a send, for a run started by hand and one of a schedule:
+// Brine stops there, opens what is written and goes on.
+func TestNothingIsSentTwiceAfterARestart(t *testing.T) {
+	for _, cause := range []Cause{ByPerson, BySchedule} {
+		for _, point := range []string{"entry a", "named a", "sent a", "entry b", "named b", "sent b", "end"} {
+			t.Run(string(cause)+" "+point, func(t *testing.T) {
+				f := &fake{world: map[string]bool{}}
+				s, path := open(t, f)
+				now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+				s.now = func() time.Time { return now }
+				r, err := s.Save(Routine{Name: "n", Steps: []Step{step(Restart, "", "a", "b")}, Schedule: &webhooks.DailySchedule{At: "02:00", Zone: "UTC"}})
+				must(t, err)
+				var file []byte
+				var world map[string]bool
+				var sent []string
+				keep := func() {
+					file, err = os.ReadFile(path)
+					must(t, err)
+					world, sent = maps.Clone(f.world), slices.Clone(f.sent)
+				}
+				f.at = func(p string, it Item) {
+					if p+" "+string(it.ID) == point {
+						keep()
+					}
+				}
+				if cause == ByPerson {
+					started(t, s, r.ID)
+				} else {
+					now = now.Add(2 * time.Hour)
+					s.due(context.Background())
+					s.Wait()
+				}
+				if point == "end" {
+					// Every item is written down, and the end of the run is not.
+					keep()
+					file = bytes.Replace(file, []byte(`"state":"done"`), []byte(`"state":"running"`), 1)
+				}
+				if file == nil {
+					t.Fatal("the point was not reached")
+				}
+				must(t, os.WriteFile(path, file, 0o600))
+				f.at, f.world, f.sent, f.ran = nil, world, sent, nil
+				again := Open(path, f)
+				t.Cleanup(func() { again.Stop(); again.Wait() })
+				again.Resume(context.Background())
+				got := latest(t, again, r.ID)
+				if got.State != Done || !slices.Equal(states(got), []State{Succeeded, Succeeded}) {
+					t.Fatalf("%s %v", got.State, states(got))
+				}
+				if !slices.Equal(f.sent, []string{"restart a", "restart b"}) {
+					t.Errorf("sent %v", f.sent)
+				}
+				for _, how := range f.ran {
+					if (how == "schedule") != (cause == BySchedule) {
+						t.Errorf("a %s run went on by %s", cause, how)
+					}
+				}
+			})
 		}
 	}
-	must(t, s.Start(context.Background(), r.ID, run.ID, alice, yes))
-	s.Wait()
-	// The file as it was while the first item was in flight: its request is
-	// asked how it ended, and the second is never sent.
-	must(t, os.WriteFile(path, later, 0o600))
-	f.sent, f.outcome = nil, Succeeded
-	again := Open(path, f)
-	got := latest(t, again, r.ID)
-	if want := []State{Succeeded, NotRun}; got.State != Interrupted || !slices.Equal(states(got), want) || len(f.sent) != 0 {
-		t.Fatalf("%s %v sent %v", got.State, states(got), f.sent)
+}
+
+func TestWhatDoesNotGoOnAfterARestart(t *testing.T) {
+	// The file as it was while the first item was in flight.
+	stopped := func(t *testing.T, f *fake) (*Service, string) {
+		s, path := open(t, f)
+		r := save(t, s, step(Restart, GoOn, "a", "b"))
+		run := planned(t, s, r.ID)
+		var later []byte
+		f.during = func() {
+			if later == nil {
+				later, _ = os.ReadFile(path)
+			}
+		}
+		must(t, s.Start(context.Background(), r.ID, run.ID, alice, yes))
+		s.Wait()
+		must(t, os.WriteFile(path, later, 0o600))
+		f.during, f.sent = nil, nil
+		again := Open(path, f)
+		t.Cleanup(func() { again.Stop(); again.Wait() })
+		return again, r.ID
 	}
+	t.Run("who started it may no longer", func(t *testing.T) {
+		f := &fake{gone: true}
+		s, id := stopped(t, f)
+		s.Resume(context.Background())
+		got := latest(t, s, id)
+		if got.State != Interrupted || got.Reason != "not_allowed" || len(f.sent) != 0 {
+			t.Fatalf("%s %s sent %v", got.State, got.Reason, f.sent)
+		}
+	})
+	t.Run("a person stops it before it goes on", func(t *testing.T) {
+		f := &fake{}
+		s, id := stopped(t, f)
+		must(t, s.Halt(id, latest(t, s, id).ID))
+		s.Resume(context.Background())
+		if got := latest(t, s, id); got.State != Stopped || len(f.sent) != 0 {
+			t.Fatalf("%s sent %v", got.State, f.sent)
+		}
+	})
+	t.Run("an outcome that cannot be told", func(t *testing.T) {
+		f := &fake{outcome: Unknown}
+		s, id := stopped(t, f)
+		s.Resume(context.Background())
+		got := latest(t, s, id)
+		if got.State != Failed || !slices.Equal(states(got), []State{Unknown, Succeeded}) || !slices.Equal(f.sent, []string{"restart b"}) {
+			t.Fatalf("%s %v sent %v", got.State, states(got), f.sent)
+		}
+	})
+	t.Run("one that was planning", func(t *testing.T) {
+		f := &fake{}
+		s, path := open(t, f)
+		r := save(t, s, step(Restart, "", "a"))
+		var during []byte
+		f.planning = func(Item) { during, _ = os.ReadFile(path) }
+		planned(t, s, r.ID)
+		must(t, os.WriteFile(path, during, 0o600))
+		again := Open(path, f)
+		again.Resume(context.Background())
+		if got := latest(t, again, r.ID); got.State != Interrupted || len(f.sent) != 0 {
+			t.Fatalf("%s sent %v", got.State, f.sent)
+		}
+	})
 }
 
 func TestBrineStopsWithAnItemInFlight(t *testing.T) {
@@ -470,7 +615,7 @@ func TestBrineStopsWithAnItemInFlight(t *testing.T) {
 	must(t, s.Start(context.Background(), r.ID, run.ID, alice, yes))
 	s.Wait()
 	all, _ := s.List()
-	if run := all[0].Runs[0]; run.State != Interrupted || !slices.Equal(states(run), []State{Running, NotRun}) || run.Ended.IsZero() {
+	if run := all[0].Runs[0]; run.State != Running || !slices.Equal(states(run), []State{Running, Planned}) || !run.Ended.IsZero() {
 		t.Errorf("stopping: %s %v", run.State, states(run))
 	}
 	if _, err := s.Plan(context.Background(), r.ID, alice); !errors.Is(err, errStopping) {
@@ -538,7 +683,7 @@ func TestWhatCannotBeSaved(t *testing.T) {
 		"no steps":        {Name: "n"},
 		"too many steps":  {Name: "n", Steps: make([]Step, MaxSteps+1)},
 		"action":          {Name: "n", Steps: []Step{step("down", "", "a")}},
-		"what follows":    {Name: "n", Steps: []Step{step(Stop, "ask", "a")}},
+		"what follows":    {Name: "n", Steps: []Step{step(Stop, "retry", "a")}},
 		"no stacks":       {Name: "n", Steps: []Step{step(Stop, "")}},
 		"too many stacks": {Name: "n", Steps: []Step{step(Stop, "", many...)}},
 		"twice in a step": {Name: "n", Steps: []Step{step(Stop, "", "a", "a")}},

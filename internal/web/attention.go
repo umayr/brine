@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -394,6 +396,8 @@ func linkOf(f findings.Finding) (href, action string) {
 		return stack + "/move", "Open move"
 	case findings.ApprovalWaiting, findings.ApprovalExpired:
 		return stack + "?review=waiting", "Review"
+	case findings.RoutineWaiting:
+		return "/routines/" + url.PathEscape(f.Routine), "Open"
 	case findings.ContainersNotRead:
 		return "/containers?host=" + about.Host, "Open"
 	case findings.ContainersNotObserved:
@@ -579,6 +583,11 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 		if m, err := h.moves.moveOf(st); err != nil || m != nil {
 			in.Moves = append(in.Moves, findings.Move{Stack: h.at(st), View: m, Err: err})
 		}
+	}
+	// A routine is not shown to who has chosen stacks, and nor is its wait.
+	in.RoutinesRead = findings.Done
+	if _, bound := auth.Bounds(ctx); !bound && !auth.Held(ctx) {
+		in.Asking, in.RoutinesRead = h.askingRoutines()
 	}
 	var err error
 	var local fleet.Reading
@@ -867,4 +876,31 @@ func (h *homePages) readNoted(stacks []*store.Stack) ([]findings.Noted, bool) {
 		}
 	}
 	return out, false
+}
+
+// askingRoutines are the runs that wait for an answer.
+func (h *homePages) askingRoutines() (out []findings.Asking, read findings.Read) {
+	if h.Routines == nil {
+		return nil, findings.Done
+	}
+	all, err := h.Routines.List()
+	if err != nil {
+		return nil, findings.Failed
+	}
+	for _, v := range all {
+		for _, run := range v.Runs {
+			i := run.Question.Item
+			if run.State != routines.Asking || i >= len(run.Items) {
+				continue
+			}
+			it := run.Items[i]
+			at := it.Stack
+			if st, err := h.Stacks.Get(it.ID); err == nil {
+				at = h.at(st)
+			}
+			out = append(out, findings.Asking{Stack: at, Routine: v.ID, Name: v.Name, Since: it.Ended,
+				Question: run.ID + ":" + strconv.Itoa(run.Question.Number)})
+		}
+	}
+	return out, findings.Done
 }

@@ -241,7 +241,7 @@ func TestAttentionOfATokenForStacksNamesNoOther(t *testing.T) {
 				t.Errorf("%s is told %q: %s", who, marker, body)
 			}
 		}
-		want := []string{"alerts", "audit", "backups", "disk", "drafts", "hosts", "other_stacks", "people", "switches", "triggers", "webhook_deliveries"}
+		want := []string{"alerts", "audit", "backups", "disk", "drafts", "hosts", "other_stacks", "people", "routines", "switches", "triggers", "webhook_deliveries"}
 		if got.AllClear || len(got.Others) != 0 || !slices.Equal(unjudged(got, findings.WhyNotToToken), want) {
 			t.Errorf("%s: %s", who, body)
 		}

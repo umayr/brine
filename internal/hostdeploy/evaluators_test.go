@@ -63,7 +63,7 @@ var evaluators = map[string]string{
 	// Runs, for a person too: nobody sees the plan on the stack's page. A scheduled
 	// step is queued as a trigger of the stack.
 	"routines.worker.plan":         refused,
-	"routines.Service.Start":       refused,
+	"routines.worker.attended":     refused,
 	"web.routineAPI.routinePlan":   refused,
 	"runs.worker.plan":             refused,
 	"runs.Service.Start":           refused,
