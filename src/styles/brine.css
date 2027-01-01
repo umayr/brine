@@ -33,8 +33,9 @@
   --sl-color-hairline: #222222;
   --sl-color-hairline-light: #2a2a2a;
   --brine-wrong: #e6a49c;
-  --brine-wrong-tint: 20%;
-  --brine-info: #b2bfd4;
+  --brine-danger: #f0857a;
+  --brine-caution: #e8b04a;
+  --brine-tint: 17%;
 }
 
 :root[data-theme='light'] {
@@ -57,8 +58,9 @@
   --sl-color-hairline: #e3e3e3;
   --sl-color-hairline-light: #e3e3e3;
   --brine-wrong: #a93134;
-  --brine-wrong-tint: 10%;
-  --brine-info: #3b5575;
+  --brine-danger: #c8282d;
+  --brine-caution: #b26a00;
+  --brine-tint: 12%;
 }
 
 h1, h2, h3 { letter-spacing: -0.015em; }
@@ -95,11 +97,10 @@ body:has(.land) main > .content-panel { border: 0; }
 .sl-markdown-content summary { margin: 0; padding: 0.125rem 0; color: var(--sl-color-white); font-weight: 500; }
 .sl-markdown-content :not(details) + details { margin-top: 2.5rem; }
 
-/* Warnings look like Brine's own alerts: a mark and the words on a tint. The mark and its name tell the two apart, so no title shows. */
-.sl-markdown-content .starlight-aside { --tone: var(--brine-info); --tint: 10%; display: grid; grid-template-columns: 0.875rem minmax(0, 1fr); column-gap: 0.5rem; padding: 0.625rem 0.75rem; border: 0; border-radius: 0.25rem; background: color-mix(in srgb, var(--tone) var(--tint), transparent); color: var(--sl-color-gray-1); }
-.sl-markdown-content .starlight-aside--danger { --tone: var(--brine-wrong); --tint: var(--brine-wrong-tint); }
-.sl-markdown-content .starlight-aside::before { content: ''; box-sizing: border-box; width: 0.625rem; height: 0.625rem; margin: calc((1lh - 0.625rem) / 2) 0.125rem; border: 1.5px solid var(--tone); border-radius: 50%; }
-.sl-markdown-content .starlight-aside--danger::before { width: 0.875rem; height: 0.875rem; margin: calc((1lh - 0.875rem) / 2) 0; border: 0; border-radius: 0; background: var(--tone); mask: url('/triangle-alert.svg') center / contain no-repeat; }
+/* Warnings: a mark and the words on a tint. The mark's shape and color and its name tell the two apart, so no title shows. */
+.sl-markdown-content .starlight-aside { --tone: var(--brine-caution); --mark: url('/caution.svg'); display: grid; grid-template-columns: 1.125rem minmax(0, 1fr); column-gap: 0.625rem; padding: 0.75rem 0.875rem; border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); border-radius: 0.25rem; background: color-mix(in srgb, var(--tone) var(--brine-tint), transparent); color: var(--sl-color-gray-1); }
+.sl-markdown-content .starlight-aside--danger { --tone: var(--brine-danger); --mark: url('/danger.svg'); }
+.sl-markdown-content .starlight-aside::before { content: ''; width: 1.125rem; height: 1lh; background: var(--tone); mask: var(--mark) center / contain no-repeat; }
 .sl-markdown-content .starlight-aside__title { display: none; }
 .sl-markdown-content .starlight-aside__content { grid-column: 2; margin: 0; }
 .sl-markdown-content .starlight-aside a { color: inherit; text-underline-offset: 3px; }
