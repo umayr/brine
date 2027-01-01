@@ -1,0 +1,9 @@
+{{template "layout.html" .}}
+
+{{define "title"}}{{.Name}} — Routines — Brine{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" "/routines" "Label" "Routines")}}{{end}}
+
+{{define "content"}}
+{{template "ui/crumbs" (dict "Items" (crumbs "Routines" "/routines" .Name ""))}}
+<div id="routine-panel">{{template "ui/routine-panel" .Panel}}</div>
+{{end}}

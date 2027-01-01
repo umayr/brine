@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -309,7 +308,7 @@ func TestRunRequestsAreChecked(t *testing.T) {
 		t.Errorf("a token set a schedule: %d %s", code, out)
 	}
 
-	if code, out := send(f.post(owner, "/web/runs", url.Values{"name": {"nightly"}, "action": {"restart"}, "stack": {"local/web"}})); code != http.StatusSeeOther {
+	if code, out := send(api(owner, true, http.MethodPost, "/api/runs", good)); code != http.StatusOK {
 		t.Fatalf("save: %d %s", code, out)
 	}
 	all, err := f.s.runs.List()
@@ -317,7 +316,7 @@ func TestRunRequestsAreChecked(t *testing.T) {
 		t.Fatal(err, all)
 	}
 	id := all[0].ID
-	for _, path := range []string{"/runs", "/runs/" + id, "/web/runs/" + id, "/api/runs", "/api/runs/" + id} {
+	for _, path := range []string{"/api/runs", "/api/runs/" + id} {
 		if code, out := send(f.as(viewer, false, http.MethodGet, path)); code != http.StatusOK || strings.Contains(out, sourceSentinel) || strings.Contains(out, valueSentinel) {
 			t.Errorf("viewer %s: %d", path, code)
 		}
@@ -325,20 +324,20 @@ func TestRunRequestsAreChecked(t *testing.T) {
 			t.Errorf("signed out %s: %d", path, code)
 		}
 	}
-	for _, action := range []string{"plan", "start", "delete"} {
-		path := "/web/runs/" + id + "/" + action
-		for name, r := range map[string]*http.Request{"viewer": f.post(viewer, path, nil), "no CSRF": f.as(owner, false, http.MethodPost, path)} {
+	for _, action := range []string{"plan", "start"} {
+		path := "/api/runs/" + id + "/" + action
+		for name, r := range map[string]*http.Request{"viewer": api(viewer, true, http.MethodPost, path, "{}"), "no CSRF": api(owner, false, http.MethodPost, path, "{}")} {
 			if code, _ := send(r); code < 400 {
 				t.Errorf("%s %s: %d", name, action, code)
 			}
 		}
 	}
 	// A plan is started only by who made it.
-	if code, out := send(f.post(deployer, "/web/runs/"+id+"/plan", nil)); code != http.StatusSeeOther {
+	if code, out := send(api(deployer, true, http.MethodPost, "/api/runs/"+id+"/plan", "{}")); code != http.StatusAccepted {
 		t.Fatalf("plan: %d %s", code, out)
 	}
 	e := execution(t, f.s, id)
-	if code, out := send(f.post(owner, "/web/runs/"+id+"/start", url.Values{"execution": {e.ID}})); code != http.StatusConflict {
+	if code, out := send(api(owner, true, http.MethodPost, "/api/runs/"+id+"/start", `{"execution":"`+e.ID+`"}`)); code != http.StatusConflict {
 		t.Errorf("another person's plan: %d %s", code, out)
 	}
 }

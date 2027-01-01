@@ -64,7 +64,7 @@ var evaluators = map[string]string{
 	// step is queued as a trigger of the stack.
 	"runs.worker.plan":             refused,
 	"runs.Service.Start":           refused,
-	"web.runPages.runPlanForm":     refused,
+	"web.routinePages.plan":        refused,
 	"web.runPages.runPlanAPI":      refused,
 	"deploys.Service.planStep":     refused,
 	"deploys.Service.applyPlanned": refused + ", for a run's step and the API",

@@ -90,6 +90,13 @@ func TestUIComponentsRender(t *testing.T) {
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupLoading, Poll: true}, []string{"load, inventory-refresh", `aria-busy="true"`, "ui-skeleton"}},
 		{"ui/container-tree", containerTree("h1", "media", "media", []engine.ContainerInfo{{ID: "abc", Name: "web", State: "running"}}, nil, false), []string{`id="hc-h1-abc"`, "Other tools on media", `aria-expanded="false"`, `href="/hosts/h1/containers/abc"`}},
 		{"ui/crumbs", map[string]any{"Items": []Crumb{{"Stacks", "/stacks"}, {"homepage", ""}}}, []string{`<a href="/stacks">Stacks</a>`, `aria-current="page">homepage`, `aria-label="Breadcrumb"`}},
+		{"ui/routine-list", routineListData{Routines: []routineRow{{ID: "r1", Name: "<b>", Summary: "4 backups", Schedule: "Off", Marks: []routineMark{{Href: "/routines/r1?run=a", Mark: "wrong", Label: "Failed"}}}}}, []string{`data-routine="r1"`, "&lt;b&gt;", `aria-label="Failed"`, "ui-mark-wrong"}},
+		{"ui/routine-list", routineListData{Unreadable: true}, []string{"Saved routines not readable", "ui-alert-unknown"}},
+		{"ui/rail", []railItem{{ID: "i0", Mark: "done", Word: "Done", State: "succeeded", Stack: "media", What: "backup", Changes: []string{"<i>"}}, {Mark: "off", Stack: "web"}}, []string{`aria-controls="i0"`, "&lt;i&gt;", `<div class="ui-rail-row">`}},
+		{"ui/rungrid", routineGrid{Runs: []routineMark{{Href: "?run=a", Label: "Done", Date: "Jan 1", Current: true}}, Rows: []routineGridRow{{Stack: "media", What: "backup", Cells: []routineMark{{Mark: "done", Label: "Done"}}}}}, []string{`<th scope="row">media</th>`, `aria-current="true"`, "ui-mark-done"}},
+		{"ui/routine-panel", routinePanel{ID: "r1", CSRF: "c", Version: 2, Plan: true, Owns: true}, []string{`id="routine-plan"`, `id="routine-edit"`, `name="_csrf" value="c"`}},
+		{"ui/pick-chip", map[string]any{"Name": "media", "Value": "local/media", "Field": "on-0"}, []string{`data-chip="local/media"`, `name="on-0" value="local/media"`, `aria-label="Remove media"`}},
+		{"ui/pick-menu", map[string]any{"ID": "0", "N": 1, "Options": []formTarget{{Value: "local/media", Name: "media", Picked: true}}}, []string{`aria-label="Add stacks to step 1"`, `data-name="media" checked`}},
 	}
 	for _, c := range cases {
 		out := renderPart(t, c.name, c.data)

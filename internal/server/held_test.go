@@ -337,7 +337,7 @@ func TestAHeldPersonIsShownOnlyTheirStacks(t *testing.T) {
 		t.Error("filtered to their host:", w.Code, w.Body)
 	}
 	page := f.get("/stacks/local/"+heldMine, &p).Body.String()
-	for _, link := range []string{`href="/containers`, `href="/hosts`, `href="/resources`, `href="/activity`, `href="/runs`} {
+	for _, link := range []string{`href="/containers`, `href="/hosts`, `href="/resources`, `href="/activity`, `href="/routines`} {
 		if strings.Contains(page, link) {
 			t.Error("the stack's page offers the closed", link)
 		}

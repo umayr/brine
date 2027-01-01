@@ -1,0 +1,39 @@
+{{/* ui/routine-panel: a routine's head and buttons, the shown run and the runs as a grid. Data: web.routinePanel. While a
+     run is active it reads itself again, into #routine-panel. */ -}}
+{{define "ui/routine-panel"}}<div class="ui-flow">
+  <header class="ui-head">
+    <h1 class="ui-head-title"><bdi>{{.Name}}</bdi></h1>
+    <div class="routine-acts">
+    {{if .Start}}{{template "routine-button" (dict "Panel" . "Do" "start" "ID" "routine-run" "Label" "Run" "Primary" true)}}{{end}}
+    {{if .Continue}}{{template "routine-button" (dict "Panel" . "Do" "continue" "ID" "routine-continue" "Label" "Continue" "Primary" true)}}{{end}}
+    {{if .Plan}}{{template "routine-button" (dict "Panel" . "Do" "plan" "ID" "routine-plan" "Label" "Plan" "Primary" (not .Continue))}}{{end}}
+    {{if .Stop}}{{template "routine-button" (dict "Panel" . "Do" "stop" "ID" "routine-stop" "Label" "Stop")}}{{end}}
+    {{if and .Owns (not .Busy)}}<div class="ui-menu">
+      <button type="button" id="routine-more" class="ui-button ui-button-outline" data-opens aria-expanded="false" aria-controls="routine-menu" aria-label="Edit or delete">{{icon "ellipsis"}}</button>
+      <div class="ui-menu-pop" id="routine-menu" hidden>
+        <a class="ui-menu-item" id="routine-edit" href="/routines/{{.ID}}/edit">Edit</a>
+        <form method="post" action="/web/routines/{{.ID}}/delete">
+          <input type="hidden" name="_csrf" value="{{.CSRF}}">
+          <input type="hidden" name="version" value="{{.Version}}">
+          <button type="submit" id="routine-delete" class="ui-menu-item" data-confirm-title="Delete routine" data-confirm="Delete this routine and its history? The stacks are not touched.">Delete</button>
+        </form>
+      </div>
+    </div>{{end}}
+    </div>
+  </header>
+  {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
+  {{with .Status}}<p class="ui-rail-status" id="routine-status" role="status">{{template "ui/mark" (dict "Kind" .Mark)}}<span>{{.Word}}</span> <span class="ui-rail-when">{{if .Started}}started {{end}}{{template "stack-time" .At}}{{with .By}} by {{.}}{{end}}</span>{{with .Why}} <span class="ui-rail-when">{{.}}</span>{{end}}</p>{{end}}
+  {{template "ui/rail" .Rail}}
+  {{with .Grid}}<section aria-labelledby="routine-runs-title">
+    <h2 class="ui-section-title" id="routine-runs-title">Last runs</h2>
+    {{template "ui/rungrid" .}}
+  </section>{{end}}
+  {{with .Poll}}<span class="sr-only" data-routine-poll hx-get="{{.}}" hx-trigger="every 3s" hx-target="#routine-panel" hx-swap="innerHTML" data-poll-seen></span>{{end}}
+</div>{{end}}
+
+{{/* routine-button: one action on the routine, on its newest run. */ -}}
+{{define "routine-button"}}<form method="post" action="/web/routines/{{.Panel.ID}}/{{.Do}}">
+  <input type="hidden" name="_csrf" value="{{.Panel.CSRF}}">
+  <input type="hidden" name="run" value="{{.Panel.Newest}}">
+  <button type="submit" id="{{.ID}}" class="ui-button {{if .Primary}}ui-button-primary{{else}}ui-button-outline{{end}}">{{.Label}}</button>
+</form>{{end}}

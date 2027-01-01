@@ -1,0 +1,41 @@
+/* A routine's rail (ui/rail): a line down the left with a mark for each item, a row beside it that opens to what was
+   done, and the line above that says where the run is. The open row stands out, with its mark. */
+.ui-rail-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: 0; }
+.ui-rail-when { color: var(--text-dim); }
+.ui-rail { --rail-node: 1.5rem; --rail-row: 3rem; --rail-edge: var(--line-strong); list-style: none; margin: 0; padding: 0; }
+.ui-rail-item { display: grid; grid-template-columns: var(--rail-node) minmax(0, 1fr); column-gap: var(--space-4); align-items: start; position: relative; }
+/* From this mark to the next. */
+.ui-rail-item:not(:last-child)::before { content: ""; position: absolute; left: calc(var(--rail-node) / 2); top: calc(var(--rail-row) / 2); bottom: calc(var(--rail-row) / -2); border-left: var(--border-width) solid var(--rail-edge); }
+.ui-rail-node { position: relative; display: grid; place-items: center; width: var(--rail-node); height: var(--rail-node); margin-top: calc((var(--rail-row) - var(--rail-node)) / 2); box-sizing: border-box; border: var(--border-width) solid var(--rail-edge); border-radius: 50%; background: var(--surface-bg); }
+.ui-rail-card { min-width: 0; border: var(--border-width) solid transparent; border-radius: var(--radius-xl); }
+.ui-rail-card > .ui-opens, .ui-rail-row { display: grid; grid-template-columns: minmax(0, 12.5rem) minmax(0, 1fr) 7rem 8rem 1rem; align-items: center; gap: var(--space-1) var(--space-3); width: 100%; min-height: var(--rail-row); box-sizing: border-box; padding: var(--space-1) var(--space-3); text-align: left; }
+.ui-rail-card > .ui-opens:hover { background: var(--surface-panel); }
+/* Closed, the sign points on; open, down. */
+.ui-rail-card > .ui-opens::after { transform: rotate(-90deg); }
+.ui-rail-card > .ui-opens[aria-expanded="true"]::after { transform: none; }
+.ui-rail-name { min-width: 0; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.ui-rail-name small { color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
+.ui-rail-what { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); min-width: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.ui-rail-brief { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ui-rail-why { color: var(--text-default); }
+.ui-rail-took { color: var(--text-dim); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: right; }
+.ui-rail-state { color: var(--text-muted); text-align: right; }
+.ui-rail-item:is([data-state="failed"], [data-state="refused"]) .ui-rail-state { color: var(--text-default); }
+.ui-rail-item:is([data-state="up_to_date"], [data-state="skipped"], [data-state="not_run"]) :is(.ui-rail-name, .ui-rail-what) { color: var(--text-dim); }
+.ui-rail-item:is([data-state="up_to_date"], [data-state="skipped"], [data-state="not_run"]) .ui-rail-node { border-style: dashed; }
+.ui-rail-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); border-top: var(--border-width) solid var(--line-default); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.ui-rail-more[hidden] { display: none; }
+.ui-rail-more > * { margin: 0; }
+.ui-rail-more ul { padding: 0; list-style: none; font-family: var(--font-family-code); }
+.ui-rail-item:has([aria-expanded="true"]) .ui-rail-card { border-color: var(--text-default); background: var(--surface-panel); }
+.ui-rail-item:has([aria-expanded="true"]) .ui-rail-node { border-color: var(--text-default); }
+@media (max-width: 680px) {
+  .ui-rail { --rail-row: 3.5rem; }
+  .ui-rail-item { column-gap: var(--space-2); }
+  .ui-rail-card > .ui-opens, .ui-rail-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name state" "what took"; gap: 0 var(--space-3); padding-inline: var(--space-2); }
+  .ui-rail-card > .ui-opens::after { display: none; }
+  .ui-rail-name { grid-area: name; }
+  .ui-rail-what { grid-area: what; }
+  .ui-rail-took { grid-area: took; }
+  .ui-rail-state { grid-area: state; }
+}

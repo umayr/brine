@@ -72,7 +72,7 @@ func (h *homePages) palettePages() []palettePage {
 	pages = append(pages,
 		palettePage{Label: "New stack", Href: "/stacks/new", Group: "page", Also: "app catalog compose"},
 		palettePage{Label: "Building blocks", Href: "/recipes", Group: "page", Also: "recipes snippets"},
-		palettePage{Label: "Runs", Href: "/runs", Group: "page"},
+		palettePage{Label: "Routines", Href: "/routines", Group: "page"},
 		palettePage{Label: "Settings", Href: "/settings", Group: "settings", Keys: []string{"g", ","}},
 	)
 	also := map[string]string{"/settings": "theme dark light accent", "/settings/registries": "registry login password", "/settings/tokens": "api key"}

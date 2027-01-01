@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,7 +21,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/moves"
-	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -263,7 +262,7 @@ func (h *movePages) moveReview(r *http.Request, stack *store.Stack) error {
 }
 
 func mover(r *http.Request) moves.Person {
-	p := person(r)
+	p := routinePerson(r)
 	return moves.Person{By: p.By, Name: p.Name, Via: p.Via}
 }
 
@@ -419,10 +418,13 @@ func (h *movePages) tiedToTarget(ctx context.Context, stack *store.Stack, left b
 			out = append(out, moveLink{"The trigger " + t.Name, "/settings/webhooks"})
 		}
 	}
-	all, _ := h.Runs.List() // the runs page says that they cannot be read
-	for _, run := range all {
-		if run.Schedule != nil && slices.ContainsFunc(run.Stacks, func(m runs.Member) bool { return m.Identity == id && (m.TargetID != now) == left }) {
-			out = append(out, moveLink{"The run " + run.Name, "/runs/" + url.PathEscape(run.ID)})
+	all, _ := h.Routines.List() // the routines page says that they cannot be read
+	for _, v := range all {
+		names := func(step routines.Step) bool {
+			return slices.ContainsFunc(step.On, func(t routines.Target) bool { return t.Identity == id && (t.TargetID != now) == left })
+		}
+		if v.Schedule != nil && slices.ContainsFunc(v.Steps, names) {
+			out = append(out, moveLink{"The routine " + v.Name, routineHref(v)})
 		}
 	}
 	return out
@@ -431,6 +433,14 @@ func (h *movePages) tiedToTarget(ctx context.Context, stack *store.Stack, left b
 var moveStepLabels = map[moves.Step]string{
 	moves.Survey: "Look at the data", moves.Check: "Check the new host", moves.Down: "Take the app down", moves.Mark: "Lock the stack on both hosts",
 	moves.Copy: "Copy and compare", moves.Switch: "Change the target", moves.Finish: "Unlock the new host",
+}
+
+// stateWords are a state's tone and word; any other state is unknown.
+func stateWords[S ~string](table map[S][2]string, state S) (string, string) {
+	if w, ok := table[state]; ok {
+		return w[0], w[1]
+	}
+	return "unknown", "Unknown"
 }
 
 // moveStateWords are a move's tone and word.

@@ -1,0 +1,32 @@
+/* Routines: the list's columns, and the schedule and steps of the form, in the columns of its rows. */
+.routine-list { --lines-figs: [schedule] max-content [marks] auto [last] minmax(6rem, max-content); }
+.routine-list > li { column-gap: var(--space-6); min-height: var(--row-height); }
+.routine-acts { display: flex; gap: var(--space-2); margin-left: auto; }
+.routine-day, .routine-action, .routine-fails .ui-select { width: auto; }
+.routine-action { min-width: 8rem; }
+.routine-when { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+.routine-when[hidden] { display: none; }
+.routine-time { width: auto; }
+.routine-zone { width: 12rem; max-width: 100%; }
+.routine-steps { display: grid; grid-template-columns: 14rem minmax(0, 1fr); column-gap: var(--space-4); padding-block: var(--space-2); }
+.routine-steps > span { display: flex; align-items: center; height: var(--control-height); }
+.routine-steps ol { margin: 0 0 var(--space-3); padding: 0; list-style: none; }
+.routine-step { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-3); padding-block: var(--space-3); border-bottom: var(--border-width) solid var(--line-default); }
+.routine-step:first-child { padding-top: 0; }
+.routine-step:last-child { border-bottom: 0; }
+.routine-num { display: flex; align-items: center; width: 2ch; height: var(--control-height); color: var(--text-dim); }
+.routine-step > .ui-picks { flex: 1 1 12rem; min-height: var(--control-height); }
+.routine-fails { display: flex; align-items: center; gap: var(--space-2); }
+.routine-fails label { color: var(--text-muted); }
+.routine-moves { display: flex; align-items: center; height: var(--control-height); }
+.routine-moves [aria-disabled="true"] { opacity: 0.35; cursor: default; }
+@media (max-width: 680px) {
+  .routine-list, .routine-list > li { display: block; }
+  .routine-list > li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); padding-block: var(--space-2); }
+  .routine-list > li > .ui-lines-says { flex: 1 1 100%; }
+  .routine-list > li > .ui-runmarks { flex: 1 1 100%; justify-content: flex-start; order: 1; }
+  .routine-steps { grid-template-columns: minmax(0, 1fr); }
+  .routine-step > .ui-picks { order: 1; flex-basis: 100%; }
+  .routine-fails { order: 2; }
+  .routine-moves { order: 3; height: auto; margin-left: auto; }
+}
