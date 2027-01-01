@@ -38,18 +38,18 @@ type Before struct {
 	// Touched says that the run sent something for the stack, so that a plan
 	// reviewed before that may be of other containers than are there now.
 	Touched bool
-	// Stopped says that the routine stopped the stack, so that an update does
-	// not leave it for being stopped.
+	// Stopped says that the routine stopped the stack, or is planned to, so that
+	// an update does not leave it for being stopped, and brings it up.
 	Stopped bool
 }
 
 // before is what is ahead of items[i]. past are the items of the runs that this
 // run continues, oldest first. A stop has Changes where it had something to
-// stop.
+// stop. While a run is planned, what is planned ahead counts as done.
 func before(past, items []Item, i int) (b Before) {
 	id := items[i].ID
 	note := func(it Item) {
-		if it.ID != id || it.State != Succeeded {
+		if it.ID != id || it.State != Succeeded && it.State != Planned {
 			return
 		}
 		switch it.Action {

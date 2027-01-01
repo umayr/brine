@@ -218,6 +218,28 @@ func TestWhatFollowsForTheSameStack(t *testing.T) {
 	}
 }
 
+func TestAPlannedStopIsKnownWhenWhatFollowsIsPlanned(t *testing.T) {
+	stop := Item{ID: "a", Action: Stop, State: Planned, Changes: []string{"stop container web"}}
+	idle := Item{ID: "a", Action: Stop, State: Planned}
+	start := Item{ID: "a", Action: Start, State: Planned}
+	update := Item{ID: "a", Action: Update, State: Pending}
+	for name, c := range map[string]struct {
+		ahead   []Item
+		stopped bool
+	}{
+		"a planned stop":        {[]Item{stop}, true},
+		"of another stack":      {[]Item{{ID: "b", Action: Stop, State: Planned, Changes: stop.Changes}}, false},
+		"with nothing to stop":  {[]Item{idle}, false},
+		"started again":         {[]Item{stop, start}, false},
+		"a stop that was tried": {[]Item{{ID: "a", Action: Stop, State: Failed, Changes: stop.Changes}}, false},
+	} {
+		items := append(slices.Clone(c.ahead), update)
+		if got := before(nil, items, len(c.ahead)); got.Stopped != c.stopped {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 func TestOnlyAFreshPlanByTheSamePersonStarts(t *testing.T) {
 	f := &fake{plan: map[string]State{"restart b": Refused}}
 	s, _ := open(t, f)

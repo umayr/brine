@@ -180,7 +180,9 @@ func (r routineDoes) Plan(ctx context.Context, who routines.Person, m routines.T
 	if err != nil {
 		return refusedItem(it, "plan_refused")
 	}
-	if it.Action == routines.Update && review.Record.PulledFirst() && deploys.NothingToDo(plan) && !review.Unsettled {
+	// After the routine's own stop an update is sent also with nothing newer: it
+	// is what brings the stack up.
+	if it.Action == routines.Update && !before.Stopped && review.Record.PulledFirst() && deploys.NothingToDo(plan) && !review.Unsettled {
 		r.s.deploys.Discard(st.ID, review.Record.RequestID)
 		return as(it, routines.UpToDate, "")
 	}

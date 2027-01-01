@@ -123,6 +123,41 @@ func TestRoutineStepsAfterAStop(t *testing.T) {
 	}
 }
 
+// An update that has nothing newer is sent all the same after the routine's own
+// stop, so that the stack comes up, as it does on a schedule. Without the stop
+// nothing is sent.
+func TestRoutineUpdateAfterAStopBringsTheStackUp(t *testing.T) {
+	t.Parallel()
+	for _, stopped := range []bool{false, true} {
+		s, d, host, tr := hostAutomationRig(t)
+		host.images = &agentapi.PlanImages{}
+		running(t, d, host, tr)
+		// Nothing newer: the running stack is as its files say.
+		host.verb, host.stopVerb = "none", "stop"
+		steps, applies := []routines.Step{step(tr, routines.Update)}, 0
+		if stopped {
+			steps, applies = append([]routines.Step{step(tr, routines.Stop)}, steps...), 2
+		}
+		id := saveSteps(t, s, steps...)
+		planned := planRoutine(t, s, id)
+		want := routines.UpToDate
+		if stopped {
+			want = routines.Planned
+		}
+		if got := planned.Items[len(steps)-1]; planned.State != routines.Planned || got.State != want {
+			t.Fatalf("stopped %v, plan: %v", stopped, itemStates(planned))
+		}
+		// As the host has it once the stop has run.
+		if stopped {
+			host.existing, host.verb = []*agentapi.Container{exampleContainer("web", "exited", "Exited (0) 1 second ago")}, "start"
+		}
+		got := sendRoutine(t, s, id, planned)
+		if got.State != routines.Done || host.applies != applies {
+			t.Errorf("stopped %v: %v applies=%d", stopped, itemStates(got), host.applies)
+		}
+	}
+}
+
 // What an earlier step left is planned again just before it is sent, and what
 // that plan would do has to be what was reviewed.
 func TestRoutinePlanThatIsNoLongerTheReviewedOne(t *testing.T) {
