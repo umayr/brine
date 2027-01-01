@@ -18,9 +18,12 @@ async function open(page, to) {
   if (cookies) await page.context().addCookies(cookies);
   else {
     await page.goto(new URL('/login', base).href);
-    await page.getByLabel('Username').fill('admin');
-    await page.getByLabel('Password').fill(password);
-    await page.getByRole('button', { name: /sign in|log in/i }).click();
+    // Where a provider is on, the password stands behind it.
+    const more = page.locator('.login-more:not([open]) > summary');
+    if (await more.count()) await more.click();
+    await page.locator('#user').fill('admin');
+    await page.locator('#password').fill(password);
+    await page.locator('#password').press('Enter');
     await page.waitForURL(url => url.pathname !== '/login');
     cookies = await page.context().cookies();
   }
