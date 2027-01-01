@@ -269,7 +269,7 @@ ordinary request. Everything is planned first, and only who planned may start.
 | `POST /api/routines/<id>/plan` | Plans every item. Read the run until its `state` is `planned` or `blocked` | Deployer |
 | `POST /api/routines/<id>/start` with `{"run": "<run>"}` | Starts a planned run. Read it until `state` is no longer `running` | Deployer |
 | `POST /api/routines/<id>/runs/<run>/continue` | Plans what is left of a run that did not get through | Deployer |
-| `POST /api/routines/<id>/runs/<run>/stop` | Sends nothing more; what is in flight ends by itself. Also stops one that is planning or asking | Deployer |
+| `POST /api/routines/<id>/runs/<run>/stop` | Sends nothing more and cancels what is only queued; what is at a host ends by itself. Also stops one that is planning or asking | Deployer |
 | `POST /api/routines/<id>/runs/<run>/answer` | Answers a run that is `asking` | Deployer |
 | `POST /api/routines/<id>/webhook` | Gives it an address that starts it; answers `webhook` (the path) and `secret`, once. Browser session only | Owner |
 | `DELETE /api/routines/<id>/webhook` | Removes the address. Browser session only | Owner |
@@ -294,10 +294,15 @@ send their word, never your own choice:
 sends it only if it does what was reviewed, `skip` goes on (the run ends
 `failed`) and `stop` ends it. An answer to a question that is no longer asked,
 or `again` while the outcome is still unknown, is refused (409). Answering
-approves nothing that needs a second person.
+approves nothing that needs a second person. `again` on an item that waits for
+one discards its waiting plan; once they have approved and it has run, the item
+has that outcome.
 
 After Brine restarts, a running run goes on if whoever started it may still
-deploy every stack; one that was planning is `interrupted`.
+deploy every stack and the newest time in the run is at most an hour old. Else
+it is `interrupted`, as is one that was planning; `continue` finishes it. A run
+that is `asking` keeps waiting. A run of a settings-file routine that is gone,
+or has other steps now, is `interrupted` and takes no answer.
 
 A webhook takes the signed request of a stack's incoming webhook (`POST` to the
 path, body `{"id": "<your id>"}`) and answers `{"run": "<run>"}`, the same for
