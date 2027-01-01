@@ -211,6 +211,7 @@
   --alert-info-tint: color-mix(in srgb, var(--hue-info) var(--pal-tint), transparent);
   --alert-unknown-tint: color-mix(in srgb, var(--n-8) var(--pal-tint-unknown), transparent);
   --alert-line-mix: 40%;
+  --alert-act-mix: 8%;
 
   /* diff */
   --diff-add: var(--status-ok-fill);
