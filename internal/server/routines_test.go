@@ -217,6 +217,31 @@ func TestRoutineItemThatMayNotBeSent(t *testing.T) {
 	}
 }
 
+// A plan that a person stops leaves no review of the stack behind.
+func TestRoutinePlanThatIsStoppedLeavesNoReview(t *testing.T) {
+	t.Parallel()
+	s, _, host, tr := hostAutomationRig(t)
+	id := saveSteps(t, s, step(tr, routines.Restart), step(tr, routines.Stop))
+	planned := planRoutine(t, s, id)
+	reviews := func() (n int) {
+		for _, rec := range records(t, s) {
+			if rec.State == hostdeploy.StateReviewed {
+				n++
+			}
+		}
+		return n
+	}
+	if n := reviews(); n != 2 {
+		t.Fatalf("%d reviews of %+v", n, planned)
+	}
+	for _, it := range planned.Items {
+		routineDoes{s}.Discard(it)
+	}
+	if n := reviews(); n != 0 || host.applies != 0 {
+		t.Errorf("%d reviews left, applies=%d", n, host.applies)
+	}
+}
+
 // A job that the stack's deployed recipe does not have is refused, unless a
 // deploy ahead of it may bring it: then it is refused when it comes to it.
 func TestRoutineJobThatIsMissing(t *testing.T) {

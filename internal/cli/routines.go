@@ -137,7 +137,11 @@ func runRoutine(ctx context.Context, c *call) (int, error) {
 	if run.State != "planned" {
 		c.printRun(name, run, nil)
 		if !c.json {
-			fmt.Fprintln(c.Out, "Not everything could be planned. "+nothingDone+".")
+			why := "Not everything could be planned. "
+			if run.State == "stopped" {
+				why = "The run was stopped. "
+			}
+			fmt.Fprintln(c.Out, why+nothingDone+".")
 		}
 		return exitRefused, nil
 	}

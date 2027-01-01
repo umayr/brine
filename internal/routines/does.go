@@ -10,6 +10,8 @@ type Does interface {
 	// Plan plans one item of a run started by hand and sends nothing. The item
 	// comes back Planned, UpToDate, Skipped or Refused.
 	Plan(ctx context.Context, who Person, m Target, it Item, before Before) Item
+	// Discard forgets the review of a planned item that will not be sent.
+	Discard(it Item)
 	// Apply sends a planned item if what it would do is still what was
 	// reviewed, and waits for how it ends. sent is called with the request's ID
 	// once it has one, before the wait where it can be. Where it is called

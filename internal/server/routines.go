@@ -189,6 +189,8 @@ func (r routineDoes) Plan(ctx context.Context, who routines.Person, m routines.T
 	return it
 }
 
+func (r routineDoes) Discard(it routines.Item) { r.s.deploys.Discard(it.ID, it.RequestID) }
+
 // planChanges is what a plan would do, by resource, without values.
 func planChanges(plan *agentapi.DeployPlan) (out []string) {
 	for _, c := range plan.GetChanges() {

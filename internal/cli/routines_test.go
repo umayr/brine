@@ -41,6 +41,14 @@ func TestRoutines(t *testing.T) {
 	}
 }
 
+func TestRunARoutineWhosePlanWasStopped(t *testing.T) {
+	var starts int
+	b := routineBrine(t, "stopped not_run", "", &starts)
+	if got := b.run("run", "Nightly backup", "--yes"); got.code != exitRefused || starts != 0 || !strings.Contains(got.out, "The run was stopped.") {
+		t.Errorf("%+v, started %d times", got, starts)
+	}
+}
+
 func TestRunARoutine(t *testing.T) {
 	for name, c := range map[string]struct {
 		planned, ended string

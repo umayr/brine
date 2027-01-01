@@ -22,6 +22,8 @@ type fake struct {
 	plan, apply map[string]State
 	outcome     State
 	sent        []string
+	discarded   []string
+	planning    func(Item)
 	befores     []Before
 	missed      []string
 	during      func()
@@ -30,12 +32,17 @@ type fake struct {
 func key(it Item) string { return it.Action + " " + string(it.ID) }
 
 func (f *fake) Plan(_ context.Context, _ Person, _ Target, it Item, _ Before) Item {
-	it.State = Planned
+	if f.planning != nil {
+		f.planning(it)
+	}
+	it.State, it.RequestID = Planned, "review-"+key(it)
 	if state := f.plan[key(it)]; state != "" {
 		it.State = state
 	}
 	return it
 }
+
+func (f *fake) Discard(it Item) { f.discarded = append(f.discarded, it.RequestID) }
 
 func (f *fake) Apply(_ context.Context, _ Person, _ Target, it Item, before Before, sent func(string) bool) Item {
 	id := "id-" + key(it)
@@ -276,6 +283,65 @@ func TestAPersonStopsARun(t *testing.T) {
 	}
 	if err := s.Halt(r.ID, "run_none"); !errors.Is(err, ErrNoRun) {
 		t.Errorf("no run: %v", err)
+	}
+}
+
+func TestAPersonStopsAPlan(t *testing.T) {
+	f := &fake{plan: map[string]State{"restart a": UpToDate}}
+	s, _ := open(t, f)
+	r := save(t, s, step(Restart, "", "a", "b", "c", "d"))
+	ctx := context.Background()
+	f.planning = func(it Item) {
+		if it.ID == "c" {
+			v, _ := s.Get(ctx, r.ID)
+			must(t, s.Halt(r.ID, v.Runs[0].ID))
+		}
+	}
+	run := planned(t, s, r.ID)
+	// Nothing was sent, so all of it is left, also what had nothing to do.
+	if run.State != Stopped || !slices.Equal(states(run), []State{NotRun, NotRun, NotRun, NotRun}) {
+		t.Fatalf("%s %v", run.State, states(run))
+	}
+	if !slices.Equal(f.discarded, []string{"review-restart b", "review-restart c"}) {
+		t.Errorf("discarded %v", f.discarded)
+	}
+	if err := s.Start(ctx, r.ID, run.ID, alice, yes); !errors.Is(err, ErrNotPlanned) {
+		t.Errorf("a stopped plan started: %v", err)
+	}
+	f.planning, f.plan = nil, nil
+	if _, err := s.Continue(ctx, r.ID, run.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	if next := latest(t, s, r.ID); next.State != Planned || len(next.Items) != 4 {
+		t.Fatalf("%s %+v", next.State, next.Items)
+	}
+}
+
+// Stopping the plan of what is left of a run does not make an item whose outcome
+// is not known one that is sent.
+func TestStoppingThePlanOfAContinuationKeepsWhatIsUnknown(t *testing.T) {
+	f := &fake{apply: map[string]State{"restart a": Unknown}}
+	s, _ := open(t, f)
+	r := save(t, s, step(Restart, "", "a", "b", "c"))
+	ctx := context.Background()
+	unknown := started(t, s, r.ID)
+	f.planning = func(it Item) {
+		v, _ := s.Get(ctx, r.ID)
+		must(t, s.Halt(r.ID, v.Runs[0].ID))
+	}
+	if _, err := s.Continue(ctx, r.ID, unknown.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	stopped := latest(t, s, r.ID)
+	if stopped.State != Stopped || stopped.Items[0].State != Unknown {
+		t.Fatalf("%s %+v", stopped.State, stopped.Items)
+	}
+	f.planning, f.sent = nil, nil
+	if _, err := s.Continue(ctx, r.ID, stopped.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	if next := latest(t, s, r.ID); next.State != Blocked || next.Items[0].State != Refused || next.Items[0].Reason != unresolved || len(f.sent) != 0 {
+		t.Fatalf("%s %+v sent %v", next.State, next.Items, f.sent)
 	}
 }
 

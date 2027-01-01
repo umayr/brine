@@ -11,7 +11,7 @@ import (
 )
 
 // stopping is the Reason of a run that a person stopped while something was in
-// flight. The run ends once that has.
+// flight or being planned. The run ends once that has.
 const stopping = "stopping"
 
 // unresolved is why an item is refused whose stack has an outcome that is not
@@ -27,11 +27,16 @@ func (r Run) clone() Run {
 }
 
 // end closes a run. What was not sent is not run; an item in flight stays
-// Running until its request says how it ended.
+// Running until its request says how it ended. A run that ends while it is
+// planned has done nothing, so that continuing it takes all of it.
 func (r *Run) end(state State, reason string, now time.Time) {
+	planning := r.State == Planning
 	r.State, r.Reason, r.Ended = state, reason, now.UTC()
 	for i, it := range r.Items {
-		if it.State == Pending || it.State == Planned || (it.State == Running && it.RequestID == "") {
+		switch {
+		case planning && (it.State == Planned || it.Settled()):
+			r.Items[i].State, r.Items[i].Reason, r.Items[i].Words, r.Items[i].RequestID = NotRun, "", "", ""
+		case it.State == Pending || it.State == Planned || (it.State == Running && it.RequestID == ""):
 			r.Items[i].State = NotRun
 		}
 	}
@@ -153,8 +158,10 @@ func (s *Service) Continue(ctx context.Context, id, run string, who Person) (Run
 		if it.Action == Job {
 			next.Job = it.Job
 		}
+		// It is refused once all is planned. Until then it stays unknown, so
+		// that a plan that is stopped does not make it one to send.
 		if it.State == Running || it.State == Unknown {
-			next.State, next.Reason, next.Words = Refused, unresolved, "Find out what became of it first."
+			next.State, next.RequestID = Unknown, it.RequestID
 		}
 		left = append(left, next)
 	}
@@ -214,13 +221,17 @@ func (s *Service) plan(ctx context.Context, r *saved, who Person, continues stri
 	return run.clone(), nil
 }
 
-// plan plans every item, also after one that is refused.
+// plan plans every item, also after one that is refused, until a person stops
+// the run, which drops the reviews.
 func (w worker) plan(ctx context.Context) {
 	end, items := Planned, slices.Clone(w.was.Items)
 	for i, it := range items {
 		if w.life.Err() != nil {
 			w.end(Interrupted, "")
 			return
+		}
+		if w.halted() {
+			break
 		}
 		if it.State == Pending {
 			items[i] = w.does.Plan(ctx, w.was.Person, w.routine.target(it), it, before(w.past, items, i))
@@ -230,7 +241,28 @@ func (w worker) plan(ctx context.Context) {
 			end = Blocked
 		}
 	}
-	w.set(w.routine.ID, w.was.ID, func(r *Run) { r.State = end })
+	stopped := false
+	w.set(w.routine.ID, w.was.ID, func(r *Run) {
+		if stopped = r.Reason == stopping; stopped {
+			return
+		}
+		r.State = end
+		for i := range r.Items {
+			if r.Items[i].State == Unknown {
+				r.Items[i].State, r.Items[i].Reason, r.Items[i].Words = Refused, unresolved, findOut
+			}
+		}
+	})
+	if !stopped {
+		return
+	}
+	// While the run is still active, so that no later plan loses its reviews.
+	for _, it := range items {
+		if it.State == Planned && it.RequestID != "" {
+			w.does.Discard(it)
+		}
+	}
+	w.end(Stopped, "")
 }
 
 // Start sends a planned run, item by item. Only who planned it may, so that a
@@ -274,7 +306,7 @@ func (s *Service) Start(ctx context.Context, id, run string, who Person, allowed
 }
 
 // Halt is a person stopping a run: nothing more is sent, and what is in flight
-// ends by itself.
+// ends by itself. One that is being planned is planned no further.
 func (s *Service) Halt(id, run string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -286,7 +318,7 @@ func (s *Service) Halt(id, run string) error {
 	switch {
 	case found == nil:
 		return ErrNoRun
-	case found.State != Running:
+	case found.State != Running && found.State != Planning:
 		return ErrNotRunning
 	}
 	was := found.Reason
