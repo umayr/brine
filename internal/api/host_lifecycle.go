@@ -124,8 +124,8 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		// Unrecorded confirms a snapshot that no record of this stack saved.
 		Unrecorded bool `json:"restore_unrecorded"`
 		// Pause turns Git auto-deploy off first; on unless false.
-		Pause    *bool    `json:"pause_auto_deploy"`
-		StopRuns []string `json:"stop_runs"`
+		Pause *bool `json:"pause_auto_deploy"`
+		agreement
 		// TakeOverVolumes confirms taking over these existing volumes.
 		TakeOverVolumes []string `json:"take_over_volumes"`
 	}
@@ -157,7 +157,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	writeHostRun(w, "restore", h.run(agreed(r, in.StopRuns), stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+	writeHostRun(w, "restore", h.run(agreed(r, in.agreement), stack.ID, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
 		return h.Deploys.Restore(ctx, stack.ID, by, in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause, in.TakeOverVolumes...)
 	}))
 }

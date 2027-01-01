@@ -7,6 +7,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -168,7 +169,14 @@ func (h *backupPages) runStackBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	_, code, problem := h.backUpByRecipe(r, stack)
+	if services := strings.Fields(r.PostFormValue("stop_anyway")); len(services) > 0 {
+		r = r.WithContext(hostdeploy.AgreedAnyway(r.Context(), services))
+	}
+	started, code, problem := h.backUpByRecipe(r, stack)
+	// The page watches the save, which a service may still say not now to.
+	if id := started["request_id"]; id != "" {
+		w.Header().Set("X-Brine-Save", id)
+	}
 	if problem != "" {
 		if !strings.HasSuffix(problem, " Nothing was started.") && code != http.StatusBadGateway {
 			problem += " Nothing was started."
@@ -190,6 +198,13 @@ func (h *backupPages) backupAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
+		// A body that says it any other way agrees to nothing.
+		var body struct {
+			StopAnyway []string `json:"stop_anyway"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, maxHostForm)).Decode(&body) == nil && len(body.StopAnyway) > 0 {
+			r = r.WithContext(hostdeploy.AgreedAnyway(r.Context(), body.StopAnyway))
+		}
 		started, code, problem := h.backUpByRecipe(r, stack)
 		if problem != "" {
 			if !strings.HasSuffix(problem, " Nothing was started.") && code != http.StatusBadGateway {
