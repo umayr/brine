@@ -181,6 +181,8 @@ type DeployHost struct {
 	// outcome.
 	Reason, Detail string
 	ResultChecks   []*agentapi.PlanCheck
+	// NotNow are the services that result says said not now.
+	NotNow []*agentapi.NotNow
 	// Jobs is the host's list of jobs, Runs their runs and Log what ReadJobLog
 	// answers; a nil Log is no log. JobsRefusal and JobsErr answer every call
 	// about jobs, and Stopped is every stop asked for.
@@ -349,7 +351,7 @@ func (d *DeployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 	}
 	msgs := []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
-		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(outcome), Reason: d.Reason, Detail: d.Detail, Checks: d.ResultChecks, Resources: d.Resources, Steps: d.Did}}},
+		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(outcome), Reason: d.Reason, Detail: d.Detail, Checks: d.ResultChecks, Resources: d.Resources, Steps: d.Did, NotNow: d.NotNow}}},
 	}
 	if d.NoResult {
 		msgs = msgs[:1]

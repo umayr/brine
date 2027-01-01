@@ -126,3 +126,34 @@ func TestWhatWaitsIsReadAndCancelled(t *testing.T) {
 		t.Fatal("sent", host.calls)
 	}
 }
+
+// A "not now" is a 409 that says what was said, and only stop_anyway naming who
+// said it goes ahead.
+func TestACallToldNotNowNamesWhoSaidIt(t *testing.T) {
+	t.Parallel()
+	_, host, h, do := jobRig(t)
+	host.PlanRuns, host.Jobs = nil, &agentapi.Jobs{Known: true}
+	for name, handler := range map[string]http.HandlerFunc{"up": h.up, "stop": h.stop, "restart": h.restart, "down": h.down} {
+		host.calls = nil
+		host.Outcome, host.Reason = hostdeploy.OutcomeDeclined, "not_now"
+		host.NotNow = []*agentapi.NotNow{{Service: "game", Job: "idle", Said: "2 are playing"}}
+		w := do(handler, "")
+		var answer struct {
+			Error, Code string
+			Asked       []hostdeploy.NotNow
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil || w.Code != http.StatusConflict || answer.Code != "not_now" ||
+			len(answer.Asked) != 1 || answer.Asked[0].Service != "game" || answer.Asked[0].Said != "2 are playing" || strings.Contains(answer.Error, "playing") {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+		sent := len(host.calls)
+		if w := do(handler, `{"stop_anyway":["web"]}`); w.Code != http.StatusConflict || len(host.calls) != sent {
+			t.Errorf("%s, of one that did not say no: %d %s, %v", name, w.Code, w.Body, host.calls)
+		}
+		host.Outcome, host.Reason, host.NotNow = "", "", nil
+		if w := do(handler, `{"stop_anyway":["game"]}`); w.Code != http.StatusOK || !slices.Equal(host.Applied.GetStopAnyway(), []string{"game"}) {
+			t.Errorf("%s anyway: %d %s, %v", name, w.Code, w.Body, host.Applied.GetStopAnyway())
+		}
+		// Gone ahead, it still has not said yes; a yes to what is asked next ends it.
+	}
+}
