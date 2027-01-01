@@ -631,7 +631,9 @@ func (h *routinePages) panel(r *http.Request, v routines.View) routinePanel {
 	p := routinePanel{ID: v.ID, Name: v.Name, Version: v.Version, CSRF: h.csrf(r), Owns: may.CanOwn(), FromFile: v.FromFile, Hooks: h.Webhooks != nil}
 	var shown, newest *routines.Run
 	if len(v.Runs) > 0 {
-		newest = &v.Runs[0]
+		// A run under way, which times that were skipped may have followed, is the
+		// one the page is of.
+		newest = &v.Runs[max(0, slices.IndexFunc(v.Runs, routines.Run.Active))]
 		shown, p.Newest = newest, newest.ID
 		p.Busy = newest.Active()
 	}

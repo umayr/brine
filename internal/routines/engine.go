@@ -65,11 +65,16 @@ func (r Routine) target(it Item) Target {
 	return Target{Stack: it.ID, Name: it.Stack, Job: it.Job}
 }
 
-// begin puts a new run first, of all of the routine's items.
+// begin puts a new run first, of all of the routine's items. The oldest runs
+// that have ended go where there are too many: one under way is never cut.
 func (r *saved) begin(state State, cause Cause, now time.Time) *Run {
 	run := &Run{ID: newID("run_"), Version: r.Routine.Version, Cause: cause, State: state, At: now.UTC(), Items: r.Routine.items()}
 	r.Runs = append([]*Run{run}, r.Runs...)
-	r.Runs = r.Runs[:min(len(r.Runs), history)]
+	for i := len(r.Runs) - 1; i > 0 && len(r.Runs) > history; i-- {
+		if !r.Runs[i].Active() {
+			r.Runs = slices.Delete(r.Runs, i, i+1)
+		}
+	}
 	return run
 }
 

@@ -319,3 +319,24 @@ func TestTheSettingsFileLeavesARunBehind(t *testing.T) {
 		}
 	}
 }
+
+// Skipped times do not push a run that asks out of the history.
+func TestARunThatAsksStaysInTheHistory(t *testing.T) {
+	t.Parallel()
+	f := &fake{apply: map[string]State{"restart a": Failed}}
+	s, _ := open(t, f)
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	r, err := s.Save(Routine{Name: "n", Steps: []Step{step(Restart, Ask, "a")}, Schedule: &webhooks.DailySchedule{At: "02:00", Zone: "UTC"}})
+	must(t, err)
+	for day := 1; day <= history+3; day++ {
+		now = time.Date(2030, 1, day, 2, 0, 0, 0, time.UTC)
+		s.due(context.Background())
+		s.Wait()
+	}
+	v, err := s.Get(context.Background(), r.ID)
+	must(t, err)
+	if len(v.Runs) != history || v.Runs[history-1].State != Asking || v.Runs[0].State != Skipped || f.ran == nil || len(f.sent) != 1 {
+		t.Fatalf("%d runs, oldest %s, sent %v", len(v.Runs), v.Runs[len(v.Runs)-1].State, f.sent)
+	}
+}

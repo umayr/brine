@@ -327,6 +327,21 @@ func TestRoutineStartedByAWebhook(t *testing.T) {
 	}
 }
 
+// writeRuns gives the first saved routine these runs, as a restart reads them.
+func writeRuns(t *testing.T, f *classFixture, runs []routines.Run) {
+	t.Helper()
+	path := filepath.Join(f.s.Config.DataDir, "routines.json")
+	data, err := os.ReadFile(path)
+	testutil.OK(t, err)
+	var all []map[string]any
+	testutil.OK(t, json.Unmarshal(data, &all))
+	all[0]["runs"] = runs
+	data, err = json.Marshal(all)
+	testutil.OK(t, err)
+	testutil.OK(t, os.WriteFile(path, data, 0o600))
+	f.s = remake(t, f.s, func(*Deps) {})
+}
+
 func TestARoutineThatAsksNeedsAttention(t *testing.T) {
 	t.Parallel()
 	f := withStack(t)
@@ -335,17 +350,8 @@ func TestARoutineThatAsksNeedsAttention(t *testing.T) {
 	r, err := f.s.routines.Save(routines.Routine{Name: "nightly", Steps: []routines.Step{{Action: routines.Restart,
 		On: []routines.Target{{Stack: "web", Name: "web", Identity: string(stack.ID), TargetID: "local"}}}}})
 	testutil.OK(t, err)
-	path := filepath.Join(f.s.Config.DataDir, "routines.json")
-	data, err := os.ReadFile(path)
-	testutil.OK(t, err)
-	var all []map[string]any
-	testutil.OK(t, json.Unmarshal(data, &all))
-	all[0]["runs"] = []routines.Run{{ID: "run_1", Cause: routines.ByPerson, State: routines.Asking, Question: routines.Question{Number: 1},
-		Items: []routines.Item{{ID: stack.ID, Stack: "web", State: routines.Failed, Ended: time.Now()}}}}
-	data, err = json.Marshal(all)
-	testutil.OK(t, err)
-	testutil.OK(t, os.WriteFile(path, data, 0o600))
-	f.s = remake(t, f.s, func(*Deps) {})
+	writeRuns(t, f, []routines.Run{{ID: "run_1", Cause: routines.ByPerson, State: routines.Asking, Question: routines.Question{Number: 1},
+		Items: []routines.Item{{ID: stack.ID, Stack: "web", State: routines.Failed, Ended: time.Now()}}}})
 	told := func() string { return f.send(f.as(f.owner, true, http.MethodGet, "/api/attention")).Body.String() }
 	if got := told(); !strings.Contains(got, `"routine_waiting"`) || !strings.Contains(got, "nightly stopped here") {
 		t.Fatalf("while it waits: %s", got)
@@ -353,5 +359,27 @@ func TestARoutineThatAsksNeedsAttention(t *testing.T) {
 	testutil.OK(t, f.s.routines.Answer(t.Context(), r.ID, "run_1", routines.Question{Number: 1}, routines.End, planner, func() bool { return true }))
 	if got := told(); strings.Contains(got, `"routine_waiting"`) {
 		t.Fatalf("answered: %s", got)
+	}
+}
+
+// The page of a routine is of its run that asks, whatever came after it.
+func TestTheRunThatAsksIsShownBeforeASkippedTime(t *testing.T) {
+	t.Parallel()
+	f := withStack(t)
+	stack, err := f.s.Stacks.Get("web")
+	testutil.OK(t, err)
+	r, err := f.s.routines.Save(routines.Routine{Name: "nightly", Steps: []routines.Step{{Action: routines.Restart,
+		On: []routines.Target{{Stack: "web", Name: "web", Identity: string(stack.ID), TargetID: "local"}}}}})
+	testutil.OK(t, err)
+	items := []routines.Item{{ID: stack.ID, Stack: "web", State: routines.Failed, Ended: time.Now()}}
+	writeRuns(t, f, []routines.Run{
+		{ID: "run_2", Version: 1, Cause: routines.BySchedule, State: routines.Skipped, Reason: "schedule_busy", At: time.Now()},
+		{ID: "run_1", Version: 1, Cause: routines.ByPerson, State: routines.Asking, Question: routines.Question{Number: 1}, At: time.Now(), Items: items},
+	})
+	page := f.send(f.as(f.owner, true, http.MethodGet, "/web/routines/"+r.ID)).Body.String()
+	for _, want := range []string{`id="routine-again"`, `name="run" value="run_1"`, "data-routine-poll"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %s in %s", want, page)
+		}
 	}
 }
