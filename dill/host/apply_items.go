@@ -21,6 +21,7 @@ type item struct {
 	cut     bool   // and not waited for, because the run was over
 	seen    string // a job container the cancel left, as the engine said it was
 	check   bool   // a job that is a check
+	exec    bool   // a job with runIn
 	// grace is what a taken over container is given to stop.
 	grace time.Duration
 }
@@ -101,7 +102,8 @@ func (a *applyRun) build() {
 		add(Resource{Kind: Snapshot, Name: step.Service, Service: step.Service}, VerbSave, state).res.Detail = text
 	}
 	for _, hook := range a.final.Hooks {
-		if !hook.Manual && a.byKey[key(JobRun, hook.Job)] == nil {
+		// Those of beforeStop and afterStart are added as they run, if at all.
+		if !hook.Manual && hook.Phase != "beforeStop" && hook.Phase != "afterStart" && a.byKey[key(JobRun, hook.Job)] == nil {
 			add(Resource{Kind: JobRun, Name: hook.Job}, VerbRun, ResourceNotAttempted).check = hook.Phase == "check"
 		}
 	}
@@ -439,7 +441,7 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 			reason = a.reason
 		case (errors.As(err, new(*core.SnapshotError)) || errors.Is(err, orchestrator.ErrSnapshotRunning)) && ctx.Err() == nil:
 			reason = ReasonSnapshotFailed
-		case a.jobFailed || a.checkLate && ctx.Err() == nil:
+		case a.jobFailed || (a.checkLate || errors.As(err, new(*core.HookError))) && ctx.Err() == nil:
 			reason = ReasonJobFailed
 		case a.failure != nil:
 		case ctx.Err() != nil:

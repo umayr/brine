@@ -68,7 +68,7 @@
   {{template "ui/alert-end"}}{{end}}
   {{end}}
   {{if and .Checked .Failed}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}{{template "ui/opens" (dict "ID" "plan-checks-failed" "Text" (printf "%d %s failed" .Failed (or (and (eq .Failed 1) "check") "checks")))}}{{template "ui/alert-more" "plan-checks-failed"}}<span>This cannot be {{if .Job}}run{{else}}deployed{{end}}. Fix what is listed below the changes and plan again.</span>{{template "ui/alert-end"}}{{end}}
-  {{if or .Changes .Hooks .Kept .Commands}}{{template "ui/plan-diff" .Diff}}{{end}}
+  {{if or .Changes .Hooks .Asks .Kept .Commands}}{{template "ui/plan-diff" .Diff}}{{end}}
   {{- if not .Changes}}{{if .Unsettled}}<p class="ui-note" data-host-unsettled>Nothing to change, but the last deploy is not known to have succeeded. Applying starts what is stopped and waits until every service is ready.</p>{{else if .AgentSource}}<p class="ui-note" data-host-agent-source>Nothing to change. Applying it says that you have seen the plan of source that is held; triggers and schedules then deploy the stack again.</p>{{else if and (not .Nothing) (not .Update) (not .Recover)}}<p class="ui-note">Nothing to change</p>{{end}}{{end}}
   {{if or .Deploys .Checked}}<div class="stack-flow" data-host-checks>
     {{- if not .Checked}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-host-not-checked" ""))}}{{template "ui/opens" (dict "ID" "plan-not-checked" "Text" "Not checked first")}}{{template "ui/alert-more" "plan-not-checked"}}<p>The host made no checks before this plan, such as whether its ports are free.</p>{{template "ui/alert-end"}}

@@ -791,6 +791,9 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 	}
 	// As up does, Request.Pull leaves jobs as they are configured.
 	for name, j := range cfg.Jobs {
+		if j.RunIn != "" {
+			continue
+		}
 		policy := cmp.Or(j.PullPolicy, string(PullMissing))
 		if j.PinnedImage != "" {
 			policy = string(PullNever)

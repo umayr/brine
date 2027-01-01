@@ -101,7 +101,7 @@ window.pkSwitchTab = function (btn) {
     });
   }
 
-  async function deleteStack(name, at, removeContainers, confirmed, forget, removeSecrets) {
+  async function deleteStack(name, at, removeContainers, confirmed, forget, removeSecrets, anyway) {
     const button = document.getElementById('stack-delete-button');
     if (button.disabled) return;
     const result = document.getElementById('stack-delete-result');
@@ -111,12 +111,13 @@ window.pkSwitchTab = function (btn) {
     result.textContent = 'Deleting stack…';
     let deleted = false;
     let refused;
+    let notNow;
     let message = 'Delete could not be confirmed. Check stack inventory and inspect containers before retrying.';
     try {
       const res = await fetch(`/api/stacks/${at}`, {
         method: 'DELETE',
         headers: brineHeaders({'Content-Type': 'application/json'}),
-        body: JSON.stringify({ remove_containers: !!removeContainers, confirm: confirmed || '', ...(forget && { forget: true }), ...(removeSecrets && { remove_secret_files: true }) }),
+        body: JSON.stringify({ remove_containers: !!removeContainers, confirm: confirmed || '', ...(forget && { forget: true }), ...(removeSecrets && { remove_secret_files: true }), ...(anyway && { stop_anyway: anyway }) }),
       });
       if (res.status === 204 && !res.redirected) {
         deleted = true;
@@ -133,6 +134,14 @@ window.pkSwitchTab = function (btn) {
       }
       // A fixed answer from Brine's own agent says what happened; nothing else is shown.
       if (answer && answer.code === 'not_deleted' && typeof answer.error === 'string') message = answer.error;
+      if (answer && answer.code === 'not_now' && answer.asked?.length) {
+        message = 'Nothing was deleted.';
+        const names = answer.asked.map(app => app.service);
+        const apps = answer.asked.map(app => ({ service: app.service, line: app.check_failed ? 'check failed' : app.said || 'not now' }));
+        const title = apps.length > 1 ? `${apps.length} apps say not now`
+          : answer.asked[0].check_failed ? `${names[0]}'s check failed` : `${names[0]} says not now`;
+        notNow = { title, apps, do: 'Delete' };
+      }
       if (answer && answer.code === 'job_running') {
         const jobs = [...new Set((answer.runs || []).map(run => run.job))];
         refused = [`${jobs.length > 1 ? `Jobs ${jobs.join(', ')} are` : jobs.length ? `Job ${jobs[0]} is` : 'A job is'} running. Nothing was deleted. `,
@@ -145,9 +154,35 @@ window.pkSwitchTab = function (btn) {
         result.replaceChildren(...(refused || [message]));
         release();
         if (restoreFocus && document.activeElement === document.body) button.focus();
+        if (notNow) BrineUI.notNow(notNow, names => deleteStack(name, at, removeContainers, confirmed, forget, removeSecrets, names));
       }
     }
   }
+})();
+
+// A save from the Backups tab answers once it is sent. Its record is read until the host has answered, as a service may
+// say not now to it.
+(() => {
+  document.body.addEventListener('htmx:afterRequest', async event => {
+    const id = event.detail.xhr?.getResponseHeader('X-Brine-Save');
+    if (!id) return;
+    const stack = document.querySelector('[data-stack-ref]').dataset.stackRef;
+    for (;;) {
+      const response = await fetch(`/web/stacks/${stack}/host/status?request=${encodeURIComponent(id)}`).catch(() => null);
+      if (!response?.ok || response.redirected) return;
+      const part = document.createElement('template');
+      part.innerHTML = await response.text();
+      const record = part.content.querySelector('[data-host-record]');
+      if (!record) return;
+      if (record.dataset.level !== 'running') {
+        if (!record.dataset.notNow) return;
+        BrineUI.notNow(JSON.parse(record.dataset.notNow), services => htmx.ajax('POST', `/web/stacks/${stack}/backups/run`,
+          { source: document.getElementById('backup-now') || document.body, target: '[data-stack-backups]', swap: 'innerHTML', values: { stop_anyway: services.join(' ') } }));
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  });
 })();
 
 // A version written into the stack file is followed by its plan, once the page shows it.
@@ -169,7 +204,7 @@ document.body.addEventListener('htmx:afterRequest', event => {
   if (!event.detail.elt.matches('[data-stack-container-action]')) return;
   const notice = document.getElementById('stack-container-action-result');
   const xhr = event.detail.xhr;
-  if (event.detail.successful) {
+  if (event.detail.successful || xhr?.getResponseHeader('X-Brine-Not-Now')) { // a dialog says it (ui.js)
     notice.hidden = true;
   } else {
     const plain = xhr && xhr.status >= 400 && (xhr.getResponseHeader('Content-Type') || '').startsWith('text/plain');

@@ -26,6 +26,11 @@ type waitsView struct {
 	// Line is what waits for which jobs, and Items who and since when.
 	Line  string
 	Items []waitItem
+	// Said follows Line: what the app that said not now said, a container's
+	// own text. Apps are the apps' lines where Said is how many they are, and
+	// where jobs are what Line says.
+	Said string
+	Apps []hostdeploy.NotNow
 	// Button cancels it all, and is empty for who may not deploy.
 	Button string
 	// Ended says why a wait ended, in a few words.
@@ -48,7 +53,10 @@ func (v *waitsView) Waiting() bool { return v != nil && v.Line != "" }
 
 // Key changes when what the page shows does.
 func (v *waitsView) Key() string {
-	parts := []string{v.Line, v.Button, v.Ended}
+	parts := []string{v.Line, v.Said, v.Button, v.Ended}
+	for _, n := range v.Apps {
+		parts = append(parts, n.Service, n.Words())
+	}
 	for _, item := range v.Items {
 		parts = append(parts, item.Who, item.Since.ISO, item.Note)
 	}
@@ -64,6 +72,7 @@ var waitReasons = map[string]string{
 	"nothing_to_wait_for":      "no job held it up",
 	"nothing_waits":            "nothing was waiting",
 	webhooks.ReasonReplaced:    "replaced by a newer deploy",
+	webhooks.ReasonNotNow:      "not now",
 	hostdeploy.WaitCancelled:   "cancelled",
 	hostdeploy.WaitNotAsked:    "who asked may no longer deploy",
 	"job_running":              "a job is running",
@@ -115,9 +124,10 @@ func notDone(action hostdeploy.Action) string {
 }
 
 // waitsInstead reports whether the line of what waits is said in place of rec,
-// a request the host declined over a job and that goes on waiting.
+// a request the host declined over a job, or automatic work that was told not
+// now, and that goes on waiting.
 func waitsInstead(v *waitsView, rec *hostdeploy.Record) bool {
-	return v.Waiting() && rec != nil && rec.JobsDeclined() != nil
+	return v.Waiting() && rec != nil && (rec.JobsDeclined() != nil || rec.PlannedBy == hostdeploy.AutomaticPlanner && rec.NotNowDeclined() != nil)
 }
 
 // waitsOf is what the page says of what waits at stack.
@@ -153,15 +163,29 @@ func (h *Handler) waitsOf(ctx context.Context, m may, stack *store.Stack) *waits
 				item.Note = "Cancel skips it"
 			}
 		}
-		add(item, held.Since, held.Runs)
+		at := held.Since
+		// Since is when it last asked; a request has when it was first asked for.
+		if held.NotNow && held.Kind == deploys.HeldRequest {
+			at = held.Asked
+		}
+		add(item, at, held.Runs)
 	}
 	if len(v.Items) > 0 {
 		v.Since = since.UTC().Format(time.RFC3339Nano)
-		switch len(jobs) {
-		case 0, 1:
-			v.Line = webhooks.WaitWords(strings.Join(jobs, ""))
+		var asked []hostdeploy.NotNow
+		if now.Deploy != nil && now.Deploy.NotNow {
+			asked = now.Deploy.Said
+		}
+		switch {
+		case len(jobs) > 1:
+			v.Line, v.Apps = "Waits for jobs "+strings.Join(jobs, ", "), asked
+		case len(jobs) == 1 || now.Deploy == nil || !now.Deploy.NotNow:
+			v.Line, v.Apps = webhooks.WaitWords(strings.Join(jobs, ""), ""), asked
 		default:
-			v.Line = "Waits for jobs " + strings.Join(jobs, ", ")
+			v.Line, v.Said = "Waits:", now.Deploy.Words()
+			if len(asked) > 1 {
+				v.Apps = asked
+			}
 		}
 		if m.CanRun() && auth.MayStack(ctx, stack.ID, stack.CreatedAt) {
 			v.Button = "Cancel"

@@ -55,6 +55,10 @@ const (
 	// Nothing is changed. Checks lists those that failed, and Detail names
 	// them.
 	ReasonCheckFailed Reason = "check_failed"
+	// ReasonNotNow is an Apply that would stop a service whose canStop job said
+	// "not now", or could not be asked. Nothing is changed. NotNow lists every
+	// such service, and [ApplyRequest.StopAnyway] goes ahead without asking.
+	ReasonNotNow Reason = "not_now"
 	// ReasonSnapshotFailed is a save that did not succeed, so its service was
 	// not replaced; see Detail.
 	ReasonSnapshotFailed Reason = "snapshot_failed"
@@ -132,6 +136,23 @@ type Error struct {
 	Job string
 	// Held are, of a refused [Up], the containers that could be taken over.
 	Held []Held
+	// NotNow are the services behind ReasonNotNow, in name order.
+	NotNow []NotNow
+}
+
+// NotNow is a service that is not to be stopped now, see "Asking before a
+// stop".
+type NotNow struct {
+	Service string
+	// Job is the canStop job that said no, the first of the service's to do so.
+	Job string
+	// CheckFailed says that the job could not be asked or did not answer in
+	// time, rather than that it said "not now". Either counts as no.
+	CheckFailed bool
+	// Said is the last line the job printed, or why there is none: one line of
+	// at most 200 characters, without control characters and with known secret
+	// values removed. It is a container's output, and so untrusted.
+	Said string
 }
 
 // Error returns a fixed text naming the reason, without Detail, so that logging

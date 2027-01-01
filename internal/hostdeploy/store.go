@@ -265,6 +265,12 @@ type Record struct {
 	// Held are the runs that had Dill decline the request, as far as the host
 	// said.
 	Held []HeldRun `json:"held_runs,omitempty"`
+	// Anyway is what the services said that the request went ahead over, and
+	// Unasked that it asked none. NotNowSince is, on a request of automatic work
+	// that was told not now, when such work was first told no.
+	Anyway      []NotNow  `json:"anyway,omitempty"`
+	Unasked     bool      `json:"unasked,omitempty"`
+	NotNowSince time.Time `json:"not_now_since,omitzero"`
 	// Waits marks a review that is applied once its runs have ended. WaitEnded
 	// is why a wait ended without that, and ReplacedWait who had a review
 	// waiting that this one replaced.

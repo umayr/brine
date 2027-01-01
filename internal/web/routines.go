@@ -95,6 +95,7 @@ var routineReasons = map[string]string{
 	"no_containers":               "no containers",
 	"no_job":                      "no such job",
 	"not_allowed":                 "may no longer run it",
+	"not_now":                     "not now",
 	"not_queued":                  "not queued",
 	"not_recorded":                "routine not saved",
 	"nothing_running":             "nothing running",

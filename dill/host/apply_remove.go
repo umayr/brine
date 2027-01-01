@@ -44,7 +44,10 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 		return a.finish(ctx, err)
 	}
 	defer a.release()
-	if r.Action == Down && ev.cfg != nil && len(ev.cfg.Jobs) > 0 {
+	// A job that is asked reads its secrets as a hook's does. A broker's files
+	// are never read, so such a job is a check that failed.
+	asks := !r.AllowBrokerRemoval && a.stopReadsSecrets()
+	if asks || r.Action == Down && ev.cfg != nil && len(ev.cfg.Jobs) > 0 {
 		unlock, err := h.state.LockSecrets(a.stack)
 		if err != nil {
 			return a.finish(ctx, journalError(err))
@@ -80,12 +83,15 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	if err != nil {
 		return a.finish(ctx, err)
 	}
-	if len(found.Before)+len(found.After) > 0 {
+	if len(found.Before)+len(found.After) > 0 || asks && (r.Action == Stop || r.Action == Down || r.Action == Teardown) {
 		// Only the hooks' jobs read the secret files, so only they need them: a
 		// stack whose files are gone can still be taken down.
 		if err := h.secretFiles(ctx, ev); err != nil {
 			return a.finish(ctx, err)
 		}
+	}
+	if err := a.ask(ctx, found.plan, ""); err != nil {
+		return a.finish(ctx, err)
 	}
 	if applyHook != nil {
 		applyHook("gated")
@@ -106,6 +112,7 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	if err := a.stopRuns(ctx, runs); err != nil {
 		return a.finish(ctx, err)
 	}
+	found.Stopping = a.beforeStop
 	err = found.Run(ctx, engine, a.wrap(engine), removalSteps{a})
 	// No later Up may come to remove the tags of saves that are over.
 	if err == nil {

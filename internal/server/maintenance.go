@@ -4,6 +4,7 @@ package server
 // start of what that stopped, as runs of the routines engine.
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -119,10 +120,10 @@ func (r routineDoes) stopOrStart(ctx context.Context, who routines.Person, st *s
 	if out.State == routines.Succeeded || out.State == routines.Running {
 		return out
 	}
-	// One that was declined changed nothing, and says why in the host's words,
-	// as a canStop job that says no does.
+	// One that was declined changed nothing. It says who said not now, or else
+	// why in the host's words.
 	if last, err := r.s.deploys.Requests.Store.Load(st.ID, out.RequestID); err == nil && last.Outcome == hostdeploy.OutcomeDeclined {
-		out.State, out.Words = routines.Refused, hostdeploy.ResultOf(last).GetDetail()
+		out.State, out.Words = routines.Refused, cmp.Or(out.Words, hostdeploy.ResultOf(last).GetDetail())
 	}
 	return out
 }

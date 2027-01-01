@@ -31,7 +31,9 @@ var answers = []proto.Message{
 // states, and identifiers that say nothing of another.
 var theirs = fieldSet(
 	"DeployEvent.kind", "DeployEvent.reason", "DeployEvent.request_id", "DeployEvent.verb",
-	"DeployPlan.action", "DeployPlan.digest", "DeployPlan.imports", "DeployPlan.stack", "DeployPlan.unchecked_secrets",
+	"DeployPlan.action", "DeployPlan.asks_first", "DeployPlan.digest", "DeployPlan.imports", "DeployPlan.stack", "DeployPlan.unchecked_secrets",
+	// said is what the stack's own job printed, as its logs are theirs to read.
+	"NotNow.job", "NotNow.said", "NotNow.service", "PlannedAsk.jobs", "PlannedAsk.service",
 	// Named by the recipe, or a container, volume or network of the stack.
 	"DeployResource.kind", "DeployResource.name", "DeployResource.service",
 	"DeployResult.action", "DeployResult.engine_id", "DeployResult.job", "DeployResult.outcome", "DeployResult.reason",

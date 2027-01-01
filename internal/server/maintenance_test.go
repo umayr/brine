@@ -279,12 +279,12 @@ func TestStopAllGoesOnPastANo(t *testing.T) {
 	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
 	got := keptOn(t, s)
 	items := got.Maintenance.Run.Items
-	if strings.Join(got.Maintenance.Stopped, ",") != "edge/db" || items[0].State != routines.Refused || items[0].Words != "someone is watching" || items[1].State != routines.Succeeded {
+	if strings.Join(got.Maintenance.Stopped, ",") != "edge/db" || items[0].State != routines.Refused || items[0].Words != "web says not now." || items[1].State != routines.Succeeded {
 		t.Fatalf("%+v", got)
 	}
 	// The page says so, with the reason.
 	page := asOwner(s, http.MethodGet, "/web/hosts/h1/maintenance")
-	for _, want := range []string{"Stopped for maintenance", "1 stack", "someone is watching", `id="host-bring-back"`} {
+	for _, want := range []string{"Stopped for maintenance", "1 stack", "web says not now.", `id="host-bring-back"`} {
 		if !strings.Contains(page.Body.String(), want) {
 			t.Errorf("the notice lacks %q: %s", want, page.Body)
 		}

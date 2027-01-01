@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/secretfiles"
 )
@@ -105,24 +106,32 @@ func (a *applyRun) lastWords(ctx context.Context, engine orchestrator.Engine, id
 			cause = ReasonOutOfMemory
 		}
 	}
-	out := FailedOutput{Resource: res}
 	values, whole := a.secretValues()
 	var tail tailWriter
 	if whole {
 		whole = engine.Logs(ctx, id, orchestrator.LogOptions{Tail: outputLines}, &tail) == nil
 	}
-	text := plainText(tail.data)
-	if whole && tail.cut {
-		// Half a value would not be found: the line that lost its start goes.
-		_, text, whole = strings.Cut(text, "\n")
-	}
-	if out.Unavailable = !whole; whole {
-		out.Lines = lastLines(config.Redact(text, values), outputLines, outputBytes)
-	}
+	out := failedOutput(res, tail.data, tail.cut, values, whole)
 	a.with(func() {
 		a.did.why(res, cause, exitCode)
 		a.wrote = append(a.wrote, out)
 	})
+}
+
+// failedOutput is the end of what something that failed printed, as it may be
+// shown. cut says that there was more before data, and whole that it was read
+// and every value to remove is known.
+func failedOutput(res Resource, data []byte, cut bool, values []string, whole bool) FailedOutput {
+	text := plainText(data)
+	if whole && cut {
+		// Half a value would not be found: the line that lost its start goes.
+		_, text, whole = strings.Cut(text, "\n")
+	}
+	out := FailedOutput{Resource: res, Unavailable: !whole}
+	if whole {
+		out.Lines = lastLines(config.Redact(text, values), outputLines, outputBytes)
+	}
+	return out
 }
 
 // allOverdue is overdue for every container still waited for, as the engine of
@@ -154,23 +163,19 @@ func (a *applyRun) allOverdue(ctx context.Context) {
 	}
 }
 
-// secretValues are the values that must not leave in output: those of every
-// Detail, and what the stack's secret files hold. It reports false when a file
-// cannot be read, since its value could then not be found in the output.
-func (a *applyRun) secretValues() ([]string, bool) {
-	held := map[string]string{}
-	for _, need := range secretfiles.Requirements(a.ev.cfg) {
-		data, _, err := a.h.secrets.Read(a.stack, need.Name, need.Grant)
-		if err != nil {
-			return nil, false
-		}
-		held[need.Name] = string(data)
+// hiding is what no line that an app said is shown with. A removal that a
+// secret broker's stack is allowed reads no secret file.
+func (a *applyRun) hiding() core.Hiding {
+	h := core.Hiding{Values: a.ev.values, Secrets: a.h.secrets}
+	if a.req.Request.AllowBrokerRemoval {
+		h.Secrets = secretfiles.Root{}
 	}
-	values := append(config.KnownValues(held, nil), a.ev.values...)
-	// One that contains another goes whole.
-	slices.SortStableFunc(values, func(a, b string) int { return len(b) - len(a) })
-	return values, true
+	return h
 }
+
+// secretValues are the values that must not leave in output, see
+// [core.Hiding.Of].
+func (a *applyRun) secretValues() ([]string, bool) { return a.hiding().Of(a.stack, a.ev.cfg) }
 
 // tailWriter keeps the end of what is written to it: limit bytes, or
 // outputReadBytes without one.

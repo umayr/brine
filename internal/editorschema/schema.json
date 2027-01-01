@@ -527,8 +527,8 @@
       "doc": "A command that runs and finishes.",
       "props": {
         "image": {
-          "type": "ImageReference",
-          "doc": "Image to run, such as `nginx:1.27` or `ghcr.io/org/app:1.0`."
+          "type": "ImageReference?",
+          "doc": "Image to run, such as `nginx:1.27`. A job with [runIn] has none."
         },
         "user": {
           "type": "ProcessUser?",
@@ -583,6 +583,10 @@
           "type": "Logging?",
           "doc": "Container log driver and rotation. Omit for the engine default."
         },
+        "runIn": {
+          "type": "ResourceName?",
+          "doc": "Run [command] inside this running service, by the engine's exec, instead of\nin a container of its own. Such a job can set only `command`, `user` and\n`timeout` besides, and only the `canStop`, `beforeStop` and `afterStart`\nhooks can name it. A key of [services]."
+        },
         "entrypoint": {
           "type": "Command?",
           "doc": "Executable followed by its arguments; replaces the image entrypoint. The\nimage command is then not used."
@@ -615,7 +619,7 @@
         },
         "timeout": {
           "type": "WholeSeconds?",
-          "doc": "Longest one attempt may run, in whole seconds. A longer attempt is stopped\nand counts as failed. Omit for no limit beyond the command's `--timeout`."
+          "doc": "Longest one attempt may run, in whole seconds. A longer attempt is stopped\nand counts as failed. Omit for no limit beyond the command's `--timeout`,\nor for 30 s in a `canStop` job and 5 min in another with [runIn]."
         },
         "successExitCodes": {
           "type": "Listing<Int>",
@@ -671,6 +675,14 @@
     "LifecycleHooks": {
       "doc": "Jobs around the start and the stop of a service, in this order.",
       "props": {
+        "canStop": {
+          "type": "Listing<ResourceName>",
+          "doc": "Names of jobs asked, in order, whether the running container of the service\nmay be stopped, before anything stops, replaces, restarts or removes it.\nExit code 0 is yes. Any other is \"not now\", and the last line the job\nprinted says why. A job that cannot run, or takes longer than its\n`timeout` (30 s without one), counts as no. The first no declines the\nrequest with nothing changed; a person can go ahead anyway. A job with\n`runIn` runs its command in a running service. One with an `image` is held\nto what [check] holds a check to, and can be in no other kind of hook.\nDuring an update the command runs in the container that is there, so in\nthe old version."
+        },
+        "beforeStop": {
+          "type": "Listing<ResourceName>",
+          "doc": "Names of jobs run, in order, before anything stops, replaces, restarts or\nremoves the running container of the service: once every [canStop] job has\nsaid yes, and before any service is stopped. One that fails ends the\nrequest with nothing stopped. Unlike a [canStop] job it may change things.\nIt cannot be \"manual\". One with `runIn` has 5 min without a `timeout`.\nGoing back after a failed update does not run it."
+        },
         "beforeUp": {
           "type": "Mapping<ResourceName,UpHook>",
           "doc": "Jobs run before the service is started, by name."
@@ -682,6 +694,10 @@
         "afterUp": {
           "type": "Mapping<ResourceName,UpHook>",
           "doc": "Jobs run after the service is started, by name."
+        },
+        "afterStart": {
+          "type": "Listing<ResourceName>",
+          "doc": "Names of jobs run, in order, after every start of the service's container,\nonce it is ready and after [afterUp]: created, replaced, started,\nrestarted, or put back when a failed update goes back. One that fails\nleaves the change applied. It cannot be \"manual\". One with `runIn` has\n5 min without a `timeout`."
         },
         "beforeDown": {
           "type": "Listing<ResourceName>",

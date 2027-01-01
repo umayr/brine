@@ -76,6 +76,9 @@ func (r *jobRun) pullJobs(ctx context.Context, names []string) error {
 		if j == nil {
 			return fmt.Errorf("unknown job %q", n)
 		}
+		if j.RunIn != "" {
+			continue
+		}
 		exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")
 		if err != nil {
 			return err

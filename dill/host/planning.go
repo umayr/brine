@@ -453,7 +453,7 @@ func (h *Host) upRuns(ctx context.Context, ev *evaluated, up *preparedUp) error 
 	}
 	up.plan.Jobs = h.planJobs(ev.cfg, file.Deployed)
 	up.plan.SaveSchedules = planSaveSchedules(ev.cfg, file.Deployed)
-	if len(file.chains()) == 0 {
+	if len(file.chains()) == 0 && len(ev.cfg.Asked()) == 0 && !hooksAround(ev.cfg) {
 		return nil
 	}
 	engine, err := h.connect(ctx)
@@ -636,7 +636,9 @@ func usersOf(ctx context.Context, engine orchestrator.Engine, ev *evaluated) run
 		out.services[name] = of(s.User, s.Platform, s.ImageRef())
 	}
 	for name, j := range ev.cfg.Jobs {
-		out.jobs[name] = of(j.User, "", j.ImageRef())
+		if j.RunIn == "" {
+			out.jobs[name] = of(j.User, "", j.ImageRef())
+		}
 	}
 	return out
 }
@@ -786,7 +788,7 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 		}
 	}
 	for _, hook := range p.Hooks {
-		if job := cfg.Jobs[hook.Job]; job != nil && job.PinnedImage == "" && !hook.Manual {
+		if job := cfg.Jobs[hook.Job]; job != nil && job.RunIn == "" && job.PinnedImage == "" && !hook.Manual {
 			if err := need(job.Image, "", job.PullPolicy, true, "", hook.Job); err != nil {
 				return nil, err
 			}

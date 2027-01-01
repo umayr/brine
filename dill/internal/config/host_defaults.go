@@ -156,7 +156,7 @@ func ApplyHostDefaults(cfg *DillConfig, d HostDefaults, engine EngineLimits) Giv
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Jobs)) {
 		job := cfg.Jobs[name]
-		if job == nil {
+		if job == nil || job.RunIn != "" {
 			continue
 		}
 		// What a job gets is kept apart from what its recipe says.

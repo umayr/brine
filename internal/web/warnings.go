@@ -21,6 +21,7 @@ var warnings = []warning{
 	{Kind: findings.ChangedOutside, Switch: switches.WarnChangedOutside, Label: "Changed outside Brine"},
 	{Kind: findings.DiskFull, Switch: switches.WarnDiskFull, Label: "Disk full", Help: "A destination’s Disk full alert is still sent."},
 	{Kind: findings.TriggerExpired, Switch: switches.WarnTriggerExpired, Label: "Trigger expired"},
+	{Kind: findings.NotNowForADay, Switch: switches.WarnNotNow, Label: "Not now for a day", Help: "A destination’s alert of it is still sent."},
 }
 
 // warns is whether findings of kind are not turned off.

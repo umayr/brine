@@ -34,6 +34,10 @@ func removals(req *agentapi.DeployRequest) []*agentapi.PlannedRemoval {
 }
 
 func (a fixtureAgent) ListDataSnapshots(ctx context.Context, in *agentapi.ListDataSnapshotsRequest) (*agentapi.ListDataSnapshotsResponse, error) {
+	// Nothing of arcade's game is saved yet.
+	if a.held != nil && in.GetStack() == arcadeStack {
+		return &agentapi.ListDataSnapshotsResponse{Answer: &agentapi.ListDataSnapshotsResponse_Snapshots{Snapshots: &agentapi.DataSnapshots{}}}, nil
+	}
 	if !a.rollback {
 		return a.Service.ListDataSnapshots(ctx, in)
 	}

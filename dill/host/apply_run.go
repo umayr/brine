@@ -65,6 +65,9 @@ func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Even
 	if err := checkStopRuns(request.StopRuns); err != nil {
 		return Result{}, err
 	}
+	if err := checkStopAnyway(request.StopAnyway); err != nil {
+		return Result{}, err
+	}
 	if err := checkAsked(request); err != nil {
 		return Result{}, err
 	}
@@ -162,7 +165,10 @@ type applyRun struct {
 	pending *coordination.PendingRequest
 	out     *emitter
 
-	ev       *evaluated
+	ev    *evaluated
+	asker *core.Asker // of the canStop jobs, once one is to be asked
+	// down are the containers that what ask looked at last takes down.
+	down     []string
 	engine   orchestrator.Engine // as Deploy opened it, not recorded
 	engineID string
 	removal  *removing // a stop or down
@@ -205,6 +211,7 @@ type applyRun struct {
 	resolved      map[string]string // image reference to the ID it had after the pulls
 	failure       error             // the first failure of an engine call
 	jobFailed     bool
+	hooking       bool      // a job of beforeStop or afterStart runs
 	checkLate     bool      // a check was stopped because the time ran out
 	readUntil     time.Time // reads are repeated until then
 	timeout       time.Duration
@@ -318,12 +325,14 @@ func (a *applyRun) runUp(ctx context.Context) (Result, error) {
 		Wrap:            a.wrap,
 		AllowPrivileged: r.AllowPrivileged,
 		RecoverPanics:   true,
+		StopAnyway:      a.req.StopAnyway,
+		Hidden:          a.hiding(),
 		Selection:       asked(r),
 		Replacement:     ev.replacement(),
 		SavedData: core.SavedData{Snapshots: recorder, SkipSnapshots: r.SkipSnapshots, RequestID: a.req.RequestID,
 			Restore: restores(r), Restores: restoreNotes},
 		Observer: core.Observer{Progress: a.progress, Gate: a.gate, Planned: func(p *core.Plan) { a.final = p },
-			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Checked: a.checked, Step: func(point string) {
+			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Checked: a.checked, Hook: a.beginHook, Step: func(point string) {
 				if applyHook != nil {
 					applyHook(point)
 				}
@@ -397,6 +406,10 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	// Likewise a run that may not be stopped. What is carried out can differ, and
 	// is looked at again before the first change.
 	if _, err := a.holdRuns(ctx, reviewed, a.ev.bindRoot); err != nil {
+		return err
+	}
+	// And a service that says no: nothing is pulled for it either.
+	if err := a.ask(ctx, reviewed, a.ev.bindRoot); err != nil {
 		return err
 	}
 	// Before anything is changed, and after every reason not to go on.
@@ -478,9 +491,13 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	// After the pulls, which can change what is replaced.
 	found := a.found
 	found.live, found.ship = live, a.ev.ship.changes()
-	runs, err := a.holdRuns(ctx, Plan{Action: Up, Changes: changes(a.ev.cfg, a.stack, a.final, found),
-		Hooks: hooksOf(a.final), Snapshots: a.steps}, a.ev.bindRoot)
+	carried := Plan{Action: Up, Changes: changes(a.ev.cfg, a.stack, a.final, found), Hooks: hooksOf(a.final), Snapshots: a.steps}
+	runs, err := a.holdRuns(ctx, carried, a.ev.bindRoot)
 	if err != nil {
+		return err
+	}
+	// Again, unless they have just said yes: the pulls can take long.
+	if err := a.ask(ctx, carried, a.ev.bindRoot); err != nil {
 		return err
 	}
 	a.live = live
@@ -501,6 +518,10 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 		applyHook("started")
 	}
 	if err := a.stopRuns(ctx, runs); err != nil {
+		return err
+	}
+	// All of them before anything is saved, replaced or stopped.
+	if err := a.beforeStop(ctx); err != nil {
 		return err
 	}
 	// Before any container is changed: what is about to be replaced is named,

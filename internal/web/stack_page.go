@@ -176,6 +176,8 @@ func (h *stackPages) attemptNews(rec *hostdeploy.Record) []stackAlert {
 		return []stackAlert{{Level: levelRunning, Text: capitalize(findings.ActionWord(findings.RecordAction(rec))) + " running"}}
 	case rec.Unresolved() || rec.Outcome == hostdeploy.OutcomeUnknown:
 		return []stackAlert{{Level: levelUnknown, Text: findings.OutcomeWords(rec)}}
+	case rec.NotNowDeclined() != nil:
+		return []stackAlert{{Level: levelWaiting, Text: findings.OutcomeWords(rec)}}
 	}
 	return []stackAlert{{Level: levelWrong, Text: findings.OutcomeWords(rec)}}
 }
@@ -279,6 +281,13 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData, on hostR
 		d.Undeployed, d.SourceUnknown, d.NotDeployed = row.Undeployed, row.SourceUnknown, row.NotDeployed
 		if d.NotDeployed && d.HostCanUpdate {
 			d.HostCanUpdate, d.HostNoUpdate = false, "Nothing to update: this stack was never deployed. Plan it first."
+		}
+	}
+	if on, _ := h.Deploys.Host(stack); on != "" {
+		asked, err := h.Deploys.Requests.AsksFirst(stack.ID, stack.CreatedAt, on)
+		d.AsksFirst = strings.Join(asked, ", ")
+		if err != nil {
+			d.AsksFirst = "unknown"
 		}
 	}
 	d.Silent = h.silentHost(stack)

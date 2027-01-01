@@ -57,8 +57,9 @@
 @media (max-width: 680px) {
   .ui-alert { --alert-height: 2.75rem; }
   .ui-alert-text small { display: block; margin: 0; line-height: inherit; }
-  /* Two actions beside the words would squeeze them: they go under. */
-  .ui-alert-under .ui-alert-actions { grid-column: 2 / -1; grid-row: auto; justify-content: flex-start; }
+  /* Two actions beside the words would squeeze them: they go under, after the reason. */
+  .ui-alert-under .ui-alert-actions { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; padding-block: 0 var(--alert-start); }
+  .ui-alert-under .ui-alert-more { padding-bottom: var(--space-2); }
   /* The subject's link leads to what the second action shows. */
   .ui-alert-linked .ui-alert-actions > :nth-child(2) { display: none; }
 }

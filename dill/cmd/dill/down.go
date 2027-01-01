@@ -17,6 +17,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	addConfigFlags(fs, &opts)
 	addActionFlags(fs, &opts)
 	addHostDefaultFlags(fs, &opts)
+	addStopFlag(fs, &opts)
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -69,6 +70,12 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	if !opts.DryRun {
+		if err := askBeforeStop(ctx, opts, engine, sn, st.Config, removalIDs(removal)); err != nil {
+			return err
+		}
+		removal.Stopping = func(ctx context.Context) error {
+			return beforeStop(ctx, opts, engine, sn, st.Config, removalIDs(removal))
+		}
 		err := removal.Run(ctx, engine, engine, &printedRemoval{opts: opts, stack: sn})
 		if len(args) == 0 {
 			reportKeptNetworks(ctx, opts, engine, sn)
@@ -98,6 +105,15 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	return nil
 }
 
+// removalIDs are the containers of the services that a removal reviewed.
+func removalIDs(r *core.StackRemoval) []string {
+	var ids []string
+	for _, c := range r.Intent.Resources {
+		ids = append(ids, c.ID)
+	}
+	return ids
+}
+
 // reportKeptNetworks names the networks a down left behind. It is information
 // only, so a failure to list them does not fail the down.
 func reportKeptNetworks(ctx context.Context, opts commandOptions, engine orchestrator.Engine, stack string) {
@@ -121,6 +137,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	addHostDefaultFlags(tfs, &opts)
 	force := tfs.Bool("force", false, "remove the recipe's image tags even if other tags name the image; a container that uses an image keeps it")
 	deleteVolumes := tfs.Bool("delete-volumes", false, "also delete the stack's volumes and their data, which cannot be undone")
+	addStopFlag(tfs, &opts)
 	if err := tfs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -199,6 +216,12 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	}
 	if ok, err := confirmDestructive(ctx, msg.String(), opts); err != nil || !ok {
 		return err
+	}
+	if err := askBeforeStop(ctx, opts, engine, sn, cfg, removalIDs(removal)); err != nil {
+		return err
+	}
+	removal.Stopping = func(ctx context.Context) error {
+		return beforeStop(ctx, opts, engine, sn, cfg, removalIDs(removal))
 	}
 	steps := &printedRemoval{opts: opts, stack: sn}
 	if *deleteVolumes && held.state != nil {

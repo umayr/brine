@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 const (
@@ -225,7 +226,11 @@ func gitAutoStatus(out AutoDeployResult, err error, reason func(error) string, n
 	case errors.Is(err, ErrMaintained):
 		return AutoDeployStatus{State: "maintenance", At: now}, true
 	case out.Held != nil:
-		return AutoDeployStatus{Commit: out.Commit, State: "waits", Job: out.Held.Job(), At: now}, true
+		st := AutoDeployStatus{Commit: out.Commit, State: "waits", Job: out.Held.Job(), At: now}
+		if out.Held.NotNow {
+			st.Reason = webhooks.ReasonNotNow
+		}
+		return st, true
 	case out.Cancelled:
 		return AutoDeployStatus{Commit: out.Commit, State: "refused", Reason: hostdeploy.WaitCancelled, At: now}, true
 	case out.Waiting || errors.Is(err, hostdeploy.ErrNeedsApproval):

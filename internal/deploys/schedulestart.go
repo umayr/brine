@@ -29,6 +29,7 @@ const (
 	whyHeld   = "held_for_deploy"
 	whyBusy   = "stack_busy"
 	whyOpen   = "request_unresolved"
+	whyNotNow = "not_now" // a service said it may not be stopped
 	// A job of a stack stopped for maintenance would find its services down.
 	whyMaintenance = webhooks.ReasonMaintenance
 )
@@ -236,6 +237,9 @@ func (d due) later(why string) (ending, string) {
 // held leaves the time out for what waits for the job: it would never get its
 // turn.
 func (d due) held() (ending, string) {
+	if d.late && d.before == whyNotNow {
+		return endMissed, whyNotNow
+	}
 	if d.late {
 		return endSkipped, whyHeld
 	}
@@ -371,7 +375,7 @@ func (s *Service) waitsForRun(id store.StackID, jobs ...string) bool {
 	waits := func(runs []hostdeploy.HeldRun) bool {
 		return len(runs) == 0 || slices.ContainsFunc(runs, func(h hostdeploy.HeldRun) bool { return slices.Contains(jobs, h.Job) })
 	}
-	if w.Deploy != nil && waits(w.Deploy.Runs) {
+	if w.Deploy != nil && !w.Deploy.NotNow && waits(w.Deploy.Runs) {
 		return true
 	}
 	if w.Review == "" {

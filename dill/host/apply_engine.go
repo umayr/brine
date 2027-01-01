@@ -613,6 +613,11 @@ func (a *applyRun) waitJob(ctx context.Context, inner orchestrator.Engine, id st
 				name = it.res.Resource.Name
 			}
 			a.unsure(it, ReasonJobFailed, fmt.Errorf("the result of job %s is not known", name))
+		case a.hooking && (result.ExitCode != 0 || a.stoppedIDs[id]):
+			// What it means for the request is for the hook to say.
+			if it != nil {
+				a.ended(it, ResourceFailed, ReasonJobFailed, fmt.Errorf("job %s did not succeed: exit %d", it.res.Resource.Name, result.ExitCode))
+			}
 		case a.stoppedIDs[id] && result.ExitCode == 0:
 			// It did not end by itself, so it did not do its work.
 			a.jobFailed = true

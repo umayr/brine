@@ -22,8 +22,9 @@ const (
 	HeldGit     = "git"     // Git auto-deploy's
 )
 
-// Held is automatic work that waits for runs of jobs: what was to be done and
-// for whom, never a plan or a variable's value. It is made again from the start.
+// Held is automatic work that waits for runs of jobs, or to ask again after a
+// "not now": what was to be done and for whom, never a plan or a variable's
+// value. It is made again from the start.
 type Held struct {
 	Kind string `json:"kind"`
 	Host string `json:"host"`
@@ -34,9 +35,40 @@ type Held struct {
 	Request string               `json:"request,omitempty"`
 	Commit  string               `json:"commit,omitempty"`
 	Runs    []hostdeploy.HeldRun `json:"runs,omitempty"`
+	// NotNow says services said no, and Said which, as far as the host said.
+	NotNow bool                `json:"not_now,omitempty"`
+	Said   []hostdeploy.NotNow `json:"said,omitempty"`
 	// Asked is when it was first asked for, which says which of two is newer.
 	Asked time.Time `json:"asked"`
 	Since time.Time `json:"since"`
+}
+
+// Over is h as it waits for what held refused it for.
+func (h Held) Over(held *hostdeploy.HeldError) Held {
+	h.Runs, h.NotNow, h.Said = held.Runs, held.NotNow, held.Asked
+	return h
+}
+
+// Job is the name of the first job h waits for, or "".
+func (h *Held) Job() string {
+	if len(h.Runs) == 0 {
+		return ""
+	}
+	return h.Runs[0].Job
+}
+
+// Words are why h waits, where a service said not now: what the one app said,
+// or how many said no. It is empty for what waits for a job.
+func (h *Held) Words() string {
+	switch {
+	case !h.NotNow:
+		return ""
+	case len(h.Said) == 1:
+		return h.Said[0].Words()
+	case len(h.Said) > 1:
+		return hostdeploy.NotNowTitle(h.Said)
+	}
+	return "not now"
 }
 
 // stackWaits is what waits at one stack: a person's review and a deploy.

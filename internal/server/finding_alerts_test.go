@@ -14,6 +14,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/backup"
@@ -343,5 +344,34 @@ func TestAlertsJudgeWhatIsHeld(t *testing.T) {
 	troubles, _ := troublesOf(facts, result, func(*store.Stack) bool { return false })
 	if !slices.Contains(subjects(troubles), "engine") {
 		t.Fatal("the stopped engine is not judged", subjects(troubles), facts.ContainersRead, facts.Local.Why)
+	}
+}
+
+// A stack told not now for a day is alerted of without what its services said,
+// and is over only once the records are read and it is no longer found.
+func TestANotNowForADayIsAlerted(t *testing.T) {
+	t.Parallel()
+	f := healthy()
+	result, err := protojson.Marshal(&agentapi.DeployResult{NotNow: []*agentapi.NotNow{{Service: "web", Job: "idle", Said: marker}}})
+	testutil.OK(t, err)
+	f.Deploys = []findings.Deploy{jobRecord(blogStack, "r1", "webhooks", hostdeploy.OutcomeDeclined, func(r *hostdeploy.Record) {
+		r.Action, r.PlannedBy, r.Reason = hostdeploy.ActionRestart, hostdeploy.AutomaticPlanner, host.ReasonNotNow
+		r.Result, r.NotNowSince = result, judgedAt.Add(-25*time.Hour)
+	})}
+	got, _ := judge(f)
+	subject := "notnow|" + blogID
+	if !slices.Equal(subjects(got), []string{subject}) || got[0].State != "web has said not now for a day" || strings.Contains(fmt.Sprintf("%+v", got), marker) {
+		t.Fatalf("%+v", got)
+	}
+	if _, over := judge(healthy()); !over(subject) {
+		t.Error("gone ahead, and not over")
+	}
+	unread := healthy()
+	unread.DeploysRead = findings.Failed
+	if _, over := judge(unread); over(subject) {
+		t.Error("over though the records were not read")
+	}
+	if _, over := judge(healthy(), "blog"); over(subject) {
+		t.Error("over while a request is at work")
 	}
 }

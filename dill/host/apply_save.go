@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
@@ -85,6 +86,10 @@ func (a *applyRun) runSave(ctx context.Context) (Result, error) {
 	if err := a.stopRuns(ctx, found.stop); err != nil {
 		return a.finish(ctx, err)
 	}
+	// All of them before the first service is stopped.
+	if err := a.beforeStop(ctx); err != nil {
+		return a.finish(ctx, err)
+	}
 	err = a.saveEach(ctx, saver, found)
 	a.tidySaved(ctx, engine, err)
 	return a.finish(ctx, err)
@@ -106,6 +111,9 @@ func (a *applyRun) readySave(ctx context.Context, saver *core.DataSaver) (*savin
 	}
 	// Before anything is changed. Runs only end from here on.
 	if found.stop, err = a.holdRuns(ctx, found.plan, ""); err != nil {
+		return nil, err
+	}
+	if err := a.ask(ctx, found.plan, ""); err != nil {
 		return nil, err
 	}
 	if applyHook != nil {
@@ -147,6 +155,10 @@ func (a *applyRun) readySave(ctx context.Context, saver *core.DataSaver) (*savin
 	}
 	if !slices.Equal(now.containers, found.containers) {
 		return nil, &Error{Reason: ReasonReviewChanged}
+	}
+	// Again, unless they have just said yes.
+	if err := a.ask(ctx, found.plan, ""); err != nil {
+		return nil, err
 	}
 	return found, nil
 }
@@ -236,12 +248,24 @@ func (a *applyRun) saveOne(ctx context.Context, saver *core.DataSaver, name stri
 	if down != nil {
 		down = fmt.Errorf("service %q: %w", name, down)
 	}
+	sick := saver.Unhealthy(name)
 	a.with(func() {
 		a.saveEnded(data, failed)
 		a.putBackEnded(container, stopped, down, failed)
+		if sick != nil {
+			// A warning: the data is saved all the same.
+			said := cut("; "+a.text(sick), MaxDetailBytes)
+			data.res.Detail = strings.TrimPrefix(cut(data.res.Detail, MaxDetailBytes-len(said))+said, "; ")
+		}
 		goOn = !a.unknown && down == nil && data.res.Reason != ReasonStateUnavailable
 	})
-	return goOn, errors.Join(failed, down)
+	var hooks error
+	if saver.Resumed(name) {
+		hooks = a.around().AfterStart(ctx, []string{name})
+		// Nothing more is changed after a job whose end is not known.
+		a.with(func() { goOn = goOn && !a.unknown })
+	}
+	return goOn, errors.Join(failed, down, hooks)
 }
 
 // saveEnded notes a save that did not succeed. A save whose end is not known,

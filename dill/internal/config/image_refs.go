@@ -7,7 +7,9 @@ func ImageReferences(cfg *DillConfig) (map[string]string, map[string]string) {
 		s[k] = v.Image
 	}
 	for k, v := range cfg.Jobs {
-		j[k] = v.Image
+		if v.RunIn == "" {
+			j[k] = v.Image
+		}
 	}
 	return s, j
 }

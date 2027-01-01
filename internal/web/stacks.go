@@ -590,7 +590,10 @@ type stackDetailData struct {
 	// been sent.
 	Sent       bool
 	LastDeploy *lastDeploy
-	Address    stackAddress
+	// AsksFirst are the services of what was deployed that are asked before
+	// they are stopped, separated by commas, or "unknown".
+	AsksFirst string
+	Address   stackAddress
 	// Backup is when what the recipe schedules last backed the stack up, zero
 	// without such a success.
 	Backup time.Time

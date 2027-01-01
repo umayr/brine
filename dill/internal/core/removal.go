@@ -52,6 +52,9 @@ type StackRemoval struct {
 	Images        []ImageRef
 	// Settled has the IDs of containers that have what is asked already.
 	Settled map[string]bool
+	// Stopping, if set, runs the beforeStop jobs: after a down's first hooks
+	// and before any container is stopped. Its error stops the removal.
+	Stopping func(context.Context) error
 
 	scope orchestrator.OwnedScope
 	order *dag.RemovalOrder
@@ -223,6 +226,11 @@ func (r *StackRemoval) Run(ctx context.Context, engine, hooks orchestrator.Engin
 	if r.Action == RemovalDown {
 		var err error
 		if after, err = prepareDownHooks(ctx, hooks, r.Intent, r.Config); err != nil {
+			return err
+		}
+	}
+	if r.Stopping != nil {
+		if err := r.Stopping(ctx); err != nil {
 			return err
 		}
 	}

@@ -218,7 +218,14 @@ func planChanges(plan *agentapi.DeployPlan) (out []string) {
 		if hook.GetPhase() == "check" {
 			kind = "check"
 		}
-		out = append(out, "run "+kind+" "+hook.GetJob())
+		line := "run " + kind + " " + hook.GetJob()
+		if when := hostdeploy.HookWhen(hook.GetPhase()); when != "" {
+			line = when + ": " + hook.GetJob()
+		}
+		out = append(out, line)
+	}
+	for _, ask := range plan.GetAsks() {
+		out = append(out, ask.GetService()+" asks first: "+strings.Join(ask.GetJobs(), ", "))
 	}
 	return out
 }
@@ -302,6 +309,10 @@ func work(plan *agentapi.DeployPlan) (out []string) {
 		out = append(out, fmt.Sprintf("%q", []string{"job", j.GetJob(), j.GetChange()}))
 	}
 	for _, h := range plan.GetHooks() {
+		// Those around a stop and a start go with the containers that are there.
+		if hostdeploy.HookWhen(h.GetPhase()) != "" {
+			continue
+		}
 		out = append(out, fmt.Sprintf("%q", []string{"hook", h.GetPhase(), h.GetJob()}))
 	}
 	for _, s := range plan.GetSnapshots() {
@@ -552,6 +563,9 @@ func (r routineDoes) jobItem(ctx context.Context, it routines.Item, job string) 
 // recordItem is a sent item as its deploy record has it.
 func recordItem(it routines.Item, rec *hostdeploy.Record) routines.Item {
 	result, _, _, _, _ := recordResult(rec)
+	if no := rec.NotNowDeclined(); no != nil {
+		it.Words = no.Error()
+	}
 	return requestItem(it, webhooks.IncomingRequest{Status: result.Status, Outcome: result.Outcome, Reason: result.Reason})
 }
 

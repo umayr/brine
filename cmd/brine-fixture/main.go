@@ -136,7 +136,10 @@ func main() {
 		if _, err := createGitStack(st, gardenStack, fixturePkl(gardenStack), &store.GitSource{URL: "https://example.invalid/fixture/garden.git", Branch: "main", AutoDeploy: true}); err != nil {
 			log.Fatal(err)
 		}
-		for _, name := range append(slices.Clone(jobStacks), pantryStack, cellarStack) {
+		if _, err := createGitStack(st, lobbyStack, fixturePkl(lobbyStack), &store.GitSource{URL: "https://example.invalid/fixture/lobby.git", Branch: "main", AutoDeploy: true}); err != nil {
+			log.Fatal(err)
+		}
+		for _, name := range append(slices.Clone(jobStacks), pantryStack, cellarStack, arcadeStack) {
 			pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nname = %q\n\nengine = \"docker\"\n", name)
 			if _, err := st.Create(name, pkl); err != nil {
 				log.Fatal(err)
@@ -205,6 +208,9 @@ func main() {
 	}
 	if err := backdate(dir); err != nil {
 		log.Fatal(err)
+	}
+	if *syntheticJobs {
+		bigContainers = append(bigContainers, arcadeContainer)
 	}
 	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed, writes: *syntheticStackJobs}
 	if *syntheticNetworks {
@@ -340,6 +346,9 @@ func main() {
 			// Choosing what to do about a held request, and cancelling a wait.
 			heldOnly := *syntheticJobs && (r.Method == http.MethodPost && slices.Contains([]string{"/web/stacks/local/" + pantryStack + "/host/apply", "/web/stacks/local/" + cellarStack + "/host/apply"}, r.URL.Path) ||
 				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + pantryStack + "/waiting", "/api/stacks/local/" + gardenStack + "/waiting"}, r.URL.Path))
+			// Asking to stop what says not now, and cancelling what waits for it.
+			notNowOnly := *syntheticJobs && (r.Method == http.MethodPost && slices.Contains([]string{"/web/stacks/local/" + arcadeStack + "/host/apply", "/web/containers/" + arcadeGame + "/restart", "/web/stacks/local/" + arcadeStack + "/backups/run"}, r.URL.Path) ||
+				r.Method == http.MethodDelete && slices.Contains([]string{"/api/stacks/local/" + arcadeStack, "/api/stacks/local/" + lobbyStack + "/waiting"}, r.URL.Path))
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
 			// Who may reach what, a stack's files that a person with Edit saves, and a
@@ -348,7 +357,7 @@ func main() {
 				strings.HasPrefix(r.URL.Path, "/web/stacks/local/") && (strings.HasSuffix(r.URL.Path, "/propose") || strings.HasSuffix(r.URL.Path, "/propose/check") || strings.HasSuffix(r.URL.Path, "/propose/withdraw"))) ||
 				r.Method == http.MethodPut && r.URL.Path == "/web/stacks/local/wiki" ||
 				r.Method == http.MethodPost && r.URL.Path == "/stacks/local/wiki/variables")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !providersOnly && !staleOnly && !updatesOnly && !foundationsAPI && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !hiddenOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !peopleOnly && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !providersOnly && !staleOnly && !updatesOnly && !foundationsAPI && !agentsOnly && !versionsOnly && !colourOnly && !jobsOnly && !heldOnly && !notNowOnly && !hiddenOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}

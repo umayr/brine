@@ -57,6 +57,33 @@ func TestManagedNamespaceHardEdges(t *testing.T) {
 	}
 }
 
+// canStop only asks, so a service that shares a network, and the one it shares,
+// may have it. No other hook goes with a shared network.
+func TestSharedNetworkAllowsOnlyCanStop(t *testing.T) {
+	t.Parallel()
+	hook, job := []Hook{{Job: "a"}}, []string{"a"}
+	for _, on := range []string{"app", "vpn"} {
+		for name, row := range map[string]struct {
+			hooks LifecycleHooks
+			ok    bool
+		}{
+			"canStop":    {LifecycleHooks{CanStop: job, BeforeUp: []Hook{}}, true},
+			"beforeUp":   {LifecycleHooks{BeforeUp: hook}, false},
+			"check":      {LifecycleHooks{Check: job}, false},
+			"afterUp":    {LifecycleHooks{AfterUp: hook}, false},
+			"beforeDown": {LifecycleHooks{BeforeDown: hook}, false},
+			"afterDown":  {LifecycleHooks{AfterDown: hook}, false},
+			"both":       {LifecycleHooks{CanStop: job, AfterDown: hook}, false},
+		} {
+			c := &DillConfig{Engine: "docker", Services: map[string]*Service{"app": {Image: "app", NetworkOwner: "vpn"}, "vpn": {Image: "vpn"}}}
+			c.Services[on].Hooks = &row.hooks
+			if err := BindNetworkOwners(c); (err == nil) != row.ok {
+				t.Errorf("%s on %s: %v", name, on, err)
+			}
+		}
+	}
+}
+
 // A recipe says `network`, and nothing else gets into the two fields of Go.
 func TestDecodeNetworkKey(t *testing.T) {
 	decode := func(service string) (string, error) {

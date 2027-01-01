@@ -51,6 +51,31 @@ func TestAutomaticKindsWaitAndNeverStopARun(t *testing.T) {
 	}
 }
 
+// The same holds of a "not now", which is learnt only from the host's decline.
+// Nothing goes ahead by itself.
+func TestAutomaticKindsWaitOverANotNow(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		step   bool
+		status webhooks.RequestStatus
+	}{
+		"deploy":         {status: webhooks.StatusWaiting},
+		"a run's deploy": {step: true, status: webhooks.StatusRejected},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, d, host, tr := hostAutomationRig(t)
+			host.outcome, host.reason = "declined", "not_now"
+			before := host.appliesNow()
+			tr.Step = c.step
+			got := run(d, tr, "held")
+			if got.Status != c.status || got.Reason != webhooks.ReasonNotNow || host.appliesNow() != before+1 {
+				t.Fatalf("%+v, applies %d", got, host.appliesNow()-before)
+			}
+		})
+	}
+}
+
 // A request that waits is still waiting after Brine starts again, and is made
 // once the run ends.
 func TestAHeldRequestOutlastsARestart(t *testing.T) {
