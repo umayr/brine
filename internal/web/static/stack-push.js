@@ -112,7 +112,7 @@
     output.hidden = false;
     log.textContent = '';
     title.textContent = `Pushing ${name}...`;
-    setActionStatus(status, 'running', 'waiting');
+    setActionStatus(status, 'running', 'running');
     status.hidden = false;
 
     try {

@@ -64,7 +64,7 @@ func (h *stackPages) pageNews(ctx context.Context, d *stackDetailData, stack *st
 			if !d.Opens(href) {
 				href = ""
 			}
-			add(stackAlert{Level: levelWaiting, Subject: host.Name, Href: href, Text: "is read-only", Why: textReadOnly(host.Name)})
+			add(stackAlert{Level: levelInfo, Subject: host.Name, Href: href, Text: "is read-only", Why: textReadOnly(host.Name)})
 		}
 	}
 	if d.HostActionsUnknown && d.Silent == "" && d.CanRun() {
@@ -125,18 +125,18 @@ func (h *stackPages) pageNews(ctx context.Context, d *stackDetailData, stack *st
 		add(stackAlert{Level: levelUnknown, ID: "stack-source-unknown", Text: "Source not readable", Why: "The stack's files, or those its recipe imports, cannot be read, so Brine cannot say whether they differ from the last deploy. A plan says why.", Buttons: planButtons()})
 	}
 	if d.NewerRecipe {
-		add(stackAlert{Level: levelWaiting, ID: "stack-recipe", Text: "Newer recipe", Links: []alertAction{{Label: "Review", Href: page + "/recipe", Aria: "Review the newer recipe"}}})
+		add(stackAlert{Level: levelInfo, ID: "stack-recipe", Text: "Newer recipe", Links: []alertAction{{Label: "Review", Href: page + "/recipe", Aria: "Review the newer recipe"}}})
 	}
 	// The Dashboard's line of newer images, from the same counts.
 	switch words := updateWords(h.updates.updateCounts(stack)); words {
 	case wordsUpdate:
-		a := stackAlert{Level: levelWaiting, ID: "stack-update", Text: capitalize(words)}
+		a := stackAlert{Level: levelInfo, ID: "stack-update", Text: capitalize(words)}
 		if d.HostCanUpdate && planButtons() != nil {
 			a.Buttons = []alertButton{{Kind: "update", Label: "Review"}}
 		}
 		add(a)
 	case wordsPinned:
-		a := stackAlert{Level: levelWaiting, ID: "stack-update", Text: capitalize(words)}
+		a := stackAlert{Level: levelInfo, ID: "stack-update", Text: capitalize(words)}
 		switch {
 		case d.CanOwn() && !h.readOnly(stack):
 			a.Links = []alertAction{{Label: "Edit", Href: page + "/edit", Aria: "Edit the recipe"}}

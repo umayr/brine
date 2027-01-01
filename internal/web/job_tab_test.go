@@ -285,9 +285,9 @@ func TestStackJobRows(t *testing.T) {
 		says        []string
 	}{
 		{name: "waiting", run: ptr(run(host.JobRunWaiting, func(r *host.JobRunRecord) { r.WaitsFor = &host.Resource{Kind: host.Container, Service: "db"} })),
-			mark: "waiting", label: "Waiting", note: "waits for service db", next: "waiting", says: []string{"waits for service db"}},
+			mark: "info", label: "Waiting", note: "waits for service db", next: "waiting", says: []string{"waits for service db"}},
 		{name: "waiting for a job", run: ptr(run(host.JobRunWaiting, func(r *host.JobRunRecord) { r.WaitsFor = &host.Resource{Kind: host.JobRun, Name: "scan"} })),
-			mark: "waiting", label: "Waiting", note: "waits for job scan", next: "waiting"},
+			mark: "info", label: "Waiting", note: "waits for job scan", next: "waiting"},
 		{name: "running", run: ptr(run(host.JobRunRunning)), mark: "running", label: "Running", next: "running 1 h 00 min", says: []string{"1 h 00 min so far"}},
 		{name: "stopping", run: ptr(run(host.JobRunRunning, func(r *host.JobRunRecord) { r.StoppedBy = "sam" })), mark: "running", label: "Stopping", next: "stopping", says: []string{`data-job-act="stop" disabled`}},
 		{name: "succeeded", run: ptr(run(host.JobRunSucceeded, func(r *host.JobRunRecord) { r.Log = host.JobLogKept })),

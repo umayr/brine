@@ -14,10 +14,10 @@ const out = join(root, 'internal/web/static/vendor/icons.json');
 // Icons referenced indirectly (data-driven, from JS, or reserved for the redesign).
 const EXTRA = [
   'arrow-right', 'braces', 'check', 'chevron-down', 'chevron-right', 'chevron-up', 'circle-check', 'circle-help',
-  'circle-minus', 'circle-x', 'clock-3', 'columns-3', 'command', 'copy', 'corner-down-left', 'download',
+  'circle-minus', 'clock-3', 'columns-3', 'command', 'copy', 'corner-down-left', 'download',
   'file-code', 'file-diff', 'git-branch', 'history', 'info', 'layers', 'loader-circle', 'log-out', 'minus',
   'pause', 'pencil', 'play', 'plus', 'refresh-cw', 'rotate-ccw', 'save', 'search', 'settings', 'square',
-  'star', 'trash-2', 'triangle-alert', 'upload', 'x',
+  'star', 'trash-2', 'upload', 'x',
 ];
 
 function* walk(dir) {

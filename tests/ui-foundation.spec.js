@@ -67,8 +67,10 @@ for (const theme of ['dark', 'light']) {
       const mark = id => page.locator(id).evaluate(el => getComputedStyle(el, '::before').backgroundColor);
       expect(await mark('#s-mark-ok')).toBe(await resolve(page, 'background', 'var(--status-ok)'));
       expect(await mark('#s-mark-unknown')).toBe(await resolve(page, 'background', 'var(--status-unknown)'));
-      expect(await computed(page, '#s-word-wrong', 'color')).toBe(await resolve(page, 'color', 'var(--status-err)'));
-      expect(await computed(page, '#s-status-warn', 'color')).toBe(await resolve(page, 'color', 'var(--status-warn)'));
+      // The tone is for mark and line; the words are in the ordinary text colour.
+      expect(await computed(page, '#s-word-wrong', 'color')).toBe(await resolve(page, 'color', 'var(--text-default)'));
+      expect(await computed(page, '#s-status-warn', 'color')).toBe(await resolve(page, 'color', 'var(--text-default)'));
+      expect(await mark('#s-status-warn')).toBe(await resolve(page, 'background', 'var(--status-warn)'));
       expect(await computed(page, '#s-kbd', 'borderBottomWidth')).toBe('2px');
       expect(await computed(page, '#s-cell', 'boxShadow')).toContain(await resolve(page, 'color', 'var(--accent)'));
       expect(await computed(page, '#s-tab', 'color')).toBe(await resolve(page, 'color', 'var(--text-default)'));

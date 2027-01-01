@@ -18,7 +18,7 @@
   hx-delete="/web/stacks/{{.Ref}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
   data-ask="Delete file" hx-confirm="Delete {{.ActiveFile}}?">{{icon "trash-2"}}<span>Delete file</span></button>{{end}}
 
-{{define "editor-from-git"}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Read only" "Why" "It comes from the stack's repository, so it is changed there.")}}{{end}}
+{{define "editor-from-git"}}{{template "ui/alert" (dict "Level" "info" "Text" "Read only" "Why" "It comes from the stack's repository, so it is changed there.")}}{{end}}
 
 {{define "content"}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack.Name (printf "/stacks/%s" .Ref) (or (and .ReadOnlyStack "Files") "Edit") ""))}}

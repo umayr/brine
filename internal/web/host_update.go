@@ -49,7 +49,7 @@ func (h *deployPages) updateFailure(ctx context.Context, stack *store.Stack, err
 		}
 		return hostNoticeData{Tone: "err", Title: "Update stopped", Text: text + " Nothing was planned or recreated. Images pulled before this stay on the host."}
 	case errors.Is(err, deploys.ErrRegistryLogin):
-		return hostNoticeData{Tone: "warn", Title: "Nothing was pulled", Text: sentence(err.Error()) + "."}
+		return hostNoticeData{Tone: "err", Title: "Nothing was pulled", Text: sentence(err.Error()) + "."}
 	case errors.Is(err, hostdeploy.ErrNoImages), errors.Is(err, hostdeploy.ErrImageName):
 		return hostNoticeData{Tone: "err", Title: "Not updated", Text: sentence(err.Error()) + ". Nothing was pulled."}
 	case errors.Is(err, deploys.ErrSource):
@@ -57,10 +57,10 @@ func (h *deployPages) updateFailure(ctx context.Context, stack *store.Stack, err
 	case errors.Is(err, deploys.ErrVariables):
 		return hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."}
 	case errors.Is(err, deploys.ErrEngine):
-		return hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: sentence(err.Error()) + ". Nothing was sent."}
+		return hostNoticeData{Tone: "err", Title: "Engine mismatch", Text: sentence(err.Error()) + ". Nothing was sent."}
 	}
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
-		return hostNoticeData{Tone: "warn", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."}
+		return hostNoticeData{Tone: "err", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."}
 	}
 	return h.stackMessage(ctx, stack, err)
 }

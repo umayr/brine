@@ -89,7 +89,7 @@ func (h *containerPages) hostServiceChange(w http.ResponseWriter, r *http.Reques
 	case rec != nil && rec.Final():
 		h.hostChanged(w, r, host, c.ID, hostNotice{
 			Title: "Dill " + verb + " of " + service + " ended " + string(rec.Outcome),
-			Text:  "Open the stack's History for the reason.", Tone: "warn",
+			Text:  "Open the stack's History for the reason.", Tone: "err",
 		}, false)
 	default:
 		h.hostChanged(w, r, host, c.ID, hostNotice{Title: "Result unknown", Tone: "warn"}, true)

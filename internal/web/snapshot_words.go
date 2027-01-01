@@ -14,8 +14,8 @@ type snapshotSays struct{ Kind, Label, Words string }
 // snapshotMarks are the marks of the states a snapshot is listed with. One that
 // is not here is never shown as fine.
 var snapshotMarks = map[string]string{
-	"saving": "waiting", "saved": "ok", "failed": "wrong", "unknown": "unknown", "expired": "off",
-	"removing": "waiting", "removed": "off", "remove_failed": "wrong", "remove_unknown": "unknown",
+	"saving": "running", "saved": "ok", "failed": "wrong", "unknown": "unknown", "expired": "off",
+	"removing": "running", "removed": "off", "remove_failed": "wrong", "remove_unknown": "unknown",
 }
 
 // Says is the state in the words it is listed with, and its mark. A saved one

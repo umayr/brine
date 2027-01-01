@@ -53,9 +53,9 @@
   --accent-graphite: #d2d8d4;
 
   --hue-ok: #a8d5ac;
-  --hue-warn: #d7be84;
-  --hue-err: #e6a49c;
-  --hue-info: #b2bfd4;
+  --hue-warn: #e8b04a;
+  --hue-err: #f0857a;
+  --hue-info: #7fb4f0;
 
   --syntax-comment: #8a8a8a;
   --syntax-keyword: #c5b5e4;
@@ -65,7 +65,7 @@
   --syntax-annotation: #dbb0aa;
   --syntax-punctuation: #a3a3a3;
 
-  --pal-tint-wrong: 20%;
+  --pal-tint: 17%;
   --pal-tint-unknown: 10%;
   --pal-scrim: #000000bd;
   --pal-terminal: #000; /* the console terminal keeps xterm's own black in both themes */
@@ -99,9 +99,9 @@
   --accent-graphite: #44484b;
 
   --hue-ok: #23683f;
-  --hue-warn: #805500;
-  --hue-err: #a93134;
-  --hue-info: #3b5575;
+  --hue-warn: #b26a00;
+  --hue-err: #c8282d;
+  --hue-info: #1f66c1;
 
   --syntax-comment: #616161;
   --syntax-keyword: #6950a0;
@@ -111,7 +111,7 @@
   --syntax-annotation: #943f54;
   --syntax-punctuation: #525252;
 
-  --pal-tint-wrong: 10%;
+  --pal-tint: 12%;
   --pal-tint-unknown: 6.5%;
   --pal-scrim: #00000088;
   --pal-terminal: #000;
@@ -171,6 +171,7 @@
   --status-info: var(--hue-info);
   --status-neutral: var(--n-8);
   --status-unknown: var(--n-8);
+  --status-warn-text: color-mix(in srgb, var(--hue-warn) 75%, var(--n-9)); /* amber as small words: 4.5:1 */
   --status-ok-fill: color-mix(in srgb, var(--hue-ok) 10%, transparent);
   --status-warn-fill: color-mix(in srgb, var(--hue-warn) 10%, transparent);
   --status-err-fill: color-mix(in srgb, var(--hue-err) 10%, transparent);
@@ -186,15 +187,14 @@
   --status-icon-size: 0.875rem;
   --symbol-opens: url("/static/icons/chevron-down.svg");
   --symbol-ok: url("/static/icons/circle-check.svg");
-  --symbol-warn: url("/static/icons/triangle-alert.svg");
-  --symbol-err: url("/static/icons/circle-x.svg");
+  --symbol-wrong: url("/static/icons/danger.svg");
+  --symbol-waiting: url("/static/icons/caution.svg");
   --symbol-info: url("/static/icons/info.svg");
   --symbol-neutral: url("/static/icons/circle-minus.svg");
   --symbol-unknown: url("/static/icons/circle-help.svg");
   --symbol-run: url("/static/icons/circle-play.svg");
   --symbol-progress: url("/static/icons/loader-circle.svg");
   --mix-hover: 60%;
-  --mix-wash: 9%;
 
   /* code */
   --code-comment: var(--syntax-comment);
@@ -205,9 +205,12 @@
   --code-annotation: var(--syntax-annotation);
   --code-punctuation: var(--syntax-punctuation);
 
-  /* alert: a tint always means "look at this"; waiting has none */
-  --alert-wrong-tint: color-mix(in srgb, var(--hue-err) var(--pal-tint-wrong), transparent);
+  /* alert: a tint and a thin line of the tone, as the documentation's asides */
+  --alert-wrong-tint: color-mix(in srgb, var(--hue-err) var(--pal-tint), transparent);
+  --alert-waiting-tint: color-mix(in srgb, var(--hue-warn) var(--pal-tint), transparent);
+  --alert-info-tint: color-mix(in srgb, var(--hue-info) var(--pal-tint), transparent);
   --alert-unknown-tint: color-mix(in srgb, var(--n-8) var(--pal-tint-unknown), transparent);
+  --alert-line-mix: 40%;
 
   /* diff */
   --diff-add: var(--status-ok-fill);

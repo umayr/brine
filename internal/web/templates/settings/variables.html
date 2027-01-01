@@ -3,7 +3,7 @@
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "variables")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Variables</h1></div>
-  {{template "ui/alert" (dict "Level" "waiting" "Text" "Not for secrets" "Why" "Values are stored on disk and may appear in plans, diagnostics and container inspection. Do not enter passwords or tokens." "Role" "note")}}
+  {{template "ui/alert" (dict "Level" "info" "Text" "Not for secrets" "Why" "Values are stored on disk and may appear in plans, diagnostics and container inspection. Do not enter passwords or tokens." "Role" "note")}}
   {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
 
   {{if .Values}}

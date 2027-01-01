@@ -44,7 +44,7 @@ func (h *deployPages) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	if to != "" {
 		if _, ok := h.fleet.dir.Get(to); !ok {
-			h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Unknown host", Text: "That host is not paired."})
+			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Unknown host", Text: "That host is not paired."})
 			return
 		}
 	}
@@ -62,7 +62,7 @@ func (h *deployPages) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 		err = h.Deploys.SetTarget(ctx, stack, to)
 	}
 	if err != nil {
-		d := hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: h.targetRefusal(stack, err)}
+		d := hostNoticeData{Tone: "err", Title: "The target was not changed", Text: h.targetRefusal(stack, err)}
 		if d.Text == "" {
 			d.Tone, d.Text = "err", safeError(err)
 		}

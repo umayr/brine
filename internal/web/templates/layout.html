@@ -241,7 +241,7 @@
   // ({label, press, leaves}) keeps it twice as long, and for as long as the keyboard or the pointer is on it; leaves is
   // told before it goes by itself.
   function showToast(msg, type = 'info', why = '', action = null) {
-    const { box, text } = BrineUI.alert(document, { error: 'wrong', success: 'done' }[type] || 'waiting', '', why);
+    const { box, text } = BrineUI.alert(document, { error: 'wrong', success: 'done' }[type] || 'info', '', why);
     text.textContent = msg; // never interpret server output as HTML
     for (const other of document.querySelectorAll('[data-toast]')) if (other.dataset.toast === msg) other.remove();
     box.dataset.toast = msg;

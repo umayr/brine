@@ -88,8 +88,10 @@
   const badge = (state) => {
     const kind = ["delivered", "completed", "success"].includes(state)
       ? "ok"
-      : ["pending", "sending", "running", "accepted", "expired"].includes(state)
-        ? "waiting"
+      : ["pending", "sending", "running", "accepted"].includes(state)
+        ? "running"
+        : state === "expired"
+          ? "waiting"
         : ["exhausted", "failure", "rejected", "stack deleted"].includes(state)
           ? "wrong"
           : ["paused", "disabled", "cancelled"].includes(state)

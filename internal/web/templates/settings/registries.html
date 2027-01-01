@@ -24,8 +24,8 @@
       </div>
       <div id="reg-result-{{$i}}" role="status" aria-live="polite"></div>{{end}}
     </article>{{end}}
-    {{range .Without}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "Not used on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reg-without" ""))}}{{end}}
-    {{range .Mirrored}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "Docker Hub login not used on %s" .) "Why" "Docker there has registry mirrors, which would see it. Images from Docker Hub are pulled without it." "Attr" (attr "data-reg-mirrored" ""))}}{{end}}
+    {{range .Without}}{{template "ui/alert" (dict "Level" "info" "Text" (printf "Not used on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reg-without" ""))}}{{end}}
+    {{range .Mirrored}}{{template "ui/alert" (dict "Level" "info" "Text" (printf "Docker Hub login not used on %s" .) "Why" "Docker there has registry mirrors, which would see it. Images from Docker Hub are pulled without it." "Attr" (attr "data-reg-mirrored" ""))}}{{end}}
   </section>
   {{end}}
   {{if not .BrowserSession}}<p class="ui-note">Needs a browser sign-in</p>

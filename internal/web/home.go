@@ -442,12 +442,13 @@ func alertOf(i attentionItem) dashAlert {
 	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.On(), Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions(), Stacks: i.Stacks, Hide: i.Hide}
 }
 
-var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2}
+var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2, levelInfo: 3}
 
 // dashboardNews joins the attention queue with what only a stack's row says,
-// such as a waiting image update, so that everything the headline counts has an
-// alert. told are the names the alerts say it of: their rows do not say it
-// again. What is hidden gets none: a row says nothing more of it here.
+// such as a newer image, so that everything the headline counts has an alert.
+// News is listed and counted neither as needed nor as waiting. told are the
+// names the alerts say it of: their rows do not say it again. What is hidden
+// gets none: a row says nothing more of it here.
 func dashboardNews(items, away []attentionItem, rows []stackRow, multi bool, role may) (alerts []dashAlert, more int, told map[string]bool, needs, waits int) {
 	named, hostItem := map[string]bool{}, map[string]bool{}
 	// quiet is how bad the worst hidden message of a stack is.
@@ -484,9 +485,10 @@ func dashboardNews(items, away []attentionItem, rows []stackRow, multi bool, rol
 			hostItem[id] = true
 		}
 		// An inventory that was not read is said by the headline itself.
-		if item.Level() == levelWaiting {
+		switch level := item.Level(); {
+		case level == levelWaiting:
 			waiting[key] = true
-		} else if item.Kind != kindUnavailable {
+		case level != levelInfo && item.Kind != kindUnavailable:
 			needed[key] = true
 		}
 		if n < attentionPanelLimit {
@@ -505,7 +507,7 @@ func dashboardNews(items, away []attentionItem, rows []stackRow, multi bool, rol
 		if row.Level == levelUnknown && quietHost[row.HostID] {
 			continue
 		}
-		if named[row.At] || !slices.Contains([]string{levelWrong, levelUnknown, levelWaiting}, row.Level) {
+		if _, listed := alertRank[row.Level]; named[row.At] || !listed {
 			continue
 		}
 		// What the row says is no worse than what was hidden of it.
@@ -522,9 +524,10 @@ func dashboardNews(items, away []attentionItem, rows []stackRow, multi bool, rol
 		alerts = append(alerts, dashAlert{Level: row.Level, Subject: row.Name, Href: stackHref(row.At), On: on[row.At], Text: row.Words,
 			Actions: []alertAction{{Label: action, Href: href, Aria: action + ": " + row.Name}}})
 		told[row.At] = true
-		if row.Level == levelWaiting {
+		switch row.Level {
+		case levelWaiting:
 			waiting[row.At] = true
-		} else {
+		case levelWrong, levelUnknown:
 			needed[row.At] = true
 		}
 	}
@@ -631,7 +634,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 		NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items}
 	v.Alerts, v.MoreAlerts, told, input.Needs, input.Waits = dashboardNews(queue.Items, queue.hidden, rows, v.Stacks.Multi, role)
 	for _, item := range queue.hidden {
-		if !item.Other && item.Level() != levelWaiting {
+		if !item.Other && item.Level() != levelWaiting && item.Level() != levelInfo {
 			input.Hidden++
 		}
 	}

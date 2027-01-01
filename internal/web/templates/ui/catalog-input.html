@@ -1,5 +1,5 @@
 {{/* ui/catalog-input: the entry of one input of an app. Data: web.appField. No secret's entry holds a value. */ -}}
-{{define "ui/from-catalog"}}{{/* whose recipe it is, where it is not Brine's */}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "From %s, not from Brine" .) "Why" "Read the recipe before you deploy it: whoever keeps that catalog wrote it.")}}{{end}}
+{{define "ui/from-catalog"}}{{/* whose recipe it is, where it is not Brine's */}}{{template "ui/alert" (dict "Level" "info" "Text" (printf "From %s, not from Brine" .) "Why" "Read the recipe before you deploy it: whoever keeps that catalog wrote it.")}}{{end}}
 {{define "ui/catalog-input"}}{{$id := .ID}}{{$name := .Name}}{{$value := .Value}}{{$help := .Help}}{{template "ui/row" (dict "For" .ID "Label" .Label "Help" .Help)}}{{with .Input}}
     {{if or (eq .Type "choice") (eq .Type "yesno")}}<select id="{{$id}}" name="{{$name}}" class="ui-input"{{if .Required}} required{{end}}{{if $help}} aria-describedby="{{$id}}-help"{{end}}>
       {{if not .Required}}<option value="">Not set</option>{{end}}{{if eq .Type "choice"}}{{range .Choices}}<option{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}{{else}}<option value="true"{{if eq $value "true"}} selected{{end}}>Yes</option><option value="false"{{if eq $value "false"}} selected{{end}}>No</option>{{end}}

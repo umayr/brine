@@ -22,7 +22,7 @@ func TestStackContainerState(t *testing.T) {
 		{"running", "Up 3 hours", "ok", true, false},
 		{"exited", "Exited (0) 3 hours ago", "neutral", false, false},
 		{"exited", "Exited (1) 3 hours ago", "err", false, true},
-		{"restarting", "Restarting (1) 5 seconds ago", "warn", false, true},
+		{"restarting", "Restarting (1) 5 seconds ago", "err", false, true},
 		{"exited", "Exited", "unknown", false, true},
 		{"", "", "unknown", false, true},
 	} {
@@ -37,7 +37,7 @@ func TestClassifyUnhealthyRunningIsAProblem(t *testing.T) {
 	t.Parallel()
 	unhealthy := "unhealthy"
 	tone, _, running, problem := stackContainerState(engine.ContainerInfo{State: "running", HealthStatus: &unhealthy})
-	if tone != "warn" || !running || !problem {
+	if tone != "err" || !running || !problem {
 		t.Fatalf("unhealthy = %s running=%v problem=%v", tone, running, problem)
 	}
 }

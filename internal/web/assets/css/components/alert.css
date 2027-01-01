@@ -1,18 +1,24 @@
-/* The one notice (ui/alert): a mark, two to four words, the reason behind the sign, one action. Wrong and unknown lie on
-   their tint, waiting on a faint one; running and done are only a line. */
+/* The one notice (ui/alert): a mark, two to four words, the reason behind the sign, one action. Wrong, waiting, info and
+   unknown lie on their tint inside a line of the tone, which colours only mark and line; running and done are only a
+   line of words. */
 .ui-alert {
-  --alert-tone: var(--text-muted); --alert-fill: transparent;
+  --alert-tone: var(--text-muted); --alert-fill: transparent; --alert-line: var(--line-default);
   --alert-btn-fg: var(--text-default); --alert-btn-bg: var(--surface-bg); --alert-btn-line: var(--line-strong); --alert-btn-hover: var(--surface-raised);
   display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2);
   min-height: 2.75rem; margin: 0 0 var(--space-4); padding: 0 var(--space-2) 0 var(--space-3);
   border-radius: var(--radius-control); background: var(--alert-fill); text-align: left; white-space: normal;
 }
 .ui-alert-wrong { --alert-tone: var(--status-err); --alert-fill: var(--alert-wrong-tint); }
-.ui-alert-unknown { --alert-fill: var(--alert-unknown-tint); --alert-btn-bg: transparent; }
-.ui-alert-waiting { --alert-tone: var(--status-info); --alert-fill: var(--status-info-fill); }
-/* Buttons of these two take the tone: words and line in its color, on a little more of its tint. */
-.ui-alert:is(.ui-alert-wrong, .ui-alert-waiting) {
-  --alert-btn-fg: var(--alert-tone); --alert-btn-line: color-mix(in srgb, var(--alert-tone) 55%, transparent);
+.ui-alert-waiting { --alert-tone: var(--status-warn); --alert-fill: var(--alert-waiting-tint); }
+.ui-alert-info { --alert-tone: var(--status-info); --alert-fill: var(--alert-info-tint); }
+.ui-alert-unknown { --alert-tone: var(--status-unknown); --alert-fill: var(--alert-unknown-tint); --alert-btn-bg: transparent; }
+.ui-alert:is(.ui-alert-wrong, .ui-alert-waiting, .ui-alert-info, .ui-alert-unknown) {
+  --alert-line: color-mix(in srgb, var(--alert-tone) var(--alert-line-mix), transparent);
+  border: var(--border-width) solid var(--alert-line);
+}
+/* Buttons of these three have a line of the tone, on a little of its tint. */
+.ui-alert:is(.ui-alert-wrong, .ui-alert-waiting, .ui-alert-info) {
+  --alert-btn-line: color-mix(in srgb, var(--alert-tone) 55%, transparent);
   --alert-btn-bg: color-mix(in srgb, var(--alert-tone) 7%, transparent); --alert-btn-hover: color-mix(in srgb, var(--alert-tone) 10%, transparent);
 }
 .ui-alert:is(.ui-alert-running, .ui-alert-done) { padding-inline: 0; }
@@ -21,8 +27,6 @@
 .ui-alert-text:has(> .ui-opens) { padding-block: 0; }
 .ui-alert-raw { white-space: pre-wrap; }
 .ui-alert-text b { font-weight: var(--font-weight-semibold); }
-.ui-alert-text b ~ span:not(.sr-only) { color: var(--alert-tone); }
-.ui-alert-text b:has(a) + .ui-opens > span { color: var(--alert-tone); }
 .ui-alert-text > .ui-opens > span:only-of-type:not(:has(b, span)) { font-weight: var(--font-weight-semibold); }
 .ui-alert-text i { color: var(--text-muted); font-style: normal; font-size: var(--font-size-sm); }
 .ui-alert-text small { margin-left: var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); white-space: nowrap; }

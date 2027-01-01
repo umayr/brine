@@ -54,7 +54,7 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 			v.Tone, v.Label, v.Mark = "error", "failed", "wrong"
 			failed++
 		case "deferred":
-			v.Tone, v.Label, v.Mark = "neutral", "later", "waiting"
+			v.Tone, v.Label, v.Mark = "neutral", "later", "info"
 			// A mount's marker can only be read by the deploy itself.
 			if c.GetId() == "storage.marker" {
 				v.Label = "checked when deploying"
@@ -68,7 +68,7 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 			// A running container was seen writing the data, and the engine said
 			// that it does not start these after a reboot.
 			if c.GetId() == "data.in-use" || c.GetId() == "restart.boot" {
-				v.Label, v.Mark = "warning", "wrong"
+				v.Label, v.Mark = "warning", "waiting"
 			}
 			// Dill says what is left, and has no remedy of its own for it.
 			if c.GetId() == "snapshot.ready" && v.Remedy == "" && strings.HasPrefix(v.Detail, "an earlier removal of a stored snapshot") {

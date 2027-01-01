@@ -50,8 +50,8 @@ func assertPart(t *testing.T, out string, want, unwanted []string) {
 func TestMarkKinds(t *testing.T) {
 	t.Parallel()
 	for tone, want := range map[string]string{
-		"ok": "ok", "success": "ok", "off": "off", "neutral": "off", "err": "wrong", "error": "wrong", "warn": "wrong",
-		"warning": "wrong", "wrong": "wrong", "waiting": "waiting", "info": "waiting", "run": "waiting",
+		"ok": "ok", "success": "ok", "off": "off", "neutral": "off", "err": "wrong", "error": "wrong", "warn": "waiting",
+		"warning": "waiting", "wrong": "wrong", "waiting": "waiting", "info": "info", "run": "running",
 		"unknown": "unknown", "": "unknown", "stale": "unknown",
 	} {
 		if got := markKind(tone); got != want {
@@ -181,8 +181,11 @@ func TestNoticeLevel(t *testing.T) {
 		{"error", "Not confirmed", "unknown"},
 		{"warning", "Host disconnected", "unknown"},
 		{"unknown", "State", "unknown"},
-		{"info", "Heads up", "waiting"},
-		{"warning", "Old data", "wrong"},
+		{"info", "Heads up", "info"},
+		{"warn", "Old data", "waiting"},
+		{"err", "Not done", "wrong"},
+		{"ok", "Cleared", "done"},
+		{"success", "Saved", "done"},
 	} {
 		if got := noticeLevel(tc.tone, tc.title); got != tc.want {
 			t.Errorf("noticeLevel(%q, %q) = %q, want %q", tc.tone, tc.title, got, tc.want)

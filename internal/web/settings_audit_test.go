@@ -155,7 +155,7 @@ func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
 	store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "web", Host: "local", Stack: "web", Revision: revision, Result: audit.ResultAccepted, Status: 200})
 	body := auditGet(auditPageRouter(t, store, false), "/settings/audit", true).Body.String()
 	for _, want := range []string{
-		`<b data-audit-words>Stop container</b> <bdi data-audit-subject>h1/abc</bdi> <span class="ui-word ui-word-waiting">emergency</span>`,
+		`<b data-audit-words>Stop container</b> <bdi data-audit-subject>h1/abc</bdi> <span class="ui-word ui-word-info">emergency</span>`,
 		`<b data-audit-words>Deploy</b> <bdi data-audit-subject>web</bdi>`, `data-audit-action>container.stop</dd>`,
 		`<dt>Host</dt><dd><bdi>h1</bdi>`, `<dt>Host</dt><dd><bdi>local</bdi>`,
 		`<dt>Stack</dt><dd><bdi>web</bdi>`, `<dt>Revision</dt><dd class="ui-mono">` + revision,

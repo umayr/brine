@@ -438,7 +438,7 @@ const hostWaits = (() => {
     const stopped = pulling;
     pulling?.abort();
     if (!stopped) { closePlan(); return; }
-    const { box, text } = BrineUI.alert(document, 'waiting', 'status');
+    const { box, text } = BrineUI.alert(document, 'info', 'status');
     text.textContent = 'Update cancelled. Nothing was recreated. Images already pulled stay on the host.';
     show(box);
   });

@@ -64,7 +64,7 @@ func TestPreflightChecksInTheReview(t *testing.T) {
 			shared := check("unknown", "old_data")
 			shared.Id = "data.in-use"
 			r.host.Checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{shared}}
-			if out = r.plan(nil); !strings.Contains(out, `ui-word-wrong">warning<`) || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, "data-host-apply-button disabled") {
+			if out = r.plan(nil); !strings.Contains(out, `ui-word-waiting">warning<`) || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, "data-host-apply-button disabled") {
 				t.Fatalf("shared data: %s", out)
 			}
 

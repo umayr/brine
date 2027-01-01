@@ -443,7 +443,7 @@ func (h *movePages) moveView(ctx context.Context, stack *store.Stack, m moves.Vi
 	v := &moveView{View: m, Copies: moveCopies(m.Items, !m.Waits()), CanContinue: m.Waits(), CanCancel: m.Cancellable(), CanReturn: m.Returnable()}
 	v.Tone, v.Label = stateWords(moveStateWords, m.State)
 	if m.Waits() {
-		v.Tone, v.Label = "warn", "Waits for you"
+		v.Tone, v.Label = "err", "Waits for you" // a step failed
 	}
 	v.App = moveApp(m)
 	v.CanUnasked = m.State == moves.Cancelling && !m.Unasked && (m.Trouble != "" || m.Why != nil)

@@ -32,7 +32,7 @@
     {{template "ui/row-end"}}
   </div>
   <div id="compose-env" class="nf-compose-envs" hidden>
-    {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}{{template "ui/opens" (dict "ID" "compose-env-why" "Text" "Not for passwords")}}{{template "ui/alert-more" "compose-env-why"}}<p>Each value becomes a variable of the stack, not a secret. Brine keeps variables unencrypted in its data folder and its backups, and shows them to anyone who can sign in or has the API token. On the target they are in the containers' environment, which anyone who can use the engine can read. For a password the app can read from a file, use <a href="/settings/secrets">secrets</a>.</p>{{template "ui/alert-end"}}
+    {{template "ui/alert-open" (dict "Level" "info" "Role" "status")}}{{template "ui/opens" (dict "ID" "compose-env-why" "Text" "Not for passwords")}}{{template "ui/alert-more" "compose-env-why"}}<p>Each value becomes a variable of the stack, not a secret. Brine keeps variables unencrypted in its data folder and its backups, and shows them to anyone who can sign in or has the API token. On the target they are in the containers' environment, which anyone who can use the engine can read. For a password the app can read from a file, use <a href="/settings/secrets">secrets</a>.</p>{{template "ui/alert-end"}}
     <div id="compose-env-boxes"></div>
   </div>
   <button type="submit" class="ui-button ui-button-primary">Convert</button>

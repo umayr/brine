@@ -130,7 +130,7 @@ a.stack-row-app:hover { color: var(--accent); text-decoration: none; }
 button.stack-row-newer { min-height: 1.5rem; padding: 0; border: 0; background: none; cursor: pointer; }
 button.stack-row-newer:hover b { color: var(--accent); }
 .stack-row-words { font-size: var(--font-size-base); }
-.stack-figure-hot { color: var(--status-warn); }
+.stack-figure-hot { color: var(--status-warn-text); }
 .stack-figure-stale { color: var(--status-unknown); text-decoration: underline dotted; }
 .stack-row-acts { grid-column: 5; display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
 .stack-row-acts .ui-button-xs { --btn-fg: var(--text-muted); }

@@ -58,7 +58,7 @@ func auditTone(result string) (string, string) {
 	case audit.ResultAccepted:
 		return "ok", "Accepted"
 	case audit.ResultRefused:
-		return "warn", "Refused"
+		return "err", "Refused"
 	case audit.ResultInvalid:
 		return "neutral", "Invalid"
 	case audit.ResultStarted:
