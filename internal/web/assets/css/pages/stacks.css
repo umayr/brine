@@ -297,7 +297,7 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 .stack-record:focus { outline: 0; }
 .stack-record > .ui-alert { margin: 0; }
 .stack-record:has(> :is(.ui-alert-wrong, .ui-alert-unknown, .stack-record-row)) { --stack-record-in: var(--space-3); }
-#stack-deploy:has(> *) { margin-bottom: var(--space-1); }
+#stack-deploy:has(> *) { margin-bottom: var(--space-2); }
 .stack-main:has(> #stack-deploy > *) > #stack-containers { margin-top: var(--space-4); }
 .stack-record-clock { margin-left: var(--space-1); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 /* The main reason of a failure, cut to two lines on a narrow screen, until what says it in full is open. */
@@ -313,7 +313,7 @@ details.stack-help .ui-raw { margin-top: var(--space-2); }
 /* Names break anywhere, which would otherwise leave their column a few letters wide on a phone. */
 .stack-record-said th:first-child { width: 45%; }
 .stack-host-history > .stack-help { margin-bottom: var(--space-3); }
-.stack-record-row { display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); min-height: 2.75rem; padding: 0 var(--space-2) 0 var(--space-3); }
+.stack-record-row { display: grid; grid-template-columns: 0.875rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); min-height: 2.75rem; padding: 0 var(--space-1) 0 var(--space-3); }
 .stack-record-row:hover { background: color-mix(in srgb, var(--text-default) 4%, transparent); border-radius: var(--radius-control); }
 .stack-record-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); padding-block: var(--space-1); overflow-wrap: anywhere; }
 .stack-record-says b { font-weight: var(--font-weight-medium); }
