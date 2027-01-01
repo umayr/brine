@@ -303,6 +303,9 @@ type Facts struct {
 	DeploysRead Read
 	Deploys     []Deploy
 	Noted       []Noted
+	// NotNowWaits are the stacks, by "host/name", whose automatic work waits to
+	// ask again after a "not now".
+	NotNowWaits map[string]bool
 	// JobRuns is what is known of the runs of each stack's jobs. A stack that is
 	// not in it has none, and its job containers are all there is to go by.
 	JobRuns map[store.StackID]deploys.StackRuns

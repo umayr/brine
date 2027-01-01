@@ -38,8 +38,10 @@ func TestNotNowForADay(t *testing.T) {
 		return d
 	}
 	asks := &agentapi.DeployPlan{AsksFirst: []string{"game"}, Asks: []*agentapi.PlannedAsk{{Service: "game"}}}
-	found := func(off map[Kind]bool, records ...Deploy) (out []string) {
-		for _, f := range Judge(Facts{DeploysRead: Done, Deploys: records, Off: off, PendingAfter: time.Hour}, now).Findings {
+	// waits says automatic work of the stack still waits over a no.
+	found := func(waits bool, off map[Kind]bool, records ...Deploy) (out []string) {
+		asking := map[string]bool{"local/games": waits}
+		for _, f := range Judge(Facts{DeploysRead: Done, Deploys: records, NotNowWaits: asking, Off: off, PendingAfter: time.Hour}, now).Findings {
 			out = append(out, string(f.Kind)+": "+f.Word+f.Reason)
 		}
 		return out
@@ -52,22 +54,34 @@ func TestNotNowForADay(t *testing.T) {
 	anyway.Record.Anyway = []hostdeploy.NotNow{{Service: "game"}}
 	keeper := went(asks)
 	keeper.Record.Unasked = true
+	old := declined("old", 25*time.Hour+time.Minute, 48*time.Hour, false)
+	cancelled := declined("cancelled", time.Minute, 30*time.Hour, false)
+	cancelled.Record.NotNowSince = time.Time{}
+	unnamed := declined("unnamed", time.Minute, 30*time.Hour, false)
+	unnamed.Record.Result = wire(t, &agentapi.DeployResult{})
 
 	for name, c := range map[string]struct {
 		records []Deploy
+		waits   bool
 		off     map[Kind]bool
 		want    []string
 	}{
 		"not yet a day":          {records: []Deploy{declined("new", time.Minute, 23*time.Hour+59*time.Minute, false)}},
 		"a day":                  {records: []Deploy{first, again}, want: stands},
 		"a check that failed":    {records: []Deploy{again}, want: stands},
-		"a yes":                  {records: []Deploy{first, went(asks)}},
-		"gone ahead anyway":      {records: []Deploy{first, anyway}},
-		"nobody asks any more":   {records: []Deploy{first, went(&agentapi.DeployPlan{})}},
-		"the keeper asks nobody": {records: []Deploy{first, keeper}, want: stands},
-		"turned off":             {records: []Deploy{first}, off: map[Kind]bool{NotNowForADay: true}},
+		"a yes":                  {records: []Deploy{again, went(asks)}},
+		"gone ahead anyway":      {records: []Deploy{again, anyway}},
+		"nobody asks any more":   {records: []Deploy{again, went(&agentapi.DeployPlan{})}},
+		"the keeper asks nobody": {records: []Deploy{again, keeper}, want: stands},
+		"turned off":             {records: []Deploy{again}, off: map[Kind]bool{NotNowForADay: true}},
+		// A rule asks once a day.
+		"asked a day ago":           {records: []Deploy{declined("daily", 25*time.Hour, 48*time.Hour, false)}, want: stands},
+		"not asked since":           {records: []Deploy{old}},
+		"still waiting":             {records: []Deploy{old}, waits: true, want: stands},
+		"the wait was cancelled":    {records: []Deploy{first, cancelled}},
+		"nobody known to have said": {records: []Deploy{unnamed}, want: []string{"not_now: Apps have said not now for a day"}},
 	} {
-		if got := found(c.off, c.records...); !slices.Equal(got, c.want) {
+		if got := found(c.waits, c.off, c.records...); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}

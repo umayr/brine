@@ -131,6 +131,30 @@ func NotNowStanding(records []*Record, on string) *Record {
 	return nil
 }
 
+// EndNotNow ends the "not now" that stands over the stack's automatic work on
+// host, as a person cancelled what waited. A later no counts from its own time.
+func (s *Service) EndNotNow(ctx context.Context, stack store.StackID, host string) error {
+	unlock, err := s.lockCtx(ctx, stack)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	records, err := s.Store.List(stack)
+	if err != nil {
+		return err
+	}
+	standing := NotNowStanding(records, host)
+	if standing == nil {
+		return nil
+	}
+	rec, err := s.Store.Load(stack, standing.RequestID)
+	if err != nil {
+		return err
+	}
+	rec.NotNowSince = time.Time{}
+	return s.Store.Save(rec)
+}
+
 // goesPast reports that the no of asked no longer stands after r: a person went
 // ahead, the services went along, or the recipe asks nobody any more.
 func (r *Record) goesPast(asked []NotNow) bool {

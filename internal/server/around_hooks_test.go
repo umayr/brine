@@ -1,14 +1,18 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -95,5 +99,42 @@ func TestAWebhookDeployThatABeforeStopEndsFails(t *testing.T) {
 	got := run(d, tr, "failed")
 	if got.Status == webhooks.StatusWaiting || got.Outcome != webhooks.OutcomeFailure || host.appliesNow() != before+1 {
 		t.Fatalf("%+v, applies %d", got, host.appliesNow()-before)
+	}
+}
+
+// "Not now for a day" stands while the work that was told no still waits,
+// however long ago it was told, until a person cancels it.
+func TestNotNowForADayStandsWhileWorkWaits(t *testing.T) {
+	t.Parallel()
+	s, _, host, tr := hostAutomationRig(t)
+	host.outcome, host.reason = "declined", "not_now"
+	runTriggers(t, s)
+	tr, key, err := s.webhooks.SaveTrigger(t.Context(), tr)
+	testutil.OK(t, err)
+	body, ts := `{"id":"release-one"}`, strconv.FormatInt(time.Now().Unix(), 10)
+	if w := request(s, "POST", "/hooks/"+tr.ID, body, map[string]string{"Content-Type": asJSON, "Brine-Timestamp": ts, "Brine-Signature": webhooks.Sign([]byte(key), ts, []byte(body))}); w.Code != http.StatusAccepted {
+		t.Fatal(w.Code, w.Body)
+	}
+	testutil.Eventually(t, "the request waits", func() bool {
+		all, err := s.webhooks.Requests(context.Background(), tr.ID)
+		testutil.OK(t, err)
+		return len(all) == 1 && all[0].Status == webhooks.StatusWaiting
+	})
+	old := records(t, s)[0]
+	sent := time.Now().Add(-30 * time.Hour)
+	old.SentAt, old.NotNowSince = &sent, sent.Add(-time.Hour)
+	testutil.OK(t, s.deploys.Requests.Store.Save(old))
+	found := func() bool {
+		_, judged := s.web.HeldFindings(context.Background())
+		return slices.ContainsFunc(judged.Findings, func(f findings.Finding) bool { return f.Kind == findings.NotNowForADay })
+	}
+	if !found() {
+		t.Fatal("not found while it waits")
+	}
+	stack, err := s.Stacks.Find("h1", "example")
+	testutil.OK(t, err)
+	testutil.OK(t, s.deploys.CancelWait(context.Background(), stack, "admin"))
+	if found() {
+		t.Fatal("found after a person cancelled it")
 	}
 }
