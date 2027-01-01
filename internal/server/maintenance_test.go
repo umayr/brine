@@ -301,6 +301,25 @@ func TestStopAllGoesOnPastANo(t *testing.T) {
 	}
 }
 
+// A host that is slow to answer, as one may be just after it started, is asked
+// again, and is sent each request once.
+func TestBringBackAsksASlowHostAgain(t *testing.T) {
+	t.Parallel()
+	s, host := maintenanceRig(t)
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/stop-all", nil)
+	stopAllContainers(host)
+	asked(host)
+	host.notReady = 1
+	maintenanceCall(t, s, http.MethodPost, "/api/hosts/h1/bring-back", nil)
+	got := keptOn(t, s)
+	if host.notReady != 0 || len(got.Maintenance.Stopped) != 0 || got.Maintenance.Run.State != routines.Done {
+		t.Fatalf("%d not ready, %+v", host.notReady, got)
+	}
+	if got := asked(host); strings.Join(got, ",") != "start db db alone,start example" {
+		t.Fatalf("asked %v", got)
+	}
+}
+
 // What a person started or stopped since is left alone, and a host whose
 // containers cannot be read is not touched.
 func TestBringBackLeavesWhatAPersonTouched(t *testing.T) {
