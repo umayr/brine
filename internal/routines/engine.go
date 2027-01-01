@@ -113,16 +113,26 @@ func (w worker) end(state State, reason string) {
 func (w worker) halted() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	r, err := w.lookup(w.routine.ID)
-	if err != nil {
+	r := w.kept(w.routine.ID)
+	if r == nil {
 		return false // nothing can be written then, which ends the run
 	}
 	run := r.run(w.was.ID)
 	return run != nil && run.Reason == stopping
 }
 
+// replaced reports whether the settings file has a routine of this one's name,
+// after which no one can see the run or stop it.
+func (w worker) replaced() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_ = w.sync() // what cannot be read or written leaves what is known
+	r := w.kept(w.routine.ID)
+	return r != nil && w.hidden(r)
+}
+
 // mayGoOn reports whether something more may be sent.
-func (w worker) mayGoOn() bool { return w.life.Err() == nil && !w.halted() }
+func (w worker) mayGoOn() bool { return w.life.Err() == nil && !w.halted() && !w.replaced() }
 
 // Plan plans every item of a routine started by hand. It returns at once; the
 // run is Planning until every item is planned.
@@ -491,9 +501,9 @@ func (s *Service) Resume(ctx context.Context) {
 	for _, r := range s.all {
 		for _, run := range r.Runs {
 			switch {
-			case s.hidden(r):
-			case run.State == Asking:
+			case run.State == Asking && !s.hidden(r):
 				asking = append(asking, s.work(r, run))
+			// A hidden routine's run too, which is ended as interrupted.
 			case run.State == Running && slices.Contains(s.left, run.ID):
 				w := s.work(r, run)
 				w.resumed = true
@@ -559,6 +569,9 @@ func (w worker) send(do func(it Item, b Before, sent func(Item) bool) Item) {
 				return
 			case w.halted():
 				w.end(Stopped, "")
+				return
+			case w.replaced():
+				w.end(Interrupted, "")
 				return
 			}
 			switch {
@@ -667,12 +680,15 @@ func (w worker) one(items []Item, i int, do func(it Item, b Before, sent func(It
 	// be the only reason for.
 	if got.State == NotRun || got.State == Refused && w.life.Err() != nil {
 		switch {
-		case w.life.Err() == nil:
-			w.put(i, got)
-			w.end(Stopped, "")
-		default:
+		case w.life.Err() != nil:
 			it.State, it.RequestID, it.Started = w.was.unsent(), "", time.Time{}
 			w.put(i, it)
+		case w.replaced():
+			w.put(i, got)
+			w.end(Interrupted, "")
+		default:
+			w.put(i, got)
+			w.end(Stopped, "")
 		}
 		return got, false
 	}

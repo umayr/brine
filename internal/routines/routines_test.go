@@ -828,3 +828,49 @@ func TestTheSettingsFilesRoutines(t *testing.T) {
 		t.Fatalf("without it: %+v %v", all, err)
 	}
 }
+
+// A routine of the settings file takes the place of a saved one of its name,
+// whose run nobody can then see or stop: it is not left running.
+func TestARunOfAHiddenRoutineIsInterrupted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	file := []Routine{{ID: "rtn_file", Name: "nightly", Steps: []Step{step(Restart, "", "a")}, Version: 5}}
+	for name, restart := range map[string]bool{"as Brine goes on after a restart": true, "while it runs": false} {
+		f := &fake{world: map[string]bool{}}
+		s, path := open(t, f)
+		var fixed []Routine
+		s.Fix(func() []Routine { return fixed })
+		r := save(t, s, step(Restart, "", "a", "b"))
+		// What the first item is doing when the file gets the name.
+		f.during = func() {
+			f.during = nil
+			if restart {
+				s.Stop()
+			} else {
+				fixed = file
+			}
+		}
+		run := planned(t, s, r.ID)
+		must(t, s.Start(ctx, r.ID, run.ID, alice, yes))
+		s.Wait()
+		if restart {
+			s = Open(path, f)
+			s.Fix(func() []Routine { return fixed })
+			fixed = file
+			s.Resume(ctx)
+			s.Wait()
+		}
+		if _, err := s.Get(ctx, r.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: not hidden: %v", name, err)
+		}
+		fixed = nil
+		got := latest(t, s, r.ID)
+		if got.State != Interrupted || got.Items[1].State != NotRun || len(f.sent) != 1 {
+			t.Errorf("%s: %s %v sent=%v", name, got.State, states(got), f.sent)
+		}
+		if _, err := s.Plan(ctx, r.ID, alice); err != nil {
+			t.Errorf("%s: it cannot run again: %v", name, err)
+		}
+		s.Wait()
+	}
+}

@@ -407,12 +407,21 @@ func (s *Service) Delete(id string, version int) error {
 	return s.keep(slices.DeleteFunc(slices.Clone(s.all), func(o *saved) bool { return o == r }))
 }
 
-// set changes one run and saves it, reporting whether it was saved.
+// kept is the routine of the ID, also a hidden one, or nil. Callers hold s.mu.
+func (s *Service) kept(id string) *saved {
+	if i := slices.IndexFunc(s.all, func(r *saved) bool { return r.Routine.ID == id }); i >= 0 {
+		return s.all[i]
+	}
+	return nil
+}
+
+// set changes one run and saves it, reporting whether it was saved. What became
+// of a run is written down also where its routine is hidden by now.
 func (s *Service) set(id, run string, change func(*Run)) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.lookup(id)
-	if err != nil {
+	r := s.kept(id)
+	if r == nil {
 		return false
 	}
 	found := r.run(run)
