@@ -1621,7 +1621,8 @@ def routines(case):
     ensure((one.checksums(), two.checksums()) == data, "a routine changes no data")
 
     # Stop all and Bring back, with two the foundation of one.
-    ask("PUT", "/api/foundations", {"stacks": [two.at]}, 200)
+    status, answer, _ = brine.post("/settings/foundations", {"stack": [two.at]})
+    ensure(status == 200 and ask("GET", "/api/foundations", None, 200)["stacks"] == [two.at], "two is a foundation", (status, answer[:300]))
 
     def kept():
         got = ask("GET", "/api/hosts/local", None, 200)["maintenance"]
