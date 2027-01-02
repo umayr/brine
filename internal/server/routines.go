@@ -674,7 +674,18 @@ func (r routineDoes) await(ctx context.Context, it routines.Item) routines.Item 
 	}
 }
 
+// Schedule sends an item that nobody watches. One that was refused here has no
+// request or record to tell of it, so it is told as a skipped run, unless the
+// routine asks a person about it.
 func (r routineDoes) Schedule(ctx context.Context, routine routines.Routine, m routines.Target, it routines.Item, before routines.Before, sent func(routines.Item) bool) routines.Item {
+	out := r.schedule(ctx, routine, m, it, before, sent)
+	if out.State == routines.Refused && out.RequestID == "" && it.OnFailure != routines.Ask {
+		r.skipped(ctx, m, it.Action, out.Reason)
+	}
+	return out
+}
+
+func (r routineDoes) schedule(ctx context.Context, routine routines.Routine, m routines.Target, it routines.Item, before routines.Before, sent func(routines.Item) bool) routines.Item {
 	st, host, ok := r.member(m)
 	if !ok {
 		return refusedItem(it, "stack_gone")
@@ -861,9 +872,6 @@ func (r routineDoes) CanSchedule() bool { return r.s.webhooks != nil }
 
 // Missed publishes what a missed schedule of each stack would.
 func (r routineDoes) Missed(ctx context.Context, routine routines.Routine, reason string) {
-	if r.s.webhooks == nil {
-		return
-	}
 	told := map[string]bool{}
 	for _, step := range routine.Steps {
 		for _, m := range step.On {
@@ -872,16 +880,24 @@ func (r routineDoes) Missed(ctx context.Context, routine routines.Routine, reaso
 			} else {
 				told[key] = true
 			}
-			name := cmp.Or(m.Name, string(m.Stack))
-			if st, _, ok := r.member(m); ok {
-				name = st.Name
-			}
-			err := r.s.webhooks.Publish(ctx, webhooks.Event{ID: webhooks.NewOperationID() + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: time.Now(),
-				Stack: webhooks.Resource{ID: m.Identity, Name: name, Kind: "stack"}, Target: webhooks.Resource{ID: m.TargetID}, Action: step.Action, Reason: reason})
-			if err != nil {
-				log.Print("A missed run could not be published; its history shows it")
-			}
+			r.skipped(ctx, m, step.Action, reason)
 		}
+	}
+}
+
+// skipped publishes that a scheduled step did not reach its stack.
+func (r routineDoes) skipped(ctx context.Context, m routines.Target, action, reason string) {
+	if r.s.webhooks == nil {
+		return
+	}
+	name := cmp.Or(m.Name, string(m.Stack))
+	if st, _, ok := r.member(m); ok {
+		name = st.Name
+	}
+	err := r.s.webhooks.Publish(ctx, webhooks.Event{ID: webhooks.NewOperationID() + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: time.Now(),
+		Stack: webhooks.Resource{ID: m.Identity, Name: name, Kind: "stack"}, Target: webhooks.Resource{ID: m.TargetID}, Action: action, Reason: reason})
+	if err != nil {
+		log.Print("A skipped run could not be published; the routine's history shows it")
 	}
 }
 

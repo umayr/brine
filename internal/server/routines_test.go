@@ -339,6 +339,27 @@ func TestRoutineStepsThroughTheQueue(t *testing.T) {
 	}
 }
 
+// A scheduled step that is refused before it has a request is told as a skipped
+// run, except where the routine asks, which tells it itself.
+func TestARefusedScheduledStepIsTold(t *testing.T) {
+	t.Parallel()
+	s, _, host, tr := hostAutomationRig(t)
+	endpoint, _, err := s.webhooks.SaveEndpoint(t.Context(), webhooks.Endpoint{Name: "skips", URL: "https://hooks.example.test/skips", Enabled: true, Events: []string{"schedule.skipped"}})
+	testutil.OK(t, err)
+	m := step(tr, routines.Backup).On[0]
+	// The stack has nothing that backs it up.
+	for told, onFailure := range []string{routines.Ask, routines.GoOn, routines.StopHere} {
+		got := routineDoes{s}.Schedule(t.Context(), routines.Routine{ID: "rtn_test", Name: "nightly"}, m,
+			routines.Item{Action: routines.Backup, ID: m.Stack, OnFailure: onFailure}, routines.Before{}, func(routines.Item) bool { return true })
+		if got.State != routines.Refused || got.Reason != "no_backup" || host.applies != 0 {
+			t.Fatalf("%s: %+v", onFailure, got)
+		}
+		if sent, err := s.webhooks.Deliveries(t.Context(), endpoint.ID); err != nil || len(sent) != told {
+			t.Fatalf("%s: told %d times, %v", onFailure, len(sent), err)
+		}
+	}
+}
+
 // running deploys the rig's stack once and has its host list it as running, so
 // that an update has a stack to update.
 func running(t *testing.T, d *webhookDispatcher, host *syntheticHost, tr webhooks.Trigger) {

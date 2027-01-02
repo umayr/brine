@@ -347,7 +347,17 @@ func (h *backupPages) recipeRuns(ctx context.Context, stack *store.Stack) recipe
 	}
 	jobs, saves := h.Deploys.Schedules(stack)
 	_, chosen := jobs[stack.BackupJob]
-	out.Any = chosen || len(saves) > 0
+	services := slices.Collect(maps.Keys(saves))
+	if !chosen && len(services) == 0 {
+		// What a routine backs up needs no schedule of its own.
+		job, saved, err := h.routineRuns(stack)
+		if err != nil {
+			out.Any, out.Unread = true, true
+			return out
+		}
+		chosen, services = job, saved
+	}
+	out.Any = chosen || len(services) > 0
 	note := func(run *host.JobRunRecord, succeeded time.Time) {
 		if run != nil {
 			if at := cmp.Or(run.Asked, run.Started); at.After(out.Last) {
@@ -361,10 +371,10 @@ func (h *backupPages) recipeRuns(ctx context.Context, stack *store.Stack) recipe
 			out.Success = succeeded
 		}
 	}
-	if len(saves) > 0 {
+	if len(services) > 0 {
 		records, err := h.Deploys.SeenRecords(ctx, stack.ID)
 		out.Unread = err != nil
-		for service := range saves {
+		for _, service := range services {
 			last, succeeded := deploys.LastSaves(records, service)
 			var at time.Time
 			if succeeded != nil {
@@ -382,4 +392,23 @@ func (h *backupPages) recipeRuns(ctx context.Context, stack *store.Stack) recipe
 		}
 	}
 	return out
+}
+
+// routineRuns are what a routine with a schedule runs to back the stack up, as
+// last deployed: the chosen job, or else the services whose data it saves. err
+// says that there may be such a routine and it cannot be told.
+func (h *backupPages) routineRuns(stack *store.Stack) (job bool, services []string, err error) {
+	if h.Routines == nil || stack.BackupJob == "" && !h.Deploys.MaySaveData(stack) {
+		return false, nil, nil
+	}
+	all, err := h.Routines.List()
+	if err != nil || len(backingRoutines(all, stack)) == 0 {
+		return false, nil, err
+	}
+	name, runs, err := h.Deploys.RecipeBackup(stack)
+	if err != nil || !runs || name != "" {
+		return name != "", nil, err
+	}
+	services, _, err = h.Deploys.Requests.SavedServices(stack.ID, h.deployHost(stack))
+	return false, services, err
 }

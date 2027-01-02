@@ -217,6 +217,30 @@ func TestBackupMetricsOfTheRecipe(t *testing.T) {
 	hasAll(t, "chosen", r.scrape(), `brine_stack_backup_readable{host="edge",stack="web"} 1`)
 }
 
+// Saves that only a routine has a schedule for are measured as those of the
+// stack's own schedule are. Without a routine they are nobody's backup.
+func TestBackupMetricsOfARoutine(t *testing.T) {
+	t.Parallel()
+	r, _ := saveRig(t)
+	r.handler.Metrics = true
+	_, err := r.save()
+	testutil.OK(t, err)
+	lacks(t, r.scrape(), "brine_stack_backup_readable{", "brine_stack_last_backup")
+
+	stack, err := r.handler.Stacks.Get("web")
+	testutil.OK(t, err)
+	_, err = r.handler.Routines.Save(routines.Routine{Name: "Nightly", Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}, Steps: []routines.Step{{Action: routines.Backup,
+		On: []routines.Target{{Stack: stack.ID, Name: stack.Name, Identity: webhooks.StackID(stack.ID, stack.CreatedAt)}}}}})
+	testutil.OK(t, err)
+	hasAll(t, "routine", r.scrape(), `brine_stack_backup_readable{host="edge",stack="web"} 1`, `brine_stack_last_backup_info{host="edge",stack="web",result="succeeded"} 1`,
+		`brine_stack_last_backup_success_timestamp_seconds{host="edge",stack="web"} `)
+
+	broken := filepath.Join(t.TempDir(), "routines.json")
+	testutil.OK(t, os.WriteFile(broken, []byte("{"), 0o600))
+	r.handler.Routines = routines.Open(broken, nil)
+	hasAll(t, "unread", r.scrape(), `brine_stack_backup_readable{host="edge",stack="web"} 0`)
+}
+
 // What Brine keeps of the schedules being unreadable says no new No backup, and
 // forgets no hidden one.
 func TestUnreadSchedulesForgetNoHiddenNoBackup(t *testing.T) {
