@@ -25,6 +25,8 @@ Saving the app's data with a `snapshot` block is the common way.
 
 ![The Backups tab of a stack with its last backup and the next one](shot:backups-tab)
 
+To back up several stacks in order, leave the schedules out. Put the stacks in a [routine](/automation/routines/) with a schedule instead.
+
 The service stops while it is saved, unless `saveWhile = "running"`. [Other times](/stacks/scheduled-jobs/#add-the-schedule) work as for a job. [Send the copies to another machine](/backups/offsite/).
 
 The dashboard shows a save that failed or was missed, and stacks with data and **No backup**. Press [**Hide**](/start/getting-around/#put-a-message-aside) where that is fine.

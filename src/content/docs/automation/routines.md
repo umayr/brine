@@ -15,7 +15,7 @@ Stacks already done are not rolled back when a later one fails.
 2. For each step, choose an action, then the stacks in order.
 3. Press **Save**.
 
-A **Back up** step needs a [backup](/backups/daily/) of the stack.
+A **Back up** step needs a stack with a [`snapshot` block](/backups/data/) or a backup job.
 
 ## Plan and run
 
