@@ -17,7 +17,8 @@
 .ui-rail-name small { color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ui-rail-what { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); min-width: 0; color: var(--text-muted); overflow-wrap: anywhere; }
 .ui-rail-brief { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.ui-rail-why { color: var(--text-default); }
+/* A reason is a note, in the rows and in the line above them: never as bright as what can be pressed. */
+.ui-rail-why { color: var(--text-muted); }
 .ui-rail-took { color: var(--text-dim); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: right; }
 .ui-rail-state { color: var(--text-muted); text-align: right; }
 .ui-rail-item:is([data-state="failed"], [data-state="refused"]) .ui-rail-state { color: var(--text-default); }
@@ -26,6 +27,7 @@
 .ui-rail-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); border-top: var(--border-width) solid var(--line-default); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .ui-rail-more[hidden] { display: none; }
 .ui-rail-more > * { margin: 0; }
+.ui-rail-more > a { text-decoration: underline; text-underline-offset: 3px; }
 .ui-rail-more ul { padding: 0; list-style: none; font-family: var(--font-family-code); }
 .ui-rail-item:has([aria-expanded="true"]) .ui-rail-card { border-color: var(--text-default); background: var(--surface-panel); }
 .ui-rail-item:has([aria-expanded="true"]) .ui-rail-node { border-color: var(--text-default); }
@@ -36,8 +38,8 @@
 @media (max-width: 680px) {
   .ui-rail { --rail-row: 3.5rem; }
   .ui-rail-item { column-gap: var(--space-2); }
-  .ui-rail-card > .ui-opens, .ui-rail-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name state" "what took"; gap: 0 var(--space-3); padding-inline: var(--space-2); }
-  .ui-rail-card > .ui-opens::after { display: none; }
+  .ui-rail-card > .ui-opens, .ui-rail-row { grid-template-columns: minmax(0, 1fr) auto 1rem; grid-template-areas: "name state opens" "what took opens"; gap: 0 var(--space-3); padding-inline: var(--space-2); }
+  .ui-rail-card > .ui-opens::after { grid-area: opens; }
   .ui-rail-name { grid-area: name; }
   .ui-rail-what { grid-area: what; }
   .ui-rail-took { grid-area: took; }

@@ -22,7 +22,7 @@
     </div>
   </header>
   {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
-  {{with .Status}}<p class="ui-rail-status" id="routine-status" role="status" tabindex="-1"{{if and $.Answered (not $.Ask)}} autofocus{{end}}>{{template "ui/mark" (dict "Kind" .Mark)}}<span>{{.Word}}</span> <span class="ui-rail-when">{{if .Started}}started {{end}}{{template "stack-time" .At}}{{with .By}} by {{.}}{{end}}</span>{{with .Why}} <span class="ui-rail-when">{{.}}</span>{{end}}</p>{{end}}
+  {{with .Status}}<p class="ui-rail-status" id="routine-status" role="status" tabindex="-1"{{if and $.Answered (not $.Ask)}} autofocus{{end}}>{{template "ui/mark" (dict "Kind" .Mark)}}<span>{{.Word}}</span> <span class="ui-rail-when">{{if .Started}}started {{end}}{{template "stack-time" .At}}{{with .By}} by {{.}}{{end}}</span>{{with .Why}} <span class="ui-rail-why">{{.}}</span>{{end}}</p>{{end}}
   {{with .Ask}}<form class="routine-ask" hx-post="/web/routines/{{$.ID}}/answer" hx-target="#routine-panel" hx-swap="innerHTML" hx-sync="this:drop">
     <input type="hidden" name="_csrf" value="{{$.CSRF}}">
     <input type="hidden" name="run" value="{{.Run}}">
