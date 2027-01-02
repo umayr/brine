@@ -27,6 +27,7 @@
 .ui-rail-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); border-top: var(--border-width) solid var(--line-default); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .ui-rail-more[hidden] { display: none; }
 .ui-rail-more > * { margin: 0; }
+.ui-rail-more > a { text-decoration: underline; text-underline-offset: 3px; }
 .ui-rail-more ul { padding: 0; list-style: none; font-family: var(--font-family-code); }
 .ui-rail-item:has([aria-expanded="true"]) .ui-rail-card { border-color: var(--text-default); background: var(--surface-panel); }
 .ui-rail-item:has([aria-expanded="true"]) .ui-rail-node { border-color: var(--text-default); }

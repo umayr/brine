@@ -89,6 +89,7 @@ for (const theme of ['light', 'dark']) {
       await failed.press('Enter');
       await expect(failed).toHaveAttribute('aria-expanded', 'true');
       await expect(items(page).nth(1).getByRole('link')).toBeVisible();
+      await expect(items(page).nth(1).getByRole('link')).toHaveCSS('text-decoration-line', 'underline');
       await expect(failed).toHaveCSS('outline-style', 'none');
       await expect(items(page).nth(1).locator('.ui-rail-card')).toHaveCSS('outline-style', 'solid');
       await noSideScroll(page);
