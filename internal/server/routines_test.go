@@ -368,6 +368,30 @@ func TestRoutineOnAReadOnlyHost(t *testing.T) {
 	}
 }
 
+// A stack with no snapshot block has no backup while nobody chose its job.
+func TestRoutineRefusesAStackWithNoBackup(t *testing.T) {
+	t.Parallel()
+	s, st, _, _ := dispatcherServer(t)
+	lab, err := hosttest.NewLab(t.TempDir())
+	testutil.OK(t, err)
+	t.Cleanup(lab.Close)
+	job := &agentapi.JobStatus{Name: "backup", Manual: true, Schedule: &agentapi.JobSchedule{At: "03:00", Zone: "UTC"}}
+	h := &hosttest.DeployHost{Images: []*agentapi.PlannedImage{{Services: []string{"web"}, Jobs: []string{"backup"}}}, Jobs: &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}}}
+	s = remake(t, s, pairedWith(&hosttest.DeployDir{Host: h, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}, lab.Manager()))
+	testutil.OK(t, st.SetHost("example", "h1"))
+	if out, err := s.deploys.Run(t.Context(), "example", "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Final() {
+		t.Fatalf("%v %+v", err, out.Record)
+	}
+	stack, err := st.Get("example")
+	testutil.OK(t, err)
+	member := routines.Target{Stack: "example", Name: "example", Identity: webhookStackID(stack), TargetID: hostTargetID("h1")}
+	applies := h.Applies
+	got := routineDoes{s}.Plan(t.Context(), planner, member, routines.Item{Action: routines.Backup, ID: "example"}, routines.Before{})
+	if got.State != routines.Refused || got.Reason != "no_backup" || h.Applies != applies {
+		t.Fatalf("%+v", got)
+	}
+}
+
 // A routine backs a stack up as "Backup" does it: its chosen job, followed until
 // that has ended, else a save of its data.
 func TestRoutineBacksUpByTheRecipe(t *testing.T) {
@@ -398,8 +422,9 @@ func TestRoutineBacksUpByTheRecipe(t *testing.T) {
 	h.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}}
 	// A resume of what is not known to have a schedule reads them.
 	testutil.OK(t, s.deploys.ResumeJob(t.Context(), "example", "backup"))
-	// A scheduled job that nobody chose is no backup.
-	if got := plan(); got.State != routines.Refused || got.Reason != "no_backup" {
+	// A job that nobody chose is not run: the data is saved, as the snapshot
+	// block has it without a schedule.
+	if got := plan(); got.State != routines.Planned || got.Job != "" || !slices.Equal(got.Changes, []string{"save the stack's data"}) {
 		t.Fatalf("not chosen: %+v", got)
 	}
 
@@ -462,6 +487,34 @@ func TestRoutineBacksUpByTheRecipe(t *testing.T) {
 			t.Fatalf("save that %s: %+v", outcome, got)
 		}
 	}
+
+	// The reviewed plan of a later step that deploys the stack is still there
+	// after a backup of either kind.
+	h.Outcome = hostdeploy.OutcomeSucceeded
+	backsUpThenDeploys := func(kind string) {
+		t.Helper()
+		backup := plan()
+		deploy := does.Plan(t.Context(), planner, member, routines.Item{Action: routines.Deploy, ID: "example"}, routines.Before{})
+		if backup.State != routines.Planned || deploy.State != routines.Planned {
+			t.Fatalf("%s: %+v, then %+v", kind, backup, deploy)
+		}
+		if got := apply(backup, func(string) {}); got.State == routines.Refused {
+			t.Fatalf("%s: %+v", kind, got)
+		}
+		got := does.Apply(t.Context(), planner, member, deploy, routines.Before{Touched: true}, func(routines.Item) bool { return true })
+		if got.State != routines.Succeeded {
+			t.Fatalf("deploy after %s: %+v", kind, got)
+		}
+	}
+	backsUpThenDeploys("a save")
+	h.OnStarted = func() {
+		h.OnStarted = nil
+		h.Runs[0].State = agentapi.JobRunState_JOB_RUN_STATE_SUCCEEDED
+	}
+	h.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}}
+	testutil.OK(t, s.deploys.ResumeJob(t.Context(), "example", "backup"))
+	testutil.OK(t, st.SetBackupJob("example", "backup"))
+	backsUpThenDeploys("a job")
 }
 
 // While an agent's source is held a routine does nothing with the stack: not at

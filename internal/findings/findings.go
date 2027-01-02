@@ -314,6 +314,9 @@ type Facts struct {
 	// JobRuns is what is known of the runs of each stack's jobs. A stack that is
 	// not in it has none, and its job containers are all there is to go by.
 	JobRuns map[store.StackID]deploys.StackRuns
+	// RoutineBacked are the stacks that a routine with a schedule backs up, or
+	// may, where the routines cannot be read.
+	RoutineBacked map[store.StackID]bool
 	// Changed is the stacks changed outside Brine.
 	Changed []string
 	// AutoDeploys is what the last Git auto-deploy pass of each stack came to,

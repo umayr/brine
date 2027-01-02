@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/dill/host"
@@ -129,9 +130,12 @@ func (s *Service) savesScheduled(stack *store.Stack, counts func(scheduledJob) b
 			return true
 		}
 	}
-	if !s.schedules.unread() {
-		return false
-	}
+	return s.schedules.unread() && s.MaySaveData(stack)
+}
+
+// MaySaveData is whether the last deploy gave a service a snapshot block, with a
+// schedule or without, or true where that cannot be told. The host is not asked.
+func (s *Service) MaySaveData(stack *store.Stack) bool {
 	services, _, err := s.Requests.SavedServices(stack.ID, s.scheduleHost(stack))
 	return err != nil || len(services) > 0
 }
@@ -178,17 +182,31 @@ func (s *Service) Schedules(stack *store.Stack) (jobs, saves map[string]host.Job
 	return of(noted.Jobs), of(noted.Saves)
 }
 
-// RecipeBackup is what "Backup" runs of a stack: its backup job where the last deploy gave that a schedule, else, with
-// job "", a save of its data where that has one. any is false where it has neither.
+// DeployedJobNames are the jobs of what was last deployed of the stack, with a
+// schedule or without, as Brine's records say. The host is not asked.
+func (s *Service) DeployedJobNames(stack *store.Stack) ([]string, error) {
+	return s.Requests.DeployedJobsSince(stack.ID, stack.CreatedAt, s.scheduleHost(stack))
+}
+
+// RecipeBackup is what "Backup" runs of a stack, as last deployed: its backup job
+// where the deploy has it, else, with job "", a save of its data where a service
+// has a snapshot block. A schedule makes no difference. any is false where it has
+// neither, and err says that this cannot be told.
 func (s *Service) RecipeBackup(stack *store.Stack) (job string, any bool, err error) {
 	if err := s.SchedulesUnread(); err != nil {
 		return "", false, err
 	}
-	jobs, saves := s.Schedules(stack)
-	if _, ok := jobs[stack.BackupJob]; ok {
-		return stack.BackupJob, true, nil
+	if stack.BackupJob != "" {
+		jobs, err := s.DeployedJobNames(stack)
+		if err != nil {
+			return "", false, err
+		}
+		if slices.Contains(jobs, stack.BackupJob) {
+			return stack.BackupJob, true, nil
+		}
 	}
-	return "", len(saves) > 0, nil
+	services, _, err := s.Requests.SavedServices(stack.ID, s.scheduleHost(stack))
+	return "", len(services) > 0, err
 }
 
 // PauseJob keeps the job from being started by its schedule until it is resumed.

@@ -744,6 +744,8 @@ func (h *homePages) gather(ctx context.Context, see sight, inv inventory, readin
 			}
 		}
 		in.JobRuns = h.Deploys.JobRunsSeen(stacks, read)
+		// Also for who is shown no routine: it is the stack that is backed up.
+		in.RoutineBacked = h.routineBackups(stacks)
 	}
 	in.HiddenUnreadable = h.Hidden.Unreadable()
 	in.HooksMissing = see.switches && h.WebhooksFailed
@@ -880,6 +882,25 @@ func (h *homePages) readNoted(stacks []*store.Stack) ([]findings.Noted, bool) {
 		}
 	}
 	return out, false
+}
+
+// routineBackups are the stacks that a scheduled routine backs up. Where the
+// routines cannot be read they are those that one could, as where the schedules
+// cannot be read.
+func (h *homePages) routineBackups(stacks []*store.Stack) map[store.StackID]bool {
+	if h.Routines == nil {
+		return nil
+	}
+	all, err := h.Routines.List()
+	out := map[store.StackID]bool{}
+	for _, st := range stacks {
+		if err != nil {
+			out[st.ID] = st.BackupJob != "" || h.Deploys.MaySaveData(st)
+		} else if len(backingRoutines(all, st)) > 0 {
+			out[st.ID] = true
+		}
+	}
+	return out
 }
 
 // askingRoutines are the runs that wait for an answer.
