@@ -347,10 +347,10 @@ zone of a schedule that names none and where it comes `from`: `file`
 
 `GET …/backup` (viewer) has `backup_job`, the job that the owner chose on the
 Backups tab as the stack's backup, `""` for none. A service with a `snapshot`
-block is saved without being chosen. Neither needs a schedule. `POST …/backup` (deployer) backs it up now:
-`{"backup_job": "<job>"}` says that job was started, so read its runs, and
-`{"request_id": "<id>"}` that its data is being saved, so read
-`GET …/requests/<id>`.
+block is saved without being chosen. Neither needs a schedule. `POST …/backup`
+(deployer) backs it up now: `{"backup_job": "<job>"}` says that job was started,
+so read its runs, and `{"request_id": "<id>"}` that its data is being saved, so
+read `GET …/requests/<id>`.
 
 `run` uses the job as last deployed: after a change to a job, deploy first. A plan
 lists such jobs in `jobs`, each `added`, `changed` or `removed`. Deploying them

@@ -17,7 +17,7 @@
   </dl>{{end}}
   {{else if .Lines}}
   <dl class="ui-rows" data-backup-lines>
-    {{range .Lines}}<div data-backup-line="{{.Name}}"{{with .Routine}} data-backup-routine="{{.}}"{{end}}><dt class="{{if not .Routine}}stack-mono {{end}}stack-break">{{if and .Routine ($.Opens (printf "/routines/%s" .Routine))}}<a href="/routines/{{.Routine}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</dt><dd>{{if .Tone}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}{{end}}{{if .At.ISO}} {{template "ui/time" .At}}{{end}} <span class="ui-cell-sub">{{if .Paused}}Paused <a class="ui-button ui-button-outline ui-button-sm" data-jobs-link href="/stacks/{{$.Ref}}?tab=jobs">Jobs</a>{{else}}Next {{if .NextExact}}<span data-tooltip="{{.NextExact}}" tabindex="0">{{.Next}}</span>{{else}}{{.Next}}{{end}}{{end}}</span></dd></div>
+    {{range .Lines}}<div data-backup-line="{{.Name}}"{{with .RoutineID}} data-backup-routine="{{.}}"{{end}}><dt class="{{if not .Routine}}stack-mono {{end}}stack-break">{{if .RoutineID}}<a href="/routines/{{.RoutineID}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</dt><dd>{{if .Tone}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}{{end}}{{if .At.ISO}} {{template "ui/time" .At}}{{end}} <span class="ui-cell-sub">{{if .Paused}}Paused <a class="ui-button ui-button-outline ui-button-sm" data-jobs-link href="/stacks/{{$.Ref}}?tab=jobs">Jobs</a>{{else}}Next {{if .NextExact}}<span data-tooltip="{{.NextExact}}" tabindex="0">{{.Next}}</span>{{else}}{{.Next}}{{end}}{{end}}</span></dd></div>
     {{end}}
   </dl>
   {{end}}

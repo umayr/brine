@@ -31,8 +31,10 @@ type backupLine struct {
 	// Name is the service's, the job's or the routine's.
 	Name string
 	Save bool
-	// Routine is the ID of a routine's line, which has no result of its own.
-	Routine string
+	// Routine is set on a routine's line, which has no result of its own. Who may
+	// not open the routine gets no RoutineID, and "Routine" for its Name.
+	Routine   bool
+	RoutineID string
 	// Tone and Label are the result of its newest run, and At its time.
 	Tone, Label string
 	At          hostStamp
@@ -69,9 +71,8 @@ type recipeBackup struct {
 	// Following says that a run of one of them waits or runs, so the page reads
 	// them again.
 	Following bool
-	// Jobs are the jobs of the last deploy, and Chosen the
-	// stack's backup job, which ChosenName says in words. ChosenState says why it
-	// backs nothing up.
+	// Jobs are the jobs of the last deploy, and Chosen the stack's backup job,
+	// which ChosenName says in words. ChosenState says why it backs nothing up.
 	Jobs                            []backupChoice
 	Chosen, ChosenName, ChosenState string
 	// SchedulesUnread says that what Brine keeps of the schedules cannot be
@@ -91,7 +92,7 @@ func (h *backupPages) readRecipeBackup(ctx context.Context, stack *store.Stack) 
 	p := h.readScheduledBackup(ctx, stack)
 	_, runnable, _ := h.Deploys.RecipeBackup(stack)
 	p.Runnable = runnable || len(p.Lines) > 0
-	h.addRoutines(stack, &p)
+	h.addRoutines(ctx, stack, &p)
 	p.BackedUp = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return !l.Paused })
 	p.Following = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return l.Tone == "info" || l.Tone == "running" })
 	return p
@@ -104,7 +105,7 @@ func backingRoutines(all []routines.View, stack *store.Stack) []routines.View {
 }
 
 // addRoutines adds a line for each routine that backs the stack up.
-func (h *backupPages) addRoutines(stack *store.Stack, p *recipeBackup) {
+func (h *backupPages) addRoutines(ctx context.Context, stack *store.Stack, p *recipeBackup) {
 	if h.Routines == nil {
 		return
 	}
@@ -117,7 +118,10 @@ func (h *backupPages) addRoutines(stack *store.Stack, p *recipeBackup) {
 	for _, v := range backingRoutines(all, stack) {
 		// One whose next time cannot be told says so.
 		next, _ := v.Schedule.Next(now)
-		line := backupLine{Name: v.Name, Routine: v.ID}
+		line := backupLine{Name: "Routine", Routine: true}
+		if auth.Opens(ctx, "/routines/"+v.ID) {
+			line.Name, line.RoutineID = v.Name, v.ID
+		}
 		line.next(deploys.Scheduled{Next: next}, now)
 		p.Lines, p.ByRoutine = append(p.Lines, line), true
 	}

@@ -98,9 +98,8 @@ func SaveReason(code string) string {
 // noBackupFindings is a finding for each stack whose containers can write to
 // storage that outlives them, and that has, as last deployed, no schedule of a
 // save or of its backup job that is not paused, and no routine that backs it up.
-// Where the stacks or a stack's
-// containers were not read none is made, and NotJudged says so; nor is one for
-// whoever is shown no records of deploys.
+// Where the stacks or a stack's containers were not read none is made, and
+// NotJudged says so; nor is one for whoever is shown no records of deploys.
 func (j *judging) noBackupFindings() []Finding {
 	if j.StacksRead != Done || j.DeploysRead == Unread {
 		return nil

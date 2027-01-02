@@ -1,8 +1,8 @@
 package web
 
 // Stack → Backups: what backs the stack up (recipe_backup.go), and how to get it
-// back. Brine knows only whether a run
-// succeeded, and nothing of where or how a job keeps data.
+// back. Brine knows only whether a run succeeded, and nothing of where or how a
+// job keeps data.
 // (Brine's backup of its own state is settings_backup.go.)
 
 import (
@@ -131,7 +131,7 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 	p.RestoreData = h.savesData(stack)
 	p.RestoreJob = !p.RestoreData || p.Chosen != ""
 	// A routine's line is always named.
-	p.Single = len(p.Lines) == 1 && p.Lines[0].Routine == ""
+	p.Single = len(p.Lines) == 1 && !p.Lines[0].Routine
 	if code != http.StatusOK {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("X-Brine-Backups", "refused")
