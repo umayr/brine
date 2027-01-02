@@ -23,7 +23,7 @@ A **Back up** step needs a stack with a [`snapshot` block](/backups/data/) or a 
 2. Read what each stack would do.
 3. Press **Run**.
 
-If Brine refuses one stack, you cannot run the plan. Press **Stop** to send nothing more. What is under way ends by itself.
+If Brine refuses one stack, you cannot run the plan. Some stacks cannot be [rolled back](/stacks/going-back/), such as apps behind a VPN container. Their plan says so. Press **Stop** to send nothing more. What is under way ends by itself.
 
 ![A routine with its steps](shot:routines)
 
