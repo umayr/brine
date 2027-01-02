@@ -121,7 +121,10 @@ func (s *Service) reviewUpdate(ctx context.Context, u *Update, logins []engine.R
 	if err := u.probe.ConfirmTakeOver(u.In.TakeOverVolumes); err != nil {
 		return UpdateReview{}, err
 	}
-	rec, err := s.PlanUpdate(ctx, u, logins, nil)
+	if err := s.pull(ctx, u, logins, nil); err != nil {
+		return UpdateReview{}, err
+	}
+	rec, err := s.planSeen(ctx, u.In)
 	if err != nil {
 		return UpdateReview{}, err
 	}

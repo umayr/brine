@@ -12,8 +12,9 @@ import (
 
 // PlanStep plans a deploy, update or restart of a stack as its page would, and
 // saves it to be applied by ApplyStep. An update pulls the images first. It
-// rolls back where the host can, deletes no snapshot and removes no service.
-// What would need a person's word on the stack's page is refused.
+// rolls back where the host and the recipe allow it, and the record says when it
+// does not; it deletes no snapshot and removes no service. What would need a
+// person's word on the stack's page is refused.
 func (s *Service) PlanStep(ctx context.Context, id store.StackID, by string, action hostdeploy.Action) (UpdateReview, error) {
 	out, err := s.planStep(ctx, id, by, action)
 	if err == nil && out.Record.Fallback != "" {
@@ -39,11 +40,27 @@ func (s *Service) planStep(ctx context.Context, id store.StackID, by string, act
 	if action == hostdeploy.ActionUp {
 		in.Rollback = hostdeploy.IfSupported
 	}
-	rec, err := s.Requests.Plan(ctx, in)
+	rec, err := s.planSeen(ctx, in)
 	if err != nil {
 		return UpdateReview{}, err
 	}
 	return s.review(rec, hostdeploy.UpdatePulls{}, nil)
+}
+
+// planSeen is the plan of in for someone who reads it before it is applied. Dill
+// refuses to roll back some recipes: where the rollback was Brine's own choice,
+// the plan is then made without one, which its record says. A refusal that stays
+// without it was not over the rollback, so the first one stands. What is sent
+// with nobody to read it goes by the stack's setting instead: see unattended.
+func (s *Service) planSeen(ctx context.Context, in hostdeploy.PlanInput) (*hostdeploy.Record, error) {
+	rec, err := s.Requests.Plan(ctx, in)
+	if in.Rollback == hostdeploy.IfSupported && hostdeploy.ReasonOf(err) == hostdeploy.ReasonUnsupported {
+		in.Rollback = hostdeploy.Never
+		if without, second := s.Requests.Plan(ctx, in); second == nil {
+			return without, nil
+		}
+	}
+	return rec, err
 }
 
 // PlanStart plans a start of a stack, or of the services named and no others,

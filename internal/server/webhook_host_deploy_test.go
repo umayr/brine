@@ -127,6 +127,9 @@ type syntheticHost struct {
 	snapshots []*agentapi.Snapshot
 	// saves are the data a plan would save.
 	saves []*agentapi.PlannedSnapshot
+	// noRollback, when set, refuses a plan with rollback as unsupported, with
+	// this detail.
+	noRollback string
 }
 
 func (h *syntheticHost) ListJobs(context.Context, *agentapi.ListJobsRequest, ...grpc.CallOption) (*agentapi.ListJobsResponse, error) {
@@ -276,6 +279,9 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	}
 	if h.unevaluable && in.GetRequest().GetRecipe() != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil
+	}
+	if h.noRollback != "" && in.GetRequest().GetRollback() {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "unsupported", Detail: h.noRollback}}}, nil
 	}
 	verb := h.verb
 	if verb == "" {
