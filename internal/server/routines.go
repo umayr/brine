@@ -374,10 +374,11 @@ func (r routineDoes) Apply(ctx context.Context, who routines.Person, m routines.
 	done := r.audit(who, it, st)
 	var out routines.Item
 	switch it.Action {
+	// Both leave the reviewed plan of a later step that deploys the stack.
 	case routines.Backup:
-		out = r.backUp(ctx, who, st, it, sent)
+		out = r.backUp(hostdeploy.Beside(ctx), who, st, it, sent)
 	case routines.Job:
-		out = r.startJob(ctx, who.Name, false, st, it.Job, it, sent)
+		out = r.startJob(hostdeploy.Beside(ctx), who.Name, false, st, it.Job, it, sent)
 	default:
 		out = r.apply(ctx, who, st, it, before, sent)
 	}
