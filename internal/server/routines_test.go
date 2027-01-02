@@ -462,6 +462,34 @@ func TestRoutineBacksUpByTheRecipe(t *testing.T) {
 			t.Fatalf("save that %s: %+v", outcome, got)
 		}
 	}
+
+	// The reviewed plan of a later step that deploys the stack is still there
+	// after a backup of either kind.
+	h.Outcome = hostdeploy.OutcomeSucceeded
+	backsUpThenDeploys := func(kind string) {
+		t.Helper()
+		backup := plan()
+		deploy := does.Plan(t.Context(), planner, member, routines.Item{Action: routines.Deploy, ID: "example"}, routines.Before{})
+		if backup.State != routines.Planned || deploy.State != routines.Planned {
+			t.Fatalf("%s: %+v, then %+v", kind, backup, deploy)
+		}
+		if got := apply(backup, func(string) {}); got.State == routines.Refused {
+			t.Fatalf("%s: %+v", kind, got)
+		}
+		got := does.Apply(t.Context(), planner, member, deploy, routines.Before{Touched: true}, func(routines.Item) bool { return true })
+		if got.State != routines.Succeeded {
+			t.Fatalf("deploy after %s: %+v", kind, got)
+		}
+	}
+	backsUpThenDeploys("a save")
+	h.OnStarted = func() {
+		h.OnStarted = nil
+		h.Runs[0].State = agentapi.JobRunState_JOB_RUN_STATE_SUCCEEDED
+	}
+	h.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}}
+	testutil.OK(t, s.deploys.ResumeJob(t.Context(), "example", "backup"))
+	testutil.OK(t, st.SetBackupJob("example", "backup"))
+	backsUpThenDeploys("a job")
 }
 
 // While an agent's source is held a routine does nothing with the stack: not at
