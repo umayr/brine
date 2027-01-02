@@ -6,7 +6,7 @@
     <h2 id="backup-last-title" class="ui-section-title">Last backup</h2>
     <div class="ui-actions">
       <button type="button" class="ui-live" id="backup-refresh" hx-get="/web/stacks/{{.Ref}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Refresh</span></button>
-      {{if and .CanRun .Lines}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now id="backup-now" hx-post="/web/stacks/{{.Ref}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Backup</button>{{end}}
+      {{if and .CanRun .Runnable}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now id="backup-now" hx-post="/web/stacks/{{.Ref}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Backup</button>{{end}}
     </div>
   </div>
   {{if .Single}}{{with index .Lines 0}}
@@ -17,15 +17,16 @@
   </dl>{{end}}
   {{else if .Lines}}
   <dl class="ui-rows" data-backup-lines>
-    {{range .Lines}}<div data-backup-line="{{.Name}}"><dt class="stack-mono stack-break">{{.Name}}</dt><dd>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}{{if .At.ISO}} {{template "ui/time" .At}}{{end}} <span class="ui-cell-sub">{{if .Paused}}Paused <a class="ui-button ui-button-outline ui-button-sm" data-jobs-link href="/stacks/{{$.Ref}}?tab=jobs">Jobs</a>{{else}}Next {{if .NextExact}}<span data-tooltip="{{.NextExact}}" tabindex="0">{{.Next}}</span>{{else}}{{.Next}}{{end}}{{end}}</span></dd></div>
+    {{range .Lines}}<div data-backup-line="{{.Name}}"{{with .Routine}} data-backup-routine="{{.}}"{{end}}><dt class="{{if not .Routine}}stack-mono {{end}}stack-break">{{if and .Routine ($.Opens (printf "/routines/%s" .Routine))}}<a href="/routines/{{.Routine}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</dt><dd>{{if .Tone}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}{{end}}{{if .At.ISO}} {{template "ui/time" .At}}{{end}} <span class="ui-cell-sub">{{if .Paused}}Paused <a class="ui-button ui-button-outline ui-button-sm" data-jobs-link href="/stacks/{{$.Ref}}?tab=jobs">Jobs</a>{{else}}Next {{if .NextExact}}<span data-tooltip="{{.NextExact}}" tabindex="0">{{.Next}}</span>{{else}}{{.Next}}{{end}}{{end}}</span></dd></div>
     {{end}}
   </dl>
   {{end}}
   {{if .SchedulesUnread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Schedules not readable" "Role" "status" "Attr" (attr "data-backup-unread" ""))}}
+  {{else if .RoutinesUnread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Saved routines not readable" "Role" "status" "Attr" (attr "data-backup-unread" ""))}}
   {{else if not .BackedUp}}<p class="ui-none" data-backup-schedule>No backup{{if .Hidden}}, hidden{{with .Hidden.Until}} {{.}}{{end}}{{end}}</p>
   {{with .Hidden}}{{if .CanShow}}<div class="stack-buttons"><button type="button" class="ui-button ui-button-outline ui-button-sm" id="show-backup" data-show="{{.IDs}}">Show</button></div>{{end}}{{end}}
   {{with .Hide}}<div class="stack-buttons">{{template "ui/hide-menu" .}}</div>{{end}}{{end}}
-  {{if and .CanOwn .NoSchedule}}<p class="ui-none" data-backup-nothing>No scheduled job or save deployed <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/daily/#write-the-job" rel="noreferrer noopener" target="_blank">Add a job</a> <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/data/#add-it-to-a-service" rel="noreferrer noopener" target="_blank">Add a snapshot block</a></p>{{end}}
+  {{if and .CanOwn .NoSchedule (not .ByRoutine)}}<p class="ui-none" data-backup-nothing>No scheduled job or save deployed <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/daily/#write-the-job" rel="noreferrer noopener" target="_blank">Add a job</a> <a class="ui-button ui-button-outline ui-button-sm" href="https://brine.umayr.ca/backups/data/#add-it-to-a-service" rel="noreferrer noopener" target="_blank">Add a snapshot block</a></p>{{end}}
 </section>
 {{if .Jobs}}
 <section class="stack-part" aria-labelledby="backup-job-title" data-backup-choice>

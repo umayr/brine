@@ -1,14 +1,14 @@
 package web
 
-// What backs a stack up by the schedules of its last deploy: the saves of its
-// services' data, and the scheduled job that the owner chose as its backup. The
-// choice is Brine's and is kept on the stack; the schedules are the recipe's.
+// What backs a stack up: by the schedules of its last deploy, the saves of its
+// services' data and the job that the owner chose as its backup, and the
+// routines that run those. The choice is Brine's and is kept on the stack; the
+// schedules are the recipe's.
 
 import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -20,15 +20,19 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/routines"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // backupLine is one thing that backs a stack up: the scheduled save of a
-// service's data, or the chosen job.
+// service's data, the chosen job, or a routine.
 type backupLine struct {
-	// Name is the service's or the job's.
+	// Name is the service's, the job's or the routine's.
 	Name string
 	Save bool
+	// Routine is the ID of a routine's line, which has no result of its own.
+	Routine string
 	// Tone and Label are the result of its newest run, and At its time.
 	Tone, Label string
 	At          hostStamp
@@ -48,7 +52,7 @@ func (l *backupLine) next(known deploys.Scheduled, now time.Time) {
 	}
 }
 
-// backupChoice is a scheduled job that can be chosen as the stack's backup.
+// backupChoice is a deployed job that can be chosen as the stack's backup.
 type backupChoice struct{ Value, Label string }
 
 // recipeBackup is the recipe's part of the Backups tab.
@@ -57,12 +61,15 @@ type recipeBackup struct {
 	// there is as rows of its own.
 	Lines  []backupLine
 	Single bool
-	// BackedUp says that one of them is not paused.
-	BackedUp bool
+	// BackedUp says that one of them is not paused, and ByRoutine that one is a
+	// routine.
+	BackedUp, ByRoutine bool
+	// Runnable says that Backup is offered.
+	Runnable bool
 	// Following says that a run of one of them waits or runs, so the page reads
 	// them again.
 	Following bool
-	// Jobs are the jobs that the last deploy gave a schedule, and Chosen the
+	// Jobs are the jobs of the last deploy, and Chosen the
 	// stack's backup job, which ChosenName says in words. ChosenState says why it
 	// backs nothing up.
 	Jobs                            []backupChoice
@@ -70,6 +77,8 @@ type recipeBackup struct {
 	// SchedulesUnread says that what Brine keeps of the schedules cannot be
 	// read, where the stack may have some.
 	SchedulesUnread bool
+	// RoutinesUnread is the same of the routines.
+	RoutinesUnread bool
 	// NoSchedule says that the last deploy gave neither a job nor a save one.
 	NoSchedule bool
 	// succeeded is when the chosen job last did, as its host says now.
@@ -79,6 +88,47 @@ type recipeBackup struct {
 // readRecipeBackup reads it. The host is asked only where the chosen job has a
 // schedule, for its runs.
 func (h *backupPages) readRecipeBackup(ctx context.Context, stack *store.Stack) recipeBackup {
+	p := h.readScheduledBackup(ctx, stack)
+	_, runnable, _ := h.Deploys.RecipeBackup(stack)
+	p.Runnable = runnable || len(p.Lines) > 0
+	h.addRoutines(stack, &p)
+	p.BackedUp = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return !l.Paused })
+	p.Following = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return l.Tone == "info" || l.Tone == "running" })
+	return p
+}
+
+// backingRoutines are the routines with a schedule that back stack up.
+func backingRoutines(all []routines.View, stack *store.Stack) []routines.View {
+	identity := webhooks.StackID(stack.ID, stack.CreatedAt)
+	return slices.DeleteFunc(slices.Clone(all), func(v routines.View) bool { return !v.BacksUp(stack.ID, identity, stack.BackupJob) })
+}
+
+// addRoutines adds a line for each routine that backs the stack up.
+func (h *backupPages) addRoutines(stack *store.Stack, p *recipeBackup) {
+	if h.Routines == nil {
+		return
+	}
+	all, err := h.Routines.List()
+	if err != nil {
+		p.RoutinesUnread = stack.BackupJob != "" || h.Deploys.MaySaveData(stack)
+		return
+	}
+	now := time.Now()
+	for _, v := range backingRoutines(all, stack) {
+		// One whose next time cannot be told says so.
+		next, _ := v.Schedule.Next(now)
+		line := backupLine{Name: v.Name, Routine: v.ID}
+		line.next(deploys.Scheduled{Next: next}, now)
+		p.Lines, p.ByRoutine = append(p.Lines, line), true
+	}
+	// The chosen job has no schedule of its own and needs none.
+	if p.ByRoutine && p.ChosenState == "Not scheduled" {
+		p.ChosenState = ""
+	}
+}
+
+// readScheduledBackup is what the schedules of the last deploy say of it.
+func (h *backupPages) readScheduledBackup(ctx context.Context, stack *store.Stack) recipeBackup {
 	p := recipeBackup{Chosen: stack.BackupJob, ChosenName: cmp.Or(stack.BackupJob, "None")}
 	if h.Deploys.SchedulesUnread() != nil {
 		p.SchedulesUnread = p.Chosen != "" || h.Deploys.HasSaveSchedules(stack)
@@ -90,8 +140,15 @@ func (h *backupPages) readRecipeBackup(ctx context.Context, stack *store.Stack) 
 	}
 	jobs, saves := h.Deploys.Schedules(stack)
 	p.NoSchedule = len(jobs)+len(saves) == 0
-	for _, name := range slices.Sorted(maps.Keys(jobs)) {
-		choice := backupChoice{name, name + ": " + recipeSchedule(jobs[name])}
+	deployed, unread := h.Deploys.DeployedJobNames(stack)
+	names := slices.AppendSeq(slices.Clone(deployed), maps.Keys(jobs))
+	slices.Sort(names)
+	names = slices.Compact(names)
+	for _, name := range names {
+		choice := backupChoice{name, name}
+		if schedule, ok := jobs[name]; ok {
+			choice.Label += ": " + recipeSchedule(schedule)
+		}
 		p.Jobs = append(p.Jobs, choice)
 		if name == p.Chosen {
 			p.ChosenName = choice.Label
@@ -125,11 +182,18 @@ func (h *backupPages) readRecipeBackup(ctx context.Context, stack *store.Stack) 
 		line.next(h.Deploys.ScheduleOf(stack, p.Chosen, schedule), now)
 		p.Lines = append(p.Lines, line)
 	} else if p.Chosen != "" {
-		p.ChosenState = h.unscheduled(stack, p.Chosen)
-		p.Jobs = append(p.Jobs, backupChoice{p.Chosen, p.Chosen})
+		switch {
+		case unread != nil:
+			p.ChosenState = "Schedule not readable"
+		case slices.Contains(deployed, p.Chosen):
+			p.ChosenState = "Not scheduled"
+		default:
+			p.ChosenState = "Job gone"
+		}
+		if !slices.Contains(names, p.Chosen) {
+			p.Jobs = append(p.Jobs, backupChoice{p.Chosen, p.Chosen})
+		}
 	}
-	p.BackedUp = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return !l.Paused })
-	p.Following = slices.ContainsFunc(p.Lines, func(l backupLine) bool { return l.Tone == "info" || l.Tone == "running" })
 	return p
 }
 
@@ -166,24 +230,7 @@ func (h *backupPages) jobResult(ctx context.Context, stack *store.Stack, line *b
 	}
 }
 
-// unscheduled says why the chosen job has no schedule to back the stack up by:
-// by what was last deployed, it is gone or has none.
-func (h *backupPages) unscheduled(stack *store.Stack, job string) string {
-	on, deploying := h.Deploys.Host(stack)
-	if !deploying {
-		on = cmp.Or(stack.Host, hostdeploy.LocalHost)
-	}
-	names, err := h.Deploys.Requests.DeployedJobsSince(stack.ID, stack.CreatedAt, on)
-	switch {
-	case err != nil:
-		return "Schedule not readable"
-	case slices.Contains(names, job):
-		return "Not scheduled"
-	}
-	return "Job gone"
-}
-
-// chooseBackupJob saves which scheduled job is the stack's backup, or none.
+// chooseBackupJob saves which deployed job is the stack's backup, or none.
 func (h *backupPages) chooseBackupJob(w http.ResponseWriter, r *http.Request) {
 	stack, r, release, ok := h.ownerChange(w, r)
 	if !ok {
@@ -210,12 +257,14 @@ func (h *backupPages) chooseBackupJob(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if jobs, _ := h.Deploys.Schedules(stack); jobs[job] == (host.JobSchedule{}) {
-			why := NoJob(job)
-			if h.unscheduled(stack, job) == "Not scheduled" {
-				why = fmt.Sprintf("The job %q has no schedule.", job)
+			switch names, err := h.Deploys.DeployedJobNames(stack); {
+			case err != nil:
+				refuse(http.StatusServiceUnavailable, findings.BackupReason("deploy_state_unreadable"))
+				return
+			case !slices.Contains(names, job):
+				refuse(http.StatusBadRequest, NoJob(job))
+				return
 			}
-			refuse(http.StatusBadRequest, why)
-			return
 		}
 	}
 	if err := h.Stacks.SetBackupJob(stack.ID, job); err != nil {
@@ -226,14 +275,18 @@ func (h *backupPages) chooseBackupJob(w http.ResponseWriter, r *http.Request) {
 	h.renderBackups(w, r, stack, http.StatusOK, "Saved.", "")
 }
 
-// backUpByRecipe runs now what the recipe's schedules back the stack up with: the
-// chosen job where it has one, else a save of the stack's data. It answers what
-// was started, or why nothing was.
+// backUpByRecipe backs the stack up now by what its recipe has: the chosen job
+// where it has one, else a save of the stack's data. It answers what was
+// started, or why nothing was.
 func (h *backupPages) backUpByRecipe(r *http.Request, stack *store.Stack) (map[string]string, int, string) {
 	job, backed, err := h.Deploys.RecipeBackup(stack)
 	switch {
-	case err != nil:
+	case errors.Is(err, deploys.ErrSchedulesUnread):
 		return nil, http.StatusServiceUnavailable, "The saved schedules cannot be read."
+	case errors.Is(err, hostdeploy.ErrSaveDeployFailed), errors.Is(err, hostdeploy.ErrSaveRecovered):
+		return nil, http.StatusConflict, findings.SaveReason(h.Deploys.Reason(err)) + " Nothing was started."
+	case err != nil:
+		return nil, http.StatusServiceUnavailable, findings.BackupReason("deploy_state_unreadable")
 	case !backed:
 		return nil, http.StatusConflict, "This stack has no backup."
 	case job != "":

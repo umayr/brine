@@ -398,8 +398,9 @@ func TestRoutineBacksUpByTheRecipe(t *testing.T) {
 	h.Jobs = &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}}
 	// A resume of what is not known to have a schedule reads them.
 	testutil.OK(t, s.deploys.ResumeJob(t.Context(), "example", "backup"))
-	// A scheduled job that nobody chose is no backup.
-	if got := plan(); got.State != routines.Refused || got.Reason != "no_backup" {
+	// A job that nobody chose is not run: the data is saved, as the snapshot
+	// block has it without a schedule.
+	if got := plan(); got.State != routines.Planned || got.Job != "" || !slices.Equal(got.Changes, []string{"save the stack's data"}) {
 		t.Fatalf("not chosen: %+v", got)
 	}
 

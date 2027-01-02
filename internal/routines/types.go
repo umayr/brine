@@ -5,6 +5,7 @@
 package routines
 
 import (
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
@@ -218,6 +219,17 @@ type Item struct {
 	// Reviewed is what the reviewed plan would do, in Brine's own form, to hold
 	// a later plan against.
 	Reviewed string `json:"reviewed,omitempty"`
+}
+
+// BacksUp reports whether the routine backs the stack up by itself: it has a
+// schedule, and a Back up step with the stack or a job step with job, its backup
+// job. identity tells the stack from a later one of its name, as Target's does.
+func (r Routine) BacksUp(stack store.StackID, identity, job string) bool {
+	return r.Schedule != nil && slices.ContainsFunc(r.Steps, func(step Step) bool {
+		return slices.ContainsFunc(step.On, func(m Target) bool {
+			return m.Stack == stack && m.Identity == identity && (step.Action == Backup || step.Action == Job && m.Job == job)
+		})
+	})
 }
 
 // View is a routine with its runs, newest first.

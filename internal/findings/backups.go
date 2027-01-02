@@ -97,7 +97,8 @@ func SaveReason(code string) string {
 
 // noBackupFindings is a finding for each stack whose containers can write to
 // storage that outlives them, and that has, as last deployed, no schedule of a
-// save or of its backup job that is not paused. Where the stacks or a stack's
+// save or of its backup job that is not paused, and no routine that backs it up.
+// Where the stacks or a stack's
 // containers were not read none is made, and NotJudged says so; nor is one for
 // whoever is shown no records of deploys.
 func (j *judging) noBackupFindings() []Finding {
@@ -107,7 +108,7 @@ func (j *judging) noBackupFindings() []Finding {
 	var out []Finding
 	for _, s := range j.Stacks {
 		at := j.at(s.Host, s.Name)
-		if runs := j.JobRuns[s.ID]; runs.SavesScheduled || runs.JobScheduled {
+		if runs := j.JobRuns[s.ID]; runs.SavesScheduled || runs.JobScheduled || j.RoutineBacked[s.ID] {
 			continue
 		}
 		writes := func(c engine.ContainerInfo) bool { return c.Stack == s.Name && c.WritesStorage && !engine.SetAside(c) }
