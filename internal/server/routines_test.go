@@ -368,6 +368,30 @@ func TestRoutineOnAReadOnlyHost(t *testing.T) {
 	}
 }
 
+// A stack with no snapshot block has no backup while nobody chose its job.
+func TestRoutineRefusesAStackWithNoBackup(t *testing.T) {
+	t.Parallel()
+	s, st, _, _ := dispatcherServer(t)
+	lab, err := hosttest.NewLab(t.TempDir())
+	testutil.OK(t, err)
+	t.Cleanup(lab.Close)
+	job := &agentapi.JobStatus{Name: "backup", Manual: true, Schedule: &agentapi.JobSchedule{At: "03:00", Zone: "UTC"}}
+	h := &hosttest.DeployHost{Images: []*agentapi.PlannedImage{{Services: []string{"web"}, Jobs: []string{"backup"}}}, Jobs: &agentapi.Jobs{Known: true, Items: []*agentapi.JobStatus{job}}}
+	s = remake(t, s, pairedWith(&hosttest.DeployDir{Host: h, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}, lab.Manager()))
+	testutil.OK(t, st.SetHost("example", "h1"))
+	if out, err := s.deploys.Run(t.Context(), "example", "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Final() {
+		t.Fatalf("%v %+v", err, out.Record)
+	}
+	stack, err := st.Get("example")
+	testutil.OK(t, err)
+	member := routines.Target{Stack: "example", Name: "example", Identity: webhookStackID(stack), TargetID: hostTargetID("h1")}
+	applies := h.Applies
+	got := routineDoes{s}.Plan(t.Context(), planner, member, routines.Item{Action: routines.Backup, ID: "example"}, routines.Before{})
+	if got.State != routines.Refused || got.Reason != "no_backup" || h.Applies != applies {
+		t.Fatalf("%+v", got)
+	}
+}
+
 // A routine backs a stack up as "Backup" does it: its chosen job, followed until
 // that has ended, else a save of its data.
 func TestRoutineBacksUpByTheRecipe(t *testing.T) {
