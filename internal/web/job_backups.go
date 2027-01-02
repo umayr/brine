@@ -84,15 +84,20 @@ type backupPanel struct {
 	may
 }
 
-// savesData says that a service of the deployed stack has a snapshot block, as
-// far as the deploy's record says: no host is asked.
-func (h *backupPages) savesData(stack *store.Stack) bool {
-	// The records say what was deployed also while deploys there are off.
+// deployHost is the host whose records say what was deployed of the stack, also
+// while deploys there are off.
+func (h *backupPages) deployHost(stack *store.Stack) string {
 	host, on := h.Deploys.Host(stack)
 	if !on && host == "" {
 		host = hostdeploy.LocalHost
 	}
-	services, _, err := h.Deploys.Requests.SavedServices(stack.ID, host)
+	return host
+}
+
+// savesData says that a service of the deployed stack has a snapshot block, as
+// far as the deploy's record says: no host is asked.
+func (h *backupPages) savesData(stack *store.Stack) bool {
+	services, _, err := h.Deploys.Requests.SavedServices(stack.ID, h.deployHost(stack))
 	return err == nil && len(services) > 0
 }
 
