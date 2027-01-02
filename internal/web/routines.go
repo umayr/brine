@@ -116,7 +116,7 @@ var routineReasons = map[string]string{
 	"registry_logins_unreadable":  "registry logins not readable",
 	"restart_before_execution":    "Brine restarted",
 	"restart_requires_inspection": "Brine restarted",
-	"review_replaced":             "planned again",
+	"review_replaced":             "plan replaced",
 	"rolled_back":                 "previous containers restored",
 	"rollback_unsupported":        "cannot roll back",
 	"routine_stopped":             "stopped",
@@ -422,8 +422,8 @@ func (h *routinePages) rail(ctx context.Context, v routines.View, run *routines.
 		}
 		if row.Why == "" {
 			row.Why = item.Words
-		} else if item.Words != row.Why {
-			row.Words = item.Words
+		} else {
+			row.Words = itemMore(item, row.Why)
 		}
 		if item.State == routines.Planned {
 			row.Brief = strings.Join(item.Changes, ", ")
@@ -465,6 +465,17 @@ func (h *routinePages) rail(ctx context.Context, v routines.View, run *routines.
 		}
 	}
 	return rail
+}
+
+// itemMore is what an opened row says beyond why, its reason.
+func itemMore(item routines.Item, why string) string {
+	switch {
+	case item.Words != "" && item.Words != why:
+		return item.Words
+	case item.Reason == "review_replaced":
+		return "A newer plan of this stack took its place, so nothing was sent."
+	}
+	return ""
 }
 
 // actionOf is an item's action as its row says it.

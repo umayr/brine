@@ -81,6 +81,8 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('#routine-run')).toHaveCount(0);
       await expect(page.locator('#routine-stop')).toHaveCount(0);
       const failed = items(page).nth(1).locator('.ui-opens');
+      // The sign that a row opens is there on a phone too, beside the words.
+      expect(await failed.evaluate(el => getComputedStyle(el, '::after').display)).not.toBe('none');
       await failed.press('Enter');
       await expect(failed).toHaveAttribute('aria-expanded', 'true');
       await expect(items(page).nth(1).getByRole('link')).toBeVisible();

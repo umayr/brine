@@ -79,7 +79,7 @@ var waitReasons = map[string]string{
 	"variables_changed":        "variables changed",
 	"files_changed":            "files changed",
 	"bindings_changed":         "secret bindings changed",
-	"review_replaced":          "planned again",
+	"review_replaced":          "plan replaced",
 	"engine_changed":           "the engine changed",
 	"state_unavailable":        "state not readable",
 	"stack_gone":               "the stack was deleted",

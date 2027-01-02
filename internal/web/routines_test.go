@@ -108,6 +108,20 @@ func TestRoutineTellsWhatAnAppSaid(t *testing.T) {
 	}
 }
 
+// The opened row of a plan that was replaced says what that came to.
+func TestRoutineSaysWhatAReplacedPlanCameTo(t *testing.T) {
+	t.Parallel()
+	replaced := routines.Item{State: routines.Refused, Reason: "review_replaced"}
+	why := itemReason(replaced)
+	if more := itemMore(replaced, why); why != "plan replaced" || !strings.Contains(more, "nothing was sent") {
+		t.Fatalf("%q, %q", why, more)
+	}
+	told := routines.Item{Reason: webhooks.ReasonNotNow, Words: "game: playing ranked"}
+	if more := itemMore(told, itemReason(told)); more != "" {
+		t.Fatalf("said twice: %q", more)
+	}
+}
+
 // A plan that a person looked at is no run; a scheduled one that could not be
 // planned is a time that passed.
 func TestRanRuns(t *testing.T) {
