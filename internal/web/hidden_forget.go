@@ -155,8 +155,8 @@ func (h *Handler) mendedBy(in attentionInput) func(hidden.Record) bool {
 			return read(findings.SourceRoutines)
 		case findings.StackNoBackup:
 			// Nothing is found of a stack without a backup while the records
-			// are not read.
-			if !read(findings.SourceDeploys) {
+			// are not read, and a routine that cannot be read may back it up.
+			if !read(findings.SourceDeploys) || in.RoutinesRead == findings.Failed {
 				return false
 			}
 			// What a recipe's schedules back up cannot be told without what

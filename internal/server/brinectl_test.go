@@ -234,7 +234,8 @@ func TestBrinectlDailyWork(t *testing.T) {
 	rig.has(viewer.run(0, "job", "log", "local/blog", "migrate"), "migrating\n", `\x1b]0;title\x07done`, "Only the end")
 
 	// Backup, first by the chosen job, then by a save of the data.
-	rig.has(owner.run(3, "backup", "local/blog"), "no backup")
+	// The snapshot block needs no schedule, but nothing runs that could be saved.
+	rig.has(owner.run(3, "backup", "local/blog"), "no service to save is running")
 	testutil.OK(t, rig.s.deploys.ResumeJob(t.Context(), "blog", "backup"))
 	testutil.OK(t, rig.stacks.SetBackupJob("blog", "backup"))
 	rig.host.ends.Store(int32(agentapi.JobRunState_JOB_RUN_STATE_SUCCEEDED))

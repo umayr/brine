@@ -87,11 +87,13 @@ func (r routineDoes) refusedBy(ctx context.Context, it routines.Item, err error)
 	return refusedItem(it, reason)
 }
 
-// backup is the job that backs the stack up by its recipe's schedules, "" for a
-// save of its data, or why a routine cannot use it.
+// backup is the job that backs the stack up by its recipe, "" for a save of its
+// data, or why a routine cannot use it.
 func (r routineDoes) backup(st *store.Stack) (job, why string) {
 	job, backed, err := r.s.deploys.RecipeBackup(st)
 	switch {
+	case errors.Is(err, hostdeploy.ErrSaveDeployFailed), errors.Is(err, hostdeploy.ErrSaveRecovered):
+		return "", r.s.deploys.Reason(err)
 	case err != nil:
 		return "", "backup_unreadable"
 	case !backed:
@@ -533,8 +535,8 @@ func (r routineDoes) startJob(ctx context.Context, by string, scheduled bool, st
 	return r.awaitJob(r.s.workers.ctx, it, job)
 }
 
-// backUpByRecipe runs what the recipe's schedules back the stack up with, named
-// by job as RecipeBackup has it, and follows it to its end.
+// backUpByRecipe backs the stack up by what its recipe has, named by job as
+// RecipeBackup has it, and follows it to its end.
 func (r routineDoes) backUpByRecipe(ctx context.Context, by string, scheduled bool, st *store.Stack, job string, it routines.Item, sent func(routines.Item) bool) routines.Item {
 	if job != "" {
 		return r.startJob(ctx, by, scheduled, st, job, it, sent)

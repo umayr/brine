@@ -54,6 +54,13 @@ func TestNoBackup(t *testing.T) {
 	}
 	check("all read", facts(), "h1/far", "local/stopped", "local/writes")
 
+	// A routine backs up what no schedule of the stack's own does, paused or
+	// not there.
+	routine := facts()
+	routine.JobRuns["a"] = deploys.StackRuns{Answered: true, Current: true}
+	routine.RoutineBacked = map[store.StackID]bool{"a": true, "g": true}
+	check("by a routine", routine, "local/stopped")
+
 	for name, change := range map[string]func(*Facts){
 		"stacks unread":     func(f *Facts) { f.StacksRead = Unread },
 		"stacks failed":     func(f *Facts) { f.StacksRead = Failed },

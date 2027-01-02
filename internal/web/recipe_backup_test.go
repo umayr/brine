@@ -20,7 +20,10 @@ import (
 	"github.com/umayr/brine/internal/findings"
 	"github.com/umayr/brine/internal/hidden"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/routines"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 const chooseBackup = backupsTab + "/job"
@@ -59,8 +62,8 @@ func (r *deployRig) choose(job string) *httptest.ResponseRecorder {
 	return r.post(chooseBackup, url.Values{"job": {job}})
 }
 
-// Only the owner's browser session chooses the backup job, and only one that the
-// last deploy gave a schedule, or none.
+// Only the owner's browser session chooses the backup job, and only one of the
+// last deploy, or none.
 func TestChooseBackupJob(t *testing.T) {
 	t.Parallel()
 	r := backupRecipeRig(t, false, false)
@@ -73,9 +76,8 @@ func TestChooseBackupJob(t *testing.T) {
 		form url.Values
 		why  string
 	}{
-		"no field":    {url.Values{}, "Choose a job or None."},
-		"unknown":     {url.Values{"job": {"dump"}}, "The stack has no job &#34;dump&#34;."},
-		"unscheduled": {url.Values{"job": {"prune"}}, "The job &#34;prune&#34; has no schedule."},
+		"no field": {url.Values{}, "Choose a job or None."},
+		"unknown":  {url.Values{"job": {"dump"}}, "The stack has no job &#34;dump&#34;."},
 	} {
 		w := r.post(chooseBackup, c.form)
 		if w.Code != http.StatusBadRequest {
@@ -87,7 +89,14 @@ func TestChooseBackupJob(t *testing.T) {
 		t.Fatal("a refused request saved", got)
 	}
 
-	w := r.choose("backup")
+	// One without a schedule is offered by its name alone.
+	w := r.choose("prune")
+	if w.Code != 200 || r.backupJob(t) != "prune" {
+		t.Fatalf("unscheduled: %d %s", w.Code, w.Body)
+	}
+	hasAll(t, "unscheduled", w.Body.String(), `<option value="prune" selected>prune</option>`, "Not scheduled", "data-backup-now")
+
+	w = r.choose("backup")
 	if w.Code != 200 || r.backupJob(t) != "backup" {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -131,12 +140,14 @@ func TestBackupsTabOfTheRecipe(t *testing.T) {
 	r.host.Jobs.Items[1].Schedule = &agentapi.JobSchedule{At: "05:00"}
 	testutil.OK(t, r.handler.Deploys.ResumeJob(context.Background(), "web", "prune"))
 	page = r.backups()
-	hasAll(t, "not scheduled", page, "Not scheduled", ">No backup<", `<option value="backup" selected>backup</option>`)
-	lacks(t, page, "data-backup-now", "data-backup-line")
+	hasAll(t, "not scheduled", page, "Not scheduled", ">No backup<", `<option value="backup" selected>backup</option>`, "data-backup-now")
+	lacks(t, page, "data-backup-line")
 	r.handler.Deploys.WaitForJobRuns()
 	r.host.Images[0].Jobs = []string{"prune"}
 	r.apply(t, r.plan(nil))
 	hasAll(t, "gone", r.backups(), "Job gone", ">No backup<")
+	// The deploy still has a snapshot block, which Backup saves.
+	hasAll(t, "gone", r.backups(), "data-backup-now")
 	if got := r.backupJob(t); got != "backup" {
 		t.Fatal("the choice was not kept:", got)
 	}
@@ -256,5 +267,47 @@ func TestBackupsTabFollowsARun(t *testing.T) {
 		if got := strings.Contains(r.backups(), "data-backup-following"); got != follows {
 			t.Errorf("%v: follows %v", state, got)
 		}
+	}
+}
+
+// A routine with a schedule backs a stack up beside what the stack's own
+// schedules do: it has a line, and there is no No backup.
+func TestBackupsTabOfARoutine(t *testing.T) {
+	t.Parallel()
+	r := backupRecipeRig(t, false, false)
+	r.choose("backup")
+	testutil.OK(t, r.handler.Deploys.PauseJob(context.Background(), "web", "sam", "backup"))
+	stack, err := r.handler.Stacks.Get("web")
+	testutil.OK(t, err)
+	nightly := routines.Routine{Name: "Nightly", Steps: []routines.Step{{Action: routines.Backup,
+		On: []routines.Target{{Stack: stack.ID, Name: stack.Name, Identity: webhooks.StackID(stack.ID, stack.CreatedAt)}}}}}
+	saved, err := r.handler.Routines.Save(nightly)
+	testutil.OK(t, err)
+	backed := func() bool { return r.handler.home.routineBackups([]*store.Stack{stack})[stack.ID] }
+	page := r.backups()
+	hasAll(t, "no schedule", page, ">No backup<")
+	lacks(t, page, "data-backup-routine")
+	if backed() {
+		t.Fatal("a routine without a schedule backs it up")
+	}
+
+	saved.Schedule = &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}
+	saved, err = r.handler.Routines.Save(saved)
+	testutil.OK(t, err)
+	page = r.backups()
+	hasAll(t, "scheduled", page, `data-backup-routine="`+saved.ID+`"`, `<a href="/routines/`+saved.ID+`">Nightly</a>`, " 03:00", `data-backup-line="backup"`, "Paused", "data-backup-now")
+	lacks(t, page, ">No backup<")
+	if !backed() {
+		t.Fatal("a scheduled routine does not back it up")
+	}
+
+	broken := filepath.Join(t.TempDir(), "routines.json")
+	testutil.OK(t, os.WriteFile(broken, []byte("{"), 0o600))
+	r.handler.Routines = routines.Open(broken, nil)
+	page = r.backups()
+	hasAll(t, "unread", page, "Saved routines not readable")
+	lacks(t, page, ">No backup<", "data-backup-routine")
+	if !backed() {
+		t.Fatal("unreadable routines say there is no backup")
 	}
 }
