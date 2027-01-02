@@ -118,6 +118,7 @@ var routineReasons = map[string]string{
 	"restart_requires_inspection": "Brine restarted",
 	"review_replaced":             "planned again",
 	"rolled_back":                 "previous containers restored",
+	"rollback_unsupported":        "cannot roll back",
 	"routine_stopped":             "stopped",
 	"schedule_busy":               "an earlier request has no answer",
 	"schedule_missed":             "Brine was not running",
@@ -553,6 +554,8 @@ func digestOf(ref string) string {
 type routinePlanData struct {
 	Plan    *planDiff
 	Changes []string
+	// NoRollback is a plan that changes something and would not put it back.
+	NoRollback bool
 }
 
 // planPart is the plan of one item as its stack's page shows a plan, read when
@@ -577,6 +580,7 @@ func (h *routinePages) planPart(w http.ResponseWriter, r *http.Request) {
 		records, _ := h.Deploys.SeenRecords(r.Context(), item.ID)
 		if plan, err := hostdeploy.PlanOf(rec); err == nil {
 			d.Plan = h.deploys.planDiff(rec, plan, deploys.ImageRefs(records))
+			d.NoRollback = hostdeploy.IsDeploy(rec.ActionName()) && !rec.Rollback() && len(item.Changes) > 0
 		}
 	}
 	h.render(w, "routine-plan", d)

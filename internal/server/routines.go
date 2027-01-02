@@ -196,6 +196,9 @@ func (r routineDoes) Plan(ctx context.Context, who routines.Person, m routines.T
 	}
 	it.RequestID = review.Record.RequestID
 	it.Changes = planChanges(plan)
+	if hostdeploy.IsDeploy(review.Record.ActionName()) && !review.Record.Rollback() && len(it.Changes) > 0 {
+		it.Changes = append(it.Changes, "without rollback the old containers are not put back if it fails")
+	}
 	return it
 }
 
@@ -238,6 +241,8 @@ type reviewed struct {
 	// resource.
 	Work   string          `json:"work"`
 	Images []reviewedImage `json:"images,omitempty"`
+	// Rollback is that the plan put the previous containers back if it failed.
+	Rollback bool `json:"rollback,omitempty"`
 }
 
 type reviewedImage struct {
@@ -259,7 +264,7 @@ func reviewedOf(rec *hostdeploy.Record) string {
 		return ""
 	}
 	digest := sha256.Sum256(whole)
-	out := reviewed{Work: hex.EncodeToString(digest[:])}
+	out := reviewed{Work: hex.EncodeToString(digest[:]), Rollback: rec.Rollback()}
 	for _, i := range plan.GetImages().GetItems() {
 		out.Images = append(out.Images, reviewedImage{i.GetReference(), i.GetPlatform(), i.GetId(), i.GetServices(), i.GetJobs()})
 	}
@@ -274,13 +279,13 @@ func reviewedOf(rec *hostdeploy.Record) string {
 // resources, with the same images and jobs. How containers that are there are
 // brought up or down is left out, as an earlier step of the routine changes it.
 // An image that was not there at the review may have been pulled since, for
-// another stack.
+// another stack. A rollback that was reviewed may not be missing.
 func sameWork(was string, now *hostdeploy.Record) bool {
 	var a, b reviewed
 	if json.Unmarshal([]byte(was), &a) != nil || json.Unmarshal([]byte(reviewedOf(now)), &b) != nil {
 		return false
 	}
-	return a.Work == b.Work && slices.EqualFunc(a.Images, b.Images, func(a, b reviewedImage) bool {
+	return a.Work == b.Work && (b.Rollback || !a.Rollback) && slices.EqualFunc(a.Images, b.Images, func(a, b reviewedImage) bool {
 		return a.Reference == b.Reference && a.Platform == b.Platform && (a.ID == "" || a.ID == b.ID) &&
 			slices.Equal(a.Services, b.Services) && slices.Equal(a.Jobs, b.Jobs)
 	})

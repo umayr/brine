@@ -1,1 +1,2 @@
 {{with .Plan}}{{template "ui/plan-diff" .}}{{else}}{{template "rail-changes" .Changes}}{{end}}
+{{- if .NoRollback}}<p class="ui-note" data-host-without-rollback>Without rollback the old containers are not put back if it fails.</p>{{end}}
