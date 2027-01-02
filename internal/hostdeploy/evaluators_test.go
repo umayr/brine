@@ -66,7 +66,7 @@ var evaluators = map[string]string{
 	"routines.worker.attended":     refused,
 	"web.routineAPI.routinePlan":   refused,
 	"web.routinePages.plan":        refused,
-	"deploys.Service.planStep":     refused,
+	"deploys.Service.planSeen":     refused + ", for an update too",
 	"deploys.Service.PlanStart":    refused + ", for Bring back of a stack that ran in part",
 	"deploys.Service.applyPlanned": refused + ", for a routine's step and the API",
 
