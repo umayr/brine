@@ -83,6 +83,9 @@ for (const theme of ['light', 'dark']) {
       const failed = items(page).nth(1).locator('.ui-opens');
       // The sign that a row opens is there on a phone too, beside the words.
       expect(await failed.evaluate(el => getComputedStyle(el, '::after').display)).not.toBe('none');
+      // A reason is as dim as the action beside it.
+      const inkOf = part => failed.locator(part).evaluate(el => getComputedStyle(el).color);
+      expect(await inkOf('.ui-rail-why')).toBe(await inkOf('.ui-rail-what'));
       await failed.press('Enter');
       await expect(failed).toHaveAttribute('aria-expanded', 'true');
       await expect(items(page).nth(1).getByRole('link')).toBeVisible();

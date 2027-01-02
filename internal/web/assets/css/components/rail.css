@@ -17,7 +17,8 @@
 .ui-rail-name small { color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ui-rail-what { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); min-width: 0; color: var(--text-muted); overflow-wrap: anywhere; }
 .ui-rail-brief { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.ui-rail-why { color: var(--text-default); }
+/* A reason is a note, in the rows and in the line above them: never as bright as what can be pressed. */
+.ui-rail-why { color: var(--text-muted); }
 .ui-rail-took { color: var(--text-dim); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: right; }
 .ui-rail-state { color: var(--text-muted); text-align: right; }
 .ui-rail-item:is([data-state="failed"], [data-state="refused"]) .ui-rail-state { color: var(--text-default); }
