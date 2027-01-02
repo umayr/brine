@@ -26,6 +26,8 @@ const dialog = page => page.locator('#not-now-dialog');
 const anyway = page => page.locator('#not-now-anyway');
 const apps = page => page.locator('#not-now-apps [data-not-now-app]');
 const send = page => page.locator('[data-host-apply-button]');
+// The plan to review: the record of an earlier request has its plan on the page too.
+const plan = page => page.locator('[data-host-review]');
 const open = (page, stack) => page.goto(root + stackPath(stack));
 const narrow = page => page.setViewportSize({ width: 390, height: 844 });
 const fits = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
@@ -47,7 +49,7 @@ function said(page, path) {
 test('the plan says who asks first, and the dialog says what was said, by keyboard at 390 px', async ({ page }) => {
   await narrow(page);
   await review(page);
-  await expect(page.locator('[data-plan-asks="game"]')).toContainText('game asks first: nobody-playing');
+  await expect(plan(page).locator('[data-plan-asks="game"]')).toContainText('game asks first: nobody-playing');
 
   await send(page).focus();
   await page.keyboard.press('Enter');
@@ -127,8 +129,8 @@ test('a failed beforeStop changed nothing, and can be passed over at 390 px', as
   const sent = said(page, '/web/stacks/local/arcade/host/apply');
   await narrow(page);
   await review(page);
-  await expect(page.locator('[data-plan-hook="beforeStop"]')).toHaveText('before the stop: save-world');
-  await expect(page.locator('[data-plan-hook="afterStart"]')).toHaveText('after the start: open-doors');
+  await expect(plan(page).locator('[data-plan-hook="beforeStop"]')).toHaveText('before the stop: save-world');
+  await expect(plan(page).locator('[data-plan-hook="afterStart"]')).toHaveText('after the start: open-doors');
 
   await send(page).focus();
   await page.keyboard.press('Enter');
